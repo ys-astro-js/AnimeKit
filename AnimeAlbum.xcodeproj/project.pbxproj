@@ -1,0 +1,720 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		06AD6D477742D9DC36DD4A41 /* ccip_caformer_24_metrics.onnx in Resources */ = {isa = PBXBuildFile; fileRef = 9A91E30ADBC1F334060CB7F7 /* ccip_caformer_24_metrics.onnx */; };
+		12A0ABE29C6A9B50B8173B06 /* ServiceProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6290BF86429B6DBAA828F21 /* ServiceProtocols.swift */; };
+		16D92D565C38EB7624438F5E /* ObjectBoxCharacterRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BB2B50D788E7260CEBB3EAB /* ObjectBoxCharacterRepository.swift */; };
+		3DBB5BAAF1FD6E90F9755A42 /* AlbumsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5384687AB76ED9C328D0CFF8 /* AlbumsView.swift */; };
+		3EBFABAD6C1D2611D8A5A849 /* YOLOPostprocessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */; };
+		48C7E4EE0E4BE58EDD30887E /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0D73FB9A13AD4EB5E46542 /* AppStore.swift */; };
+		48C9D1D3E59E68CA26BFF145 /* YOLOPostprocessorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD23E0A471F0A66A2314CD3C /* YOLOPostprocessorTests.swift */; };
+		4C338F4B99C8C5E328FDE304 /* ModelLicenses.md in Resources */ = {isa = PBXBuildFile; fileRef = 20B9FFD0773B1A134FE71132 /* ModelLicenses.md */; };
+		4DB8BC5449F8789A3B52B803 /* OPTICSClusteringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 146E03FBFCE609E624D10898 /* OPTICSClusteringTests.swift */; };
+		540F0FD557CF315B411C4D27 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77D8135254E92AC5B8CBD02 /* DiagnosticsView.swift */; };
+		61D412FAC76DFC1ECABCE568 /* head_detect_v2.0_n.onnx in Resources */ = {isa = PBXBuildFile; fileRef = 72B09D0416E2C25CAA5378B4 /* head_detect_v2.0_n.onnx */; };
+		66B509672AF2AB31B02ACF4C /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CCA3C2D7E456F04A36B8AF2 /* RootView.swift */; };
+		6CDCEDDB88B7BCE084EFE40A /* EntityInfo-AnimeAlbum.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45552397CC8E9789749D7B8 /* EntityInfo-AnimeAlbum.generated.swift */; };
+		6CFEF0CF07DFA40E75C0AF47 /* UnresolvedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C3EE6ED64E4A362C7700BB /* UnresolvedView.swift */; };
+		6D67F2680FEA340F69A1E63E /* Pods_AnimeAlbumTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A313CE4C0C316F5A3F65076 /* Pods_AnimeAlbumTests.framework */; };
+		703AE080DF25706CD24C6A91 /* ONNXInferenceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8FC70F68FFBFBF28E75293 /* ONNXInferenceEngine.swift */; };
+		81E0DD6C53F21728F5F9A8BE /* AnimeAlbumApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164F97D4B74AA5ACC5E06ACF /* AnimeAlbumApp.swift */; };
+		8A4C2D6E1F304B5A9C7D8E01 /* UIImage+PixelCoordinates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4C2D6E1F304B5A9C7D8E02 /* UIImage+PixelCoordinates.swift */; };
+		8D39DEBD8091E6CCE61B06CD /* Pods_AnimeAlbum.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87B357638FA1DE6C0248075E /* Pods_AnimeAlbum.framework */; };
+		8F0FEDEFBD6275CB4E56DF10 /* VectorMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9087423F7648D0D3BFF07D /* VectorMathTests.swift */; };
+		A0412C57CC2CC95C17D6BF38 /* ccip_caformer_24_feat.onnx in Resources */ = {isa = PBXBuildFile; fileRef = AF19DF363049ECFB99245AD6 /* ccip_caformer_24_feat.onnx */; };
+		B9D307DD668A51F0194D2897 /* ObjectBoxEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC1507ADBC7F8CE951EC0B3 /* ObjectBoxEntities.swift */; };
+		CA1B9FAC487DA1030EE6D49F /* VectorMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B21F4A50630A38C7182B9C6 /* VectorMath.swift */; };
+		D4A640AAF8EDB3C83BC53042 /* DomainModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 789C8F10C2C0D17508562C58 /* DomainModelTests.swift */; };
+		E315FCBA4E27DEF1CF152813 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBAA34B287BAB9E560FFCA4 /* ReviewView.swift */; };
+		E3A6B7B815CB28D5AD0B27E7 /* DomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 277E1B831F6B8E544D7850CA /* DomainModels.swift */; };
+		E7DC4B21BD25CA8F44D5BA34 /* PhotosLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */; };
+		EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D843C7123AF045FA469E7A23 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DE2D01012E252AB0A471D171 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6430D0309F673B38A21B4849;
+			remoteInfo = AnimeAlbum;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		05F37DC825A1A75E2FB90A3E /* Pods-AnimeAlbumTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbumTests.debug.xcconfig"; path = "Target Support Files/Pods-AnimeAlbumTests/Pods-AnimeAlbumTests.debug.xcconfig"; sourceTree = "<group>"; };
+		0BB2B50D788E7260CEBB3EAB /* ObjectBoxCharacterRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectBoxCharacterRepository.swift; sourceTree = "<group>"; };
+		146E03FBFCE609E624D10898 /* OPTICSClusteringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPTICSClusteringTests.swift; sourceTree = "<group>"; };
+		164F97D4B74AA5ACC5E06ACF /* AnimeAlbumApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimeAlbumApp.swift; sourceTree = "<group>"; };
+		1B21F4A50630A38C7182B9C6 /* VectorMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorMath.swift; sourceTree = "<group>"; };
+		20B9FFD0773B1A134FE71132 /* ModelLicenses.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ModelLicenses.md; sourceTree = "<group>"; };
+		277E1B831F6B8E544D7850CA /* DomainModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainModels.swift; sourceTree = "<group>"; };
+		2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosLibraryService.swift; sourceTree = "<group>"; };
+		2CC1507ADBC7F8CE951EC0B3 /* ObjectBoxEntities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectBoxEntities.swift; sourceTree = "<group>"; };
+		325295074CC5D4E209A867B8 /* AnimeAlbumTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AnimeAlbumTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B9087423F7648D0D3BFF07D /* VectorMathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorMathTests.swift; sourceTree = "<group>"; };
+		3E8FC70F68FFBFBF28E75293 /* ONNXInferenceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ONNXInferenceEngine.swift; sourceTree = "<group>"; };
+		45E03AF845423D60C71D8D1D /* Pods-AnimeAlbumTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbumTests.release.xcconfig"; path = "Target Support Files/Pods-AnimeAlbumTests/Pods-AnimeAlbumTests.release.xcconfig"; sourceTree = "<group>"; };
+		4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPTICSClusteringService.swift; sourceTree = "<group>"; };
+		5384687AB76ED9C328D0CFF8 /* AlbumsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumsView.swift; sourceTree = "<group>"; };
+		5A0D73FB9A13AD4EB5E46542 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
+		5A313CE4C0C316F5A3F65076 /* Pods_AnimeAlbumTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_AnimeAlbumTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		6CCA3C2D7E456F04A36B8AF2 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		72B09D0416E2C25CAA5378B4 /* head_detect_v2.0_n.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; path = head_detect_v2.0_n.onnx; sourceTree = "<group>"; };
+		789C8F10C2C0D17508562C58 /* DomainModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainModelTests.swift; sourceTree = "<group>"; };
+		87B357638FA1DE6C0248075E /* Pods_AnimeAlbum.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_AnimeAlbum.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A4C2D6E1F304B5A9C7D8E02 /* UIImage+PixelCoordinates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIImage+PixelCoordinates.swift"; sourceTree = "<group>"; };
+		9A17BEE5E4D876CEFD891E37 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		9A91E30ADBC1F334060CB7F7 /* ccip_caformer_24_metrics.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; path = ccip_caformer_24_metrics.onnx; sourceTree = "<group>"; };
+		A450AC7A7F1207A446EFFBFB /* Pods-AnimeAlbum.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbum.release.xcconfig"; path = "Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum.release.xcconfig"; sourceTree = "<group>"; };
+		A9C3EE6ED64E4A362C7700BB /* UnresolvedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnresolvedView.swift; sourceTree = "<group>"; };
+		AF19DF363049ECFB99245AD6 /* ccip_caformer_24_feat.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; path = ccip_caformer_24_feat.onnx; sourceTree = "<group>"; };
+		AF8497DB7B44267E12C433AC /* Pods-AnimeAlbum.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbum.debug.xcconfig"; path = "Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum.debug.xcconfig"; sourceTree = "<group>"; };
+		BC6844358B26B2CEB35AB3A0 /* AnimeAlbum.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AnimeAlbum.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BD23E0A471F0A66A2314CD3C /* YOLOPostprocessorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOPostprocessorTests.swift; sourceTree = "<group>"; };
+		C77D8135254E92AC5B8CBD02 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
+		D45552397CC8E9789749D7B8 /* EntityInfo-AnimeAlbum.generated.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "EntityInfo-AnimeAlbum.generated.swift"; sourceTree = "<group>"; };
+		DEBAA34B287BAB9E560FFCA4 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		E6290BF86429B6DBAA828F21 /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
+		F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOPostprocessor.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6FA873208627686DAF43CA23 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D67F2680FEA340F69A1E63E /* Pods_AnimeAlbumTests.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DFFA36B6AAD85B07BF5581F6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8D39DEBD8091E6CCE61B06CD /* Pods_AnimeAlbum.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		14D6127A90DA9E9FE5014AA9 = {
+			isa = PBXGroup;
+			children = (
+				61708CCF057E9C62D06A1A78 /* AnimeAlbum */,
+				A85C9B9ADAFD7D1D7B4BA2DB /* AnimeAlbumTests */,
+				A6F272CCF304B192E2501A78 /* Products */,
+				478C5048550F1C9B7E8CFB9A /* Pods */,
+				2424070C7F67FFA65FCF0F33 /* Frameworks */,
+				BC92DCEB694D93B0B250C12F /* generated */,
+			);
+			sourceTree = "<group>";
+		};
+		2424070C7F67FFA65FCF0F33 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				87B357638FA1DE6C0248075E /* Pods_AnimeAlbum.framework */,
+				5A313CE4C0C316F5A3F65076 /* Pods_AnimeAlbumTests.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		478C5048550F1C9B7E8CFB9A /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				AF8497DB7B44267E12C433AC /* Pods-AnimeAlbum.debug.xcconfig */,
+				A450AC7A7F1207A446EFFBFB /* Pods-AnimeAlbum.release.xcconfig */,
+				05F37DC825A1A75E2FB90A3E /* Pods-AnimeAlbumTests.debug.xcconfig */,
+				45E03AF845423D60C71D8D1D /* Pods-AnimeAlbumTests.release.xcconfig */,
+			);
+			path = Pods;
+			sourceTree = "<group>";
+		};
+		5686B707B85F9A31EA01ABEB /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				AF19DF363049ECFB99245AD6 /* ccip_caformer_24_feat.onnx */,
+				9A91E30ADBC1F334060CB7F7 /* ccip_caformer_24_metrics.onnx */,
+				72B09D0416E2C25CAA5378B4 /* head_detect_v2.0_n.onnx */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		61708CCF057E9C62D06A1A78 /* AnimeAlbum */ = {
+			isa = PBXGroup;
+			children = (
+				83671DC58D453B91DFE5ED01 /* App */,
+				846190EE102F72AD35E32807 /* Domain */,
+				C132AA0C6DE291200FEEF0A3 /* Features */,
+				863BDD9E4EE69575EFC793BE /* Persistence */,
+				FA1002BA256BEA4D746E2373 /* Resources */,
+				FD310FE60D68428D56AEE3CB /* Services */,
+			);
+			path = AnimeAlbum;
+			sourceTree = "<group>";
+		};
+		83671DC58D453B91DFE5ED01 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				164F97D4B74AA5ACC5E06ACF /* AnimeAlbumApp.swift */,
+				5A0D73FB9A13AD4EB5E46542 /* AppStore.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		846190EE102F72AD35E32807 /* Domain */ = {
+			isa = PBXGroup;
+			children = (
+				277E1B831F6B8E544D7850CA /* DomainModels.swift */,
+				E6290BF86429B6DBAA828F21 /* ServiceProtocols.swift */,
+				1B21F4A50630A38C7182B9C6 /* VectorMath.swift */,
+			);
+			path = Domain;
+			sourceTree = "<group>";
+		};
+		863BDD9E4EE69575EFC793BE /* Persistence */ = {
+			isa = PBXGroup;
+			children = (
+				0BB2B50D788E7260CEBB3EAB /* ObjectBoxCharacterRepository.swift */,
+				2CC1507ADBC7F8CE951EC0B3 /* ObjectBoxEntities.swift */,
+			);
+			path = Persistence;
+			sourceTree = "<group>";
+		};
+		A6F272CCF304B192E2501A78 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BC6844358B26B2CEB35AB3A0 /* AnimeAlbum.app */,
+				325295074CC5D4E209A867B8 /* AnimeAlbumTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A85C9B9ADAFD7D1D7B4BA2DB /* AnimeAlbumTests */ = {
+			isa = PBXGroup;
+			children = (
+				789C8F10C2C0D17508562C58 /* DomainModelTests.swift */,
+				146E03FBFCE609E624D10898 /* OPTICSClusteringTests.swift */,
+				3B9087423F7648D0D3BFF07D /* VectorMathTests.swift */,
+				BD23E0A471F0A66A2314CD3C /* YOLOPostprocessorTests.swift */,
+			);
+			path = AnimeAlbumTests;
+			sourceTree = "<group>";
+		};
+		BC92DCEB694D93B0B250C12F /* generated */ = {
+			isa = PBXGroup;
+			children = (
+				D45552397CC8E9789749D7B8 /* EntityInfo-AnimeAlbum.generated.swift */,
+			);
+			path = generated;
+			sourceTree = "<group>";
+		};
+		C132AA0C6DE291200FEEF0A3 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				5384687AB76ED9C328D0CFF8 /* AlbumsView.swift */,
+				C77D8135254E92AC5B8CBD02 /* DiagnosticsView.swift */,
+				DEBAA34B287BAB9E560FFCA4 /* ReviewView.swift */,
+				6CCA3C2D7E456F04A36B8AF2 /* RootView.swift */,
+				A9C3EE6ED64E4A362C7700BB /* UnresolvedView.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		FA1002BA256BEA4D746E2373 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				9A17BEE5E4D876CEFD891E37 /* Info.plist */,
+				20B9FFD0773B1A134FE71132 /* ModelLicenses.md */,
+				5686B707B85F9A31EA01ABEB /* Models */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		FD310FE60D68428D56AEE3CB /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				3E8FC70F68FFBFBF28E75293 /* ONNXInferenceEngine.swift */,
+				4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */,
+				2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */,
+				8A4C2D6E1F304B5A9C7D8E02 /* UIImage+PixelCoordinates.swift */,
+				F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6430D0309F673B38A21B4849 /* AnimeAlbum */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D6EA82C94A6A8DFF2D563BAE /* Build configuration list for PBXNativeTarget "AnimeAlbum" */;
+			buildPhases = (
+				F28A67E04FBDAAA654F322CD /* [CP] Check Pods Manifest.lock */,
+				3B2C98A987FBF9C2CA7A9473 /* [OBX] Update Sourcery Generated Files */,
+				B5E6481B4CDA798A8A80C906 /* Sources */,
+				119DF527839ACDB8FAEFC59C /* Resources */,
+				DFFA36B6AAD85B07BF5581F6 /* Frameworks */,
+				C69829962E82943CAEBF6B3D /* [CP] Embed Pods Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AnimeAlbum;
+			productName = AnimeAlbum;
+			productReference = BC6844358B26B2CEB35AB3A0 /* AnimeAlbum.app */;
+			productType = "com.apple.product-type.application";
+		};
+		96B29DC6AC9330407630E842 /* AnimeAlbumTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5BBC2AB354A2315D956CE109 /* Build configuration list for PBXNativeTarget "AnimeAlbumTests" */;
+			buildPhases = (
+				B091716A8C4E2DA0A06B546F /* [CP] Check Pods Manifest.lock */,
+				6F58819D8F21F303F8B5A979 /* Sources */,
+				6FA873208627686DAF43CA23 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8BD9FF5E47932A7AA6897E8B /* PBXTargetDependency */,
+			);
+			name = AnimeAlbumTests;
+			productName = AnimeAlbumTests;
+			productReference = 325295074CC5D4E209A867B8 /* AnimeAlbumTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		DE2D01012E252AB0A471D171 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					6430D0309F673B38A21B4849 = {
+						ProvisioningStyle = Automatic;
+					};
+					96B29DC6AC9330407630E842 = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = 4905305CCAE42A07EC83CEA6 /* Build configuration list for PBXProject "AnimeAlbum" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 14D6127A90DA9E9FE5014AA9;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A6F272CCF304B192E2501A78 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6430D0309F673B38A21B4849 /* AnimeAlbum */,
+				96B29DC6AC9330407630E842 /* AnimeAlbumTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		119DF527839ACDB8FAEFC59C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4C338F4B99C8C5E328FDE304 /* ModelLicenses.md in Resources */,
+				A0412C57CC2CC95C17D6BF38 /* ccip_caformer_24_feat.onnx in Resources */,
+				06AD6D477742D9DC36DD4A41 /* ccip_caformer_24_metrics.onnx in Resources */,
+				61D412FAC76DFC1ECABCE568 /* head_detect_v2.0_n.onnx in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		3B2C98A987FBF9C2CA7A9473 /* [OBX] Update Sourcery Generated Files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "[OBX] Update Sourcery Generated Files";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PODS_ROOT/ObjectBox/generate_sources.sh\" -- --output \"$PROJECT_DIR/generated/EntityInfo-AnimeAlbum.generated.swift\" --model-json \"$PROJECT_DIR/model-AnimeAlbum.json\"\n";
+		};
+		B091716A8C4E2DA0A06B546F /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-AnimeAlbumTests-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+		C69829962E82943CAEBF6B3D /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum-frameworks-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			inputPaths = (
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		F28A67E04FBDAAA654F322CD /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-AnimeAlbum-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6F58819D8F21F303F8B5A979 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D4A640AAF8EDB3C83BC53042 /* DomainModelTests.swift in Sources */,
+				4DB8BC5449F8789A3B52B803 /* OPTICSClusteringTests.swift in Sources */,
+				8F0FEDEFBD6275CB4E56DF10 /* VectorMathTests.swift in Sources */,
+				48C9D1D3E59E68CA26BFF145 /* YOLOPostprocessorTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B5E6481B4CDA798A8A80C906 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3DBB5BAAF1FD6E90F9755A42 /* AlbumsView.swift in Sources */,
+				81E0DD6C53F21728F5F9A8BE /* AnimeAlbumApp.swift in Sources */,
+				48C7E4EE0E4BE58EDD30887E /* AppStore.swift in Sources */,
+				540F0FD557CF315B411C4D27 /* DiagnosticsView.swift in Sources */,
+				E3A6B7B815CB28D5AD0B27E7 /* DomainModels.swift in Sources */,
+				703AE080DF25706CD24C6A91 /* ONNXInferenceEngine.swift in Sources */,
+				EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */,
+				16D92D565C38EB7624438F5E /* ObjectBoxCharacterRepository.swift in Sources */,
+				B9D307DD668A51F0194D2897 /* ObjectBoxEntities.swift in Sources */,
+				E7DC4B21BD25CA8F44D5BA34 /* PhotosLibraryService.swift in Sources */,
+				8A4C2D6E1F304B5A9C7D8E01 /* UIImage+PixelCoordinates.swift in Sources */,
+				E315FCBA4E27DEF1CF152813 /* ReviewView.swift in Sources */,
+				66B509672AF2AB31B02ACF4C /* RootView.swift in Sources */,
+				12A0ABE29C6A9B50B8173B06 /* ServiceProtocols.swift in Sources */,
+				6CFEF0CF07DFA40E75C0AF47 /* UnresolvedView.swift in Sources */,
+				CA1B9FAC487DA1030EE6D49F /* VectorMath.swift in Sources */,
+				3EBFABAD6C1D2611D8A5A849 /* YOLOPostprocessor.swift in Sources */,
+				6CDCEDDB88B7BCE084EFE40A /* EntityInfo-AnimeAlbum.generated.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8BD9FF5E47932A7AA6897E8B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6430D0309F673B38A21B4849 /* AnimeAlbum */;
+			targetProxy = D843C7123AF045FA469E7A23 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		19D4AC0D5BEBD85F002E1E78 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 45E03AF845423D60C71D8D1D /* Pods-AnimeAlbumTests.release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AnimeAlbumTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AnimeAlbum.app/AnimeAlbum";
+			};
+			name = Release;
+		};
+		3FA54D053F2F7CFA32A7D6B9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 05F37DC825A1A75E2FB90A3E /* Pods-AnimeAlbumTests.debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AnimeAlbumTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AnimeAlbum.app/AnimeAlbum";
+			};
+			name = Debug;
+		};
+		4D88DE4A1FA458CDBAF1F4BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		C0A5F757E54AE9245E4CB49A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A450AC7A7F1207A446EFFBFB /* Pods-AnimeAlbum.release.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AnimeAlbum/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeonghoshin.AnimeAlbum;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		D813115BD404281F023862DD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		E065599640CE69B6DEDB2365 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AF8497DB7B44267E12C433AC /* Pods-AnimeAlbum.debug.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AnimeAlbum/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jeonghoshin.AnimeAlbum;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4905305CCAE42A07EC83CEA6 /* Build configuration list for PBXProject "AnimeAlbum" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D813115BD404281F023862DD /* Debug */,
+				4D88DE4A1FA458CDBAF1F4BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5BBC2AB354A2315D956CE109 /* Build configuration list for PBXNativeTarget "AnimeAlbumTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3FA54D053F2F7CFA32A7D6B9 /* Debug */,
+				19D4AC0D5BEBD85F002E1E78 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D6EA82C94A6A8DFF2D563BAE /* Build configuration list for PBXNativeTarget "AnimeAlbum" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E065599640CE69B6DEDB2365 /* Debug */,
+				C0A5F757E54AE9245E4CB49A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = DE2D01012E252AB0A471D171 /* Project object */;
+}

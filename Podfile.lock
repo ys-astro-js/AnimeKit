@@ -1,0 +1,26 @@
+PODS:
+  - ObjectBox (5.3.0)
+  - onnxruntime-c (1.27.0)
+  - onnxruntime-objc (1.27.0):
+    - onnxruntime-objc/Core (= 1.27.0)
+  - onnxruntime-objc/Core (1.27.0):
+    - onnxruntime-c (= 1.27.0)
+
+DEPENDENCIES:
+  - ObjectBox (~> 5.1)
+  - onnxruntime-objc (~> 1.23)
+
+SPEC REPOS:
+  trunk:
+    - ObjectBox
+    - onnxruntime-c
+    - onnxruntime-objc
+
+SPEC CHECKSUMS:
+  ObjectBox: 2aae8ad350012cb53c6e7848064307cf68617f73
+  onnxruntime-c: 412ab51682e622e3d77ddc9176aa92517d171820
+  onnxruntime-objc: f88cca350e7603f81c31b5823f3ddfaa67da9f84
+
+PODFILE CHECKSUM: dbf9e0eea4ee07d3a7ba9155a79707f691f10951
+
+COCOAPODS: 1.17.0

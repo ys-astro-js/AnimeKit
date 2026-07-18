@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# Xcode build output and per-user state
+build/
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# CocoaPods (dependencies are restored from Podfile.lock)
+Pods/
+
+# Downloaded model binaries (restored by Scripts/download-models.sh)
+AnimeAlbum/Resources/Models/*.onnx

@@ -1,0 +1,228 @@
+{
+  "_note1": "KEEP THIS FILE! Check it into a version control system (VCS) like git.",
+  "_note2": "ObjectBox manages crucial IDs for your object model. See docs for details.",
+  "_note3": "If you have VCS merge conflicts, you must resolve them according to ObjectBox docs.",
+  "entities": [
+    {
+      "id": "1:8419715502622457088",
+      "lastPropertyId": "11:4254742506351481856",
+      "name": "AnalysisRunEntity",
+      "properties": [
+        {
+          "id": "1:3211107395819940096",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:3592563658807407360",
+          "name": "startedTimestamp",
+          "type": 8
+        },
+        {
+          "id": "3:4027554308986973440",
+          "name": "finishedTimestamp",
+          "type": 8
+        },
+        {
+          "id": "4:8287269145676350464",
+          "name": "detectorRevision",
+          "type": 9
+        },
+        {
+          "id": "5:4113940814045957376",
+          "name": "ccipRevision",
+          "type": 9
+        },
+        {
+          "id": "6:3350633006719801600",
+          "name": "preprocessingVersion",
+          "type": 9
+        },
+        {
+          "id": "7:7710669422291047168",
+          "name": "total",
+          "type": 6
+        },
+        {
+          "id": "8:845754101052262656",
+          "name": "processed",
+          "type": 6
+        },
+        {
+          "id": "9:1426710983920196608",
+          "name": "skipped",
+          "type": 6
+        },
+        {
+          "id": "10:6721853777435664384",
+          "name": "failed",
+          "type": 6
+        },
+        {
+          "id": "11:4254742506351481856",
+          "name": "currentAssetIdentifier",
+          "type": 9
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "2:4952828992377713664",
+      "lastPropertyId": "6:5114820911439968256",
+      "name": "CharacterEntity",
+      "properties": [
+        {
+          "id": "1:6301090156944169472",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:1303960614630211840",
+          "name": "label",
+          "type": 9
+        },
+        {
+          "id": "3:8368198061094693120",
+          "name": "representativeAssetIdentifier",
+          "type": 9
+        },
+        {
+          "id": "4:9133897373070542592",
+          "name": "representativeHeadUUID",
+          "type": 9
+        },
+        {
+          "id": "5:5641341280420980224",
+          "name": "albumIdentifier",
+          "type": 9
+        },
+        {
+          "id": "6:5114820911439968256",
+          "name": "mergedEmbedding",
+          "indexId": "1:6273637230691073536",
+          "type": 28,
+          "flags": 8
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "3:7035356314660852480",
+      "lastPropertyId": "10:356222304180900608",
+      "name": "DetectedHeadEntity",
+      "properties": [
+        {
+          "id": "1:2659769671157870080",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7464347318710468352",
+          "name": "uuid",
+          "indexId": "2:8457696040063685632",
+          "type": 9,
+          "flags": 2088
+        },
+        {
+          "id": "3:2770451513939311104",
+          "name": "assetIdentifier",
+          "indexId": "3:2819409575670850560",
+          "type": 9,
+          "flags": 2056
+        },
+        {
+          "id": "4:8070637966663261184",
+          "name": "minX",
+          "type": 7
+        },
+        {
+          "id": "5:4990289686789698048",
+          "name": "minY",
+          "type": 7
+        },
+        {
+          "id": "6:4794216568705092352",
+          "name": "maxX",
+          "type": 7
+        },
+        {
+          "id": "7:504654748138939904",
+          "name": "maxY",
+          "type": 7
+        },
+        {
+          "id": "8:7704096539642421760",
+          "name": "confidence",
+          "type": 7
+        },
+        {
+          "id": "9:5815177274545485568",
+          "name": "embedding",
+          "type": 28
+        },
+        {
+          "id": "10:356222304180900608",
+          "name": "characterID",
+          "type": 6,
+          "flags": 8192
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "4:3342359745228515584",
+      "lastPropertyId": "6:3397567764975729920",
+      "name": "PhotoAssetEntity",
+      "properties": [
+        {
+          "id": "1:1630866823783245824",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:6561776256409043712",
+          "name": "assetIdentifier",
+          "indexId": "4:2036568966353907200",
+          "type": 9,
+          "flags": 2088
+        },
+        {
+          "id": "3:1036792882709910528",
+          "name": "modificationTimestamp",
+          "type": 8
+        },
+        {
+          "id": "4:5798985905755289856",
+          "name": "stateRaw",
+          "type": 6
+        },
+        {
+          "id": "5:3892232438940848640",
+          "name": "errorMessage",
+          "type": 9
+        },
+        {
+          "id": "6:3397567764975729920",
+          "name": "modelVersion",
+          "type": 9
+        }
+      ],
+      "relations": []
+    }
+  ],
+  "lastEntityId": "4:3342359745228515584",
+  "lastIndexId": "4:2036568966353907200",
+  "lastRelationId": "0:0",
+  "lastSequenceId": "0:0",
+  "modelVersion": 5,
+  "modelVersionParserMinimum": 4,
+  "retiredEntityUids": [],
+  "retiredIndexUids": [],
+  "retiredPropertyUids": [],
+  "retiredRelationUids": [],
+  "version": 1
+}
