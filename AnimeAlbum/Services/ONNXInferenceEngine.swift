@@ -1,5 +1,6 @@
-import Foundation
+import Accelerate
 import CoreML
+import Foundation
 import onnxruntime_objc
 import UIKit
 
@@ -34,7 +35,8 @@ actor ONNXInferenceEngine: InferenceEngine {
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_feat", bundle: bundle).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
-            requiresStaticInputShapes: true
+            requiresStaticInputShapes: true,
+            computeUnits: "CPUAndGPU"
         )
         featureSession = feature.session
         featureBackend = feature.backend
@@ -175,7 +177,8 @@ actor ONNXInferenceEngine: InferenceEngine {
         environment: ORTEnv,
         path: String,
         coreMLCacheDirectory: URL,
-        requiresStaticInputShapes: Bool
+        requiresStaticInputShapes: Bool,
+        computeUnits: String = "CPUAndNeuralEngine"
     ) throws -> SessionSetup {
         let modelName = URL(fileURLWithPath: path).lastPathComponent
         do {
@@ -183,7 +186,7 @@ actor ONNXInferenceEngine: InferenceEngine {
             try options.setGraphOptimizationLevel(.all)
             try options.addConfigEntry(withKey: "session.disable_cpu_ep_fallback", value: "1")
             let providerOptions = [
-                "MLComputeUnits": "CPUAndNeuralEngine",
+                "MLComputeUnits": computeUnits,
                 "ModelFormat": "MLProgram",
                 "RequireStaticInputShapes": requiresStaticInputShapes ? "1" : "0",
                 "EnableOnSubgraphs": "0",
@@ -193,8 +196,9 @@ actor ONNXInferenceEngine: InferenceEngine {
             try options.appendCoreMLExecutionProvider(withOptionsV2: providerOptions)
             let session = try ORTSession(env: environment, modelPath: path, sessionOptions: options)
             NSLog(
-                "AnimeAlbum: %@ loaded as a full Core ML MLProgram with CPU EP fallback disabled",
-                modelName
+                "AnimeAlbum: %@ loaded as a full Core ML MLProgram on %@ with CPU EP fallback disabled",
+                modelName,
+                computeUnits
             )
             return SessionSetup(session: session, backend: .coreMLProgram)
         } catch {
@@ -261,7 +265,7 @@ enum ImageTensorFactory {
             context.interpolationQuality = .medium
             context.draw(cgImage, in: CGRect(x: padX, y: padY, width: scaledWidth, height: scaledHeight))
         }
-        let tensor = nchw(rgba: rgba, width: size, height: size) { _, value in Float(value) / 255 }
+        let tensor = try yoloNCHW(rgba: rgba, width: size, height: size)
         return (tensor, LetterboxTransform(scale: scale, padX: Float(padX), padY: Float(padY), originalWidth: originalWidth, originalHeight: originalHeight))
     }
 
@@ -286,11 +290,7 @@ enum ImageTensorFactory {
             context.interpolationQuality = .medium
             context.draw(crop, in: CGRect(x: 0, y: 0, width: size, height: size))
         }
-        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
-        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
-        return nchw(rgba: rgba, width: size, height: size) { channel, value in
-            (Float(value) / 255 - mean[channel]) / standardDeviation[channel]
-        }
+        return try ccipNCHW(rgba: rgba, width: size, height: size)
     }
 
     private static func normalizedCGImage(_ image: UIImage) throws -> CGImage {
@@ -300,14 +300,21 @@ enum ImageTensorFactory {
     }
 
     static func renderRGBA(width: Int, height: Int, background: UInt8, draw: (CGContext) -> Void) throws -> [UInt8] {
-        var pixels = [UInt8](repeating: background, count: width * height * 4)
-        for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
                 data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                 space: colorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
               ) else { throw AnalysisError.imageUnavailable }
+        let backgroundComponent = CGFloat(background) / 255
+        context.setFillColor(
+            red: backgroundComponent,
+            green: backgroundComponent,
+            blue: backgroundComponent,
+            alpha: 1
+        )
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         // CGContext writes the source CGImage's first scanline into the first
         // backing row. Flipping here mirrors the model input vertically while
         // the saved/displayed bounding box remains in the original coordinate space.
@@ -315,12 +322,100 @@ enum ImageTensorFactory {
         return pixels
     }
 
-    private static func nchw(rgba: [UInt8], width: Int, height: Int, transform: (Int, UInt8) -> Float) -> [Float] {
+    static func yoloNCHW(rgba: [UInt8], width: Int, height: Int) throws -> [Float] {
+        try normalizedPlanarRGB(
+            rgba: rgba,
+            width: width,
+            height: height,
+            maximum: [1, 1, 1, 1],
+            minimum: [0, 0, 0, 0]
+        )
+    }
+
+    static func ccipNCHW(rgba: [UInt8], width: Int, height: Int) throws -> [Float] {
+        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
+        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+        let minimum = zip(mean, standardDeviation).map { -$0 / $1 }
+        let maximum = zip(mean, standardDeviation).map { (1 - $0) / $1 }
+        return try normalizedPlanarRGB(
+            rgba: rgba,
+            width: width,
+            height: height,
+            maximum: maximum + [1],
+            minimum: minimum + [0]
+        )
+    }
+
+    private static func normalizedPlanarRGB(
+        rgba: [UInt8],
+        width: Int,
+        height: Int,
+        maximum: [Float],
+        minimum: [Float]
+    ) throws -> [Float] {
+        guard width > 0,
+              height > 0,
+              rgba.count == width * height * 4,
+              maximum.count == 4,
+              minimum.count == 4 else {
+            throw AnalysisError.imageUnavailable
+        }
         let plane = width * height
         var result = [Float](repeating: 0, count: plane * 3)
-        for pixel in 0..<plane {
-            for channel in 0..<3 { result[channel * plane + pixel] = transform(channel, rgba[pixel * 4 + channel]) }
+        var discardedAlpha = [Float](repeating: 0, count: plane)
+        let error = rgba.withUnsafeBytes { sourceBytes in
+            result.withUnsafeMutableBytes { resultBytes in
+                discardedAlpha.withUnsafeMutableBytes { alphaBytes in
+                    maximum.withUnsafeBufferPointer { maximumValues in
+                        minimum.withUnsafeBufferPointer { minimumValues in
+                            var source = vImage_Buffer(
+                                data: UnsafeMutableRawPointer(mutating: sourceBytes.baseAddress!),
+                                height: vImagePixelCount(height),
+                                width: vImagePixelCount(width),
+                                rowBytes: width * 4
+                            )
+                            var red = vImage_Buffer(
+                                data: resultBytes.baseAddress!,
+                                height: vImagePixelCount(height),
+                                width: vImagePixelCount(width),
+                                rowBytes: width * MemoryLayout<Float>.stride
+                            )
+                            var green = vImage_Buffer(
+                                data: resultBytes.baseAddress!.advanced(by: plane * MemoryLayout<Float>.stride),
+                                height: vImagePixelCount(height),
+                                width: vImagePixelCount(width),
+                                rowBytes: width * MemoryLayout<Float>.stride
+                            )
+                            var blue = vImage_Buffer(
+                                data: resultBytes.baseAddress!.advanced(by: plane * 2 * MemoryLayout<Float>.stride),
+                                height: vImagePixelCount(height),
+                                width: vImagePixelCount(width),
+                                rowBytes: width * MemoryLayout<Float>.stride
+                            )
+                            var alpha = vImage_Buffer(
+                                data: alphaBytes.baseAddress!,
+                                height: vImagePixelCount(height),
+                                width: vImagePixelCount(width),
+                                rowBytes: width * MemoryLayout<Float>.stride
+                            )
+                            // The source is RGBA. Mapping the ARGB converter's output arguments
+                            // in byte order writes R, G, and B directly into the NCHW planes.
+                            return vImageConvert_ARGB8888toPlanarF(
+                                &source,
+                                &red,
+                                &green,
+                                &blue,
+                                &alpha,
+                                maximumValues.baseAddress!,
+                                minimumValues.baseAddress!,
+                                vImage_Flags(kvImageNoFlags)
+                            )
+                        }
+                    }
+                }
+            }
         }
+        guard error == kvImageNoError else { throw AnalysisError.imageUnavailable }
         return result
     }
 }

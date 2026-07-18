@@ -74,6 +74,12 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(Array(rendered[8..<16]), Array(sourcePixels[8..<16]))
     }
 
+    func testTensorRendererCreatesOpaqueBackgroundWithoutDrawing() throws {
+        let rendered = try ImageTensorFactory.renderRGBA(width: 1, height: 1, background: 114) { _ in }
+
+        XCTAssertEqual(rendered, [114, 114, 114, 255])
+    }
+
     func testStagedEmbeddingInputMatchesCombinedPreprocessing() throws {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
         let image = renderer.image { context in
@@ -89,6 +95,34 @@ final class DomainModelTests: XCTestCase {
         let staged = try ImageTensorFactory.ccipTensor(croppedImage: crop, size: 4)
 
         XCTAssertEqual(staged, combined)
+    }
+
+    func testYOLOTensorConversionKeepsRGBAChannelOrder() throws {
+        let rgba: [UInt8] = [
+            255, 128, 0, 255,
+            0, 64, 255, 255,
+        ]
+
+        let tensor = try ImageTensorFactory.yoloNCHW(rgba: rgba, width: 2, height: 1)
+
+        XCTAssertEqual(tensor[0], 1, accuracy: 0.000_001)
+        XCTAssertEqual(tensor[1], 0, accuracy: 0.000_001)
+        XCTAssertEqual(tensor[2], 128.0 / 255.0, accuracy: 0.000_001)
+        XCTAssertEqual(tensor[3], 64.0 / 255.0, accuracy: 0.000_001)
+        XCTAssertEqual(tensor[4], 0, accuracy: 0.000_001)
+        XCTAssertEqual(tensor[5], 1, accuracy: 0.000_001)
+    }
+
+    func testCCIPTensorConversionMatchesChannelNormalization() throws {
+        let rgba: [UInt8] = [255, 128, 0, 255]
+        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
+        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+
+        let tensor = try ImageTensorFactory.ccipNCHW(rgba: rgba, width: 1, height: 1)
+
+        XCTAssertEqual(tensor[0], (1 - mean[0]) / standardDeviation[0], accuracy: 0.000_001)
+        XCTAssertEqual(tensor[1], (128.0 / 255.0 - mean[1]) / standardDeviation[1], accuracy: 0.000_001)
+        XCTAssertEqual(tensor[2], -mean[2] / standardDeviation[2], accuracy: 0.000_001)
     }
 
     func testBenchmarkMeasurementCalculatesOperationsPerSecond() {

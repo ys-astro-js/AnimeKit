@@ -24,7 +24,7 @@ The app never uploads photos or embeddings. iCloud-only originals are skipped be
 
 ## Runtime verification
 
-Use Product > Profile in Xcode, choose the Core ML template, record while analyzing 10-20 selected images, and inspect the overlapping Neural Engine track. The diagnostics tab shows the selected backend for each model, processed counts, checkpoints, and total analysis time. Detector and feature-model inputs are fixed to the dimensions used by the app so ONNX Runtime can compile each graph as one Core ML MLProgram partition. Runtime sessions prefer CPU + Neural Engine and explicitly disable ONNX Runtime CPU EP fallback; app initialization fails instead of silently executing unsupported model nodes on the CPU.
+Use Product > Profile in Xcode, choose the Core ML template, record while analyzing 10-20 selected images, and inspect the overlapping Neural Engine and GPU tracks. The diagnostics tab shows the selected backend for each model, processed counts, checkpoints, and total analysis time. The detector uses CPU + Neural Engine, while the CCIP feature model uses CPU + GPU to avoid the FP32 GPU crash and accelerate embedding. Both models use optimized internal FP16 graphs with FP32 app-facing tensors. ONNX Runtime CPU EP fallback is explicitly disabled, so app initialization fails instead of silently executing unsupported model nodes on the CPU. See `Docs/ModelRuntimeChanges.md` for the conversion pipeline, measurements, and regression analysis.
 
 ## Verification boundary
 
