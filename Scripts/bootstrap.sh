@@ -14,6 +14,7 @@ if ! command -v pod >/dev/null 2>&1; then
 fi
 
 ./Scripts/download-models.sh
+./Scripts/download-coreml-models.sh
 xcodegen generate
 pod install --repo-update
 if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix cocoapods)/libexec" ]; then

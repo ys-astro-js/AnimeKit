@@ -3,7 +3,7 @@ import UIKit
 
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private let imageManager = PHCachingImageManager()
-    private let analysisImageManager = PHImageManager.default()
+    private let analysisImageManager = PHCachingImageManager()
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
 
@@ -61,16 +61,8 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
     func image(for assetIdentifier: String) async throws -> UIImage {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { throw AnalysisError.imageUnavailable }
-        let options = PHImageRequestOptions()
-        options.deliveryMode = .highQualityFormat
-        options.resizeMode = .exact
-        options.isNetworkAccessAllowed = false
-        options.version = .current
-        let maxDimension = AppConstants.analysisMaxPixelDimension
-        let sourceWidth = CGFloat(asset.pixelWidth)
-        let sourceHeight = CGFloat(asset.pixelHeight)
-        let scale = min(1, maxDimension / max(sourceWidth, sourceHeight))
-        let targetSize = CGSize(width: max(1, sourceWidth * scale), height: max(1, sourceHeight * scale))
+        let options = Self.analysisRequestOptions()
+        let targetSize = Self.analysisTargetSize(for: asset)
         return try await withCheckedThrowingContinuation { continuation in
             let gate = ContinuationGate()
             analysisImageManager.requestImage(
@@ -92,6 +84,36 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
                     continuation.resume(throwing: AnalysisError.imageUnavailable)
                 }
             }
+        }
+    }
+
+    func startCachingImages(for assetIdentifiers: [String]) async {
+        let assets = PHAsset.fetchAssets(
+            withLocalIdentifiers: assetIdentifiers,
+            options: nil
+        )
+        assets.enumerateObjects { [analysisImageManager] asset, _, _ in
+            analysisImageManager.startCachingImages(
+                for: [asset],
+                targetSize: Self.analysisTargetSize(for: asset),
+                contentMode: .aspectFit,
+                options: Self.analysisRequestOptions()
+            )
+        }
+    }
+
+    func stopCachingImages(for assetIdentifiers: [String]) async {
+        let assets = PHAsset.fetchAssets(
+            withLocalIdentifiers: assetIdentifiers,
+            options: nil
+        )
+        assets.enumerateObjects { [analysisImageManager] asset, _, _ in
+            analysisImageManager.stopCachingImages(
+                for: [asset],
+                targetSize: Self.analysisTargetSize(for: asset),
+                contentMode: .aspectFit,
+                options: Self.analysisRequestOptions()
+            )
         }
     }
 
@@ -197,6 +219,26 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
     private func fetchAsset(identifier: String) -> PHAsset? {
         PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+    }
+
+    private static func analysisRequestOptions() -> PHImageRequestOptions {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.isNetworkAccessAllowed = false
+        options.version = .current
+        return options
+    }
+
+    private static func analysisTargetSize(for asset: PHAsset) -> CGSize {
+        let maxDimension = AppConstants.analysisMaxPixelDimension
+        let sourceWidth = CGFloat(asset.pixelWidth)
+        let sourceHeight = CGFloat(asset.pixelHeight)
+        let scale = min(1, maxDimension / max(sourceWidth, sourceHeight))
+        return CGSize(
+            width: max(1, sourceWidth * scale),
+            height: max(1, sourceHeight * scale)
+        )
     }
 
     private static func mapAuthorization(_ status: PHAuthorizationStatus) -> PhotoLibraryAccess {

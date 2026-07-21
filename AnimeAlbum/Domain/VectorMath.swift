@@ -19,6 +19,12 @@ enum VectorMath {
         return 1 - dot / denominator
     }
 
+    /// The official CCIP metrics graph maps cosine similarity to [0, 1]
+    /// with `(1 - similarity) / 2`.
+    static func ccipDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
+        min(1, max(0, cosineDistance(lhs, rhs) / 2))
+    }
+
     static func mergeCCIP(_ embeddings: [[Float]]) -> [Float] {
         guard let first = embeddings.first else { return [] }
         let lengths = embeddings.map(l2Norm)
@@ -41,4 +47,3 @@ enum VectorMath {
         }!
     }
 }
-

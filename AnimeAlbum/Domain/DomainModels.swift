@@ -144,14 +144,20 @@ enum PhotoLibraryAccess: Equatable, Sendable {
 }
 
 enum InferenceBackend: String, Equatable, Sendable {
+    case nativeCoreMLProgram
+    case nativeCoreMLCPUAndGPU
     case coreMLProgram
     case coreMLNeuralNetwork
+    case ccipFormula
     case cpu
 
     var displayName: String {
         switch self {
+        case .nativeCoreMLProgram: "네이티브 Core ML · MLProgram · CPU+ANE"
+        case .nativeCoreMLCPUAndGPU: "네이티브 Core ML · MLProgram · CPU+GPU"
         case .coreMLProgram: "Core ML · MLProgram · ANE 우선"
         case .coreMLNeuralNetwork: "Core ML · NeuralNetwork"
+        case .ccipFormula: "CPU · CCIP 공식 거리 수식"
         case .cpu: "CPU"
         }
     }
@@ -164,34 +170,81 @@ struct InferenceRuntimeReport: Sendable {
     let neuralEngineAvailable: Bool
 }
 
+struct ComputePlanOperatorSummary: Identifiable, Equatable, Sendable {
+    var id: String { name }
+    let name: String
+    let operationCount: Int
+    let costWeight: Double
+}
+
+struct ComputePlanDeviceSummary: Identifiable, Equatable, Sendable {
+    var id: String { preferredDevice }
+    let preferredDevice: String
+    let supportedDevices: [String]
+    let operationCount: Int
+    let costWeight: Double
+    let topOperators: [ComputePlanOperatorSummary]
+}
+
+struct ComputePlanReport: Identifiable, Equatable, Sendable {
+    var id: String { modelName }
+    let title: String
+    let modelName: String
+    let executionPath: String
+    let operationCount: Int
+    let constantOperationCount: Int
+    let devices: [ComputePlanDeviceSummary]
+    let note: String?
+}
+
 enum BenchmarkStage: String, CaseIterable, Identifiable, Sendable {
+    case setup
+    case imageLoading
+    case detectionPreprocessing
     case detection
-    case cropping
-    case inputPreparation
+    case detectionPostprocessing
+    case embeddingPreprocessing
     case embedding
     case clustering
+    case pipelineOverhead
 
     var id: Self { self }
 
     var displayName: String {
         switch self {
-        case .detection: "바운딩 박스 검출"
-        case .cropping: "이미지 크롭"
-        case .inputPreparation: "임베딩 입력 변환"
+        case .setup: "모델 및 데이터 준비"
+        case .imageLoading: "원본 이미지 로딩"
+        case .detectionPreprocessing: "바운딩 박스 전처리"
+        case .detection: "바운딩 박스 추론"
+        case .detectionPostprocessing: "바운딩 박스 후처리"
+        case .embeddingPreprocessing: "임베딩 전처리"
         case .embedding: "임베딩 추출"
         case .clustering: "클러스터링"
+        case .pipelineOverhead: "파이프라인 오버헤드"
+        }
+    }
+
+    var displaysThroughput: Bool {
+        switch self {
+        case .setup, .pipelineOverhead: false
+        default: true
         }
     }
 }
 
 struct BenchmarkProgress: Equatable, Sendable {
     var stage: BenchmarkStage?
+    var label: String?
     var completed = 0
     var total = 0
 
+    var displayName: String {
+        label ?? stage?.displayName ?? "준비 중"
+    }
+
     var fraction: Double {
         guard total > 0 else { return 0 }
-        return Double(completed) / Double(total)
+        return min(max(Double(completed) / Double(total), 0), 1)
     }
 }
 
@@ -207,11 +260,39 @@ struct BenchmarkMeasurement: Identifiable, Equatable, Sendable {
     }
 }
 
+struct BenchmarkResourceUsage: Equatable, Sendable {
+    let averageCPUPercentage: Double?
+    let peakCPUPercentage: Double?
+    let initialResidentMemoryBytes: UInt64?
+    let peakResidentMemoryBytes: UInt64?
+    let finalResidentMemoryBytes: UInt64?
+    let initialMetalAllocatedBytes: UInt64?
+    let peakMetalAllocatedBytes: UInt64?
+    let finalMetalAllocatedBytes: UInt64?
+}
+
+struct BenchmarkComputeUnitReport: Equatable, Sendable {
+    let detector: String
+    let embedding: String
+}
+
 struct BenchmarkReport: Equatable, Sendable {
     let imageCount: Int
     let detectionCount: Int
     let clusterCount: Int
+    let computeUnits: BenchmarkComputeUnitReport
+    let totalElapsedSeconds: TimeInterval
     let measurements: [BenchmarkMeasurement]
+    let resourceUsage: BenchmarkResourceUsage
+
+    var measuredStageSeconds: TimeInterval {
+        measurements.reduce(0) { $0 + $1.elapsedSeconds }
+    }
+
+    var imagesPerSecond: Double {
+        guard totalElapsedSeconds > 0 else { return 0 }
+        return Double(imageCount) / totalElapsedSeconds
+    }
 }
 
 enum AnalysisError: LocalizedError {

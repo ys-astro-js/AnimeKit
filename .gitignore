@@ -19,3 +19,4 @@ Pods/
 
 # Downloaded model binaries (restored by Scripts/download-models.sh)
 AnimeAlbum/Resources/Models/*.onnx
+AnimeAlbum/Resources/Models/*.mlpackage/

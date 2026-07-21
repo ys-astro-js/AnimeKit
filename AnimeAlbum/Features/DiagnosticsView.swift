@@ -12,20 +12,78 @@ struct DiagnosticsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("모델") {
-                    if let runtime = store.runtimeReport {
-                        backendRow("캐릭터 감지", runtime.detector)
-                        backendRow("CCIP 임베딩", runtime.featureExtractor)
-                        backendRow("CCIP 거리", runtime.metric)
-                        LabeledContent("Neural Engine 장치", value: runtime.neuralEngineAvailable ? "사용 가능" : "없음")
-                    } else {
-                        LabeledContent("추론 세션", value: "확인 중")
-                    }
-                }
                 Section("데이터") {
                     LabeledContent("저장된 캐릭터 감지", value: "\(store.heads.count)")
                     LabeledContent("등록 캐릭터", value: "\(store.characters.count)")
                     LabeledContent("미등록 캐릭터", value: "\(store.unresolvedHeads.count)")
+                }
+                Section("Compute Plan") {
+                    Text("이 iPhone에서 예상되는 연산별 preferred/supported device와 상대 cost를 계산합니다. 벤치마크와 분리해서 실행하세요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if store.isLoadingComputePlan {
+                        HStack {
+                            ProgressView()
+                            Text("기기 Compute Plan 분석 중")
+                        }
+                    } else {
+                        Button("이 iPhone의 Compute Plan 확인") {
+                            Task { await store.loadComputePlanReports() }
+                        }
+                        .disabled(store.isReviewBusy)
+                    }
+
+                    ForEach(store.computePlanReports) { report in
+                        DisclosureGroup(report.title) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(report.modelName)
+                                    .font(.caption.monospaced())
+                                    .textSelection(.enabled)
+                                Text(report.executionPath)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                LabeledContent(
+                                    "계산 연산",
+                                    value: "\(report.operationCount)개"
+                                )
+                                LabeledContent(
+                                    "상수 연산",
+                                    value: "\(report.constantOperationCount)개"
+                                )
+                                ForEach(report.devices) { device in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        LabeledContent(
+                                            "Preferred \(device.preferredDevice)",
+                                            value: "\(device.operationCount)개 · \(percentage(device.costWeight * 100))"
+                                        )
+                                        Text(
+                                            "Supported: "
+                                                + (device.supportedDevices.isEmpty
+                                                    ? "확인 불가"
+                                                    : device.supportedDevices.joined(separator: ", "))
+                                        )
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        ForEach(device.topOperators) { operation in
+                                            LabeledContent(
+                                                operation.name,
+                                                value: "\(operation.operationCount)개 · \(percentage(operation.costWeight * 100))"
+                                            )
+                                            .font(.caption)
+                                        }
+                                    }
+                                    .padding(.top, 4)
+                                }
+                                if let note = report.note {
+                                    Text(note)
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
                 }
                 Section("벤치마크") {
                     PhotosPicker(
@@ -43,19 +101,36 @@ struct DiagnosticsView: View {
 
                     if store.isBenchmarking {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(store.benchmarkProgress.stage?.displayName ?? "준비 중")
-                                .font(.subheadline.weight(.semibold))
+                            HStack {
+                                Text(store.benchmarkProgress.displayName)
+                                Spacer()
+                                Text(
+                                    "\(store.benchmarkProgress.completed) / \(store.benchmarkProgress.total)"
+                                )
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline.weight(.semibold))
                             ProgressView(value: store.benchmarkProgress.fraction)
-                            Text("\(store.benchmarkProgress.completed) / \(store.benchmarkProgress.total)건")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            LabeledContent(
+                                "경과 시간",
+                                value: store.benchmarkElapsedSeconds.formatted(
+                                    .number.precision(.fractionLength(1))
+                                ) + "초"
+                            )
+                        }
+                        if let usage = store.benchmarkLiveResourceUsage {
+                            resourceUsageRows(usage)
+                        } else {
+                            LabeledContent("자원 사용량", value: "측정 시작 중")
                         }
                         Button("벤치마크 중단", role: .destructive) {
                             store.cancelBenchmark()
                         }
                     } else {
                         Button("선택한 이미지로 벤치마크 시작") {
-                            store.startBenchmark(assetIdentifiers: benchmarkAssetIdentifiers)
+                            store.startBenchmark(
+                                assetIdentifiers: benchmarkAssetIdentifiers
+                            )
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(benchmarkAssetIdentifiers.isEmpty || store.isReviewBusy)
@@ -69,16 +144,27 @@ struct DiagnosticsView: View {
 
                     if let report = store.benchmarkReport {
                         LabeledContent("대상 이미지", value: "\(report.imageCount)장")
-                        LabeledContent("검출된 바운딩 박스", value: "\(report.detectionCount)개")
-                        LabeledContent("생성된 클러스터", value: "\(report.clusterCount)개")
+                        LabeledContent("바운딩 박스", value: "\(report.detectionCount)개")
+                        LabeledContent("클러스터", value: "\(report.clusterCount)개")
+                        LabeledContent("검출 실행", value: report.computeUnits.detector)
+                        LabeledContent("임베딩 실행", value: report.computeUnits.embedding)
+                        LabeledContent(
+                            "처리 소요 시간",
+                            value: report.totalElapsedSeconds.formatted(
+                                .number.precision(.fractionLength(3))
+                            ) + "초"
+                        )
+                        LabeledContent(
+                            "처리량 (setup 제외)",
+                            value: report.imagesPerSecond.formatted(
+                                .number.precision(.fractionLength(2))
+                            ) + " 이미지/초"
+                        )
                         ForEach(report.measurements) { measurement in
                             benchmarkResultRow(measurement)
                         }
+                        resourceUsageRows(report.resourceUsage)
                     }
-
-                    Text("모든 이미지의 검출을 마친 뒤 전체 크롭, 전체 입력 변환, 전체 임베딩 추출, 클러스터링 순서로 실행합니다. 사진 불러오기 시간은 측정에서 제외하며 클러스터링 처리량은 임베딩 수 기준입니다.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
                 Section("최근 실행") {
                     LabeledContent("처리", value: "\(store.progress.processed)")
@@ -101,46 +187,59 @@ struct DiagnosticsView: View {
                         }
                     }
                 }
-                Section("NPU 검증") {
-                    Text("1. Mac의 Xcode에서 아이폰을 실행 대상으로 선택")
-                    Text("2. Product → Profile(⌘I) → Core ML 템플릿 → Record")
-                    Text("3. 이 앱의 ‘분류 검토’에서 사진 10~20장을 선택해 분석 시작")
-                    Text("4. Instruments 타임라인에서 분석 시간대의 Neural Engine 활동을 선택")
-                    Text("통과: CCIP 임베딩 추론과 겹치는 Neural Engine 활동이 기록됨")
-                        .foregroundStyle(.green)
-                    Text("실패: CPU/GPU 활동만 있거나 위 모델 상태가 CPU로 표시됨")
-                        .foregroundStyle(.red)
-                    Text("Core ML 표시는 EP 세션 생성 성공만 뜻합니다. 최종 NPU 판정은 4번의 실제 활동 기록으로 합니다.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
             }.navigationTitle("기술 진단")
         }
     }
 
-    @ViewBuilder
-    private func backendRow(_ label: String, _ backend: InferenceBackend) -> some View {
-        LabeledContent(label) {
-            Text(backend.displayName)
-                .foregroundStyle(backend == .cpu ? .red : .primary)
-        }
+    private func benchmarkResultRow(_ measurement: BenchmarkMeasurement) -> some View {
+        let elapsed = measurement.elapsedSeconds.formatted(
+            .number.precision(.fractionLength(3))
+        ) + "초"
+        return LabeledContent(
+            measurement.stage.displayName,
+            value: measurement.stage.displaysThroughput
+                ? elapsed + " · " + measurement.operationsPerSecond.formatted(
+                    .number.precision(.fractionLength(1))
+                ) + "/초"
+                : elapsed
+        )
     }
 
-    private func benchmarkResultRow(_ measurement: BenchmarkMeasurement) -> some View {
+    @ViewBuilder
+    private func resourceUsageRows(_ usage: BenchmarkResourceUsage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(measurement.stage.displayName)
+            Text("자원 사용량")
                 .font(.subheadline.weight(.semibold))
-            LabeledContent(
-                "총 시간",
-                value: measurement.elapsedSeconds.formatted(.number.precision(.fractionLength(3))) + "초"
-            )
-            LabeledContent(
-                "처리량",
-                value: measurement.operationsPerSecond.formatted(.number.precision(.fractionLength(2))) + "건/초"
-            )
-            Text("측정 작업 \(measurement.operationCount)건")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let average = usage.averageCPUPercentage {
+                LabeledContent("CPU 평균", value: percentage(average))
+            }
+            if let peak = usage.peakCPUPercentage {
+                LabeledContent("CPU 최고", value: percentage(peak))
+            }
+            if let initial = usage.initialResidentMemoryBytes,
+               let peak = usage.peakResidentMemoryBytes,
+               usage.finalResidentMemoryBytes != nil {
+                LabeledContent(
+                    "RAM",
+                    value: "\(bytes(peak)) · +\(bytes(peak >= initial ? peak - initial : 0))"
+                )
+            }
+            if let initial = usage.initialMetalAllocatedBytes,
+               let peak = usage.peakMetalAllocatedBytes {
+                LabeledContent(
+                    "Metal",
+                    value: "\(bytes(peak)) · +\(bytes(peak >= initial ? peak - initial : 0))"
+                )
+            }
         }
         .padding(.vertical, 4)
+    }
+
+    private func percentage(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(1))) + "%"
+    }
+
+    private func bytes(_ value: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .memory)
     }
 }

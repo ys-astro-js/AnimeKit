@@ -15,7 +15,7 @@ An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embe
 ## Setup
 
 1. Install full Xcode 16+, XcodeGen, CocoaPods, and Python 3 with pip.
-2. Run `Scripts/bootstrap.sh` (or run the model download, XcodeGen, CocoaPods, and ObjectBox setup commands inside it manually).
+2. Install `uv`, then run `Scripts/bootstrap.sh` (or run the model preparation, B1 Core ML conversion, XcodeGen, CocoaPods, and ObjectBox setup commands inside it manually).
 3. Open `AnimeAlbum.xcworkspace` and run on a physical Neural Engine device.
 
 The checked-in workspace already has the pods and generated ObjectBox schema wired into the Xcode project. Re-run the bootstrap script after changing ObjectBox entities or regenerating the Xcode project.
@@ -24,10 +24,10 @@ The app never uploads photos or embeddings. iCloud-only originals are skipped be
 
 ## Runtime verification
 
-Use Product > Profile in Xcode, choose the Core ML template, record while analyzing 10-20 selected images, and inspect the overlapping Neural Engine and GPU tracks. The diagnostics tab shows the selected backend for each model, processed counts, checkpoints, and total analysis time. The detector uses CPU + Neural Engine, while the CCIP feature model uses CPU + GPU to avoid the FP32 GPU crash and accelerate embedding. Both models use optimized internal FP16 graphs with FP32 app-facing tensors. ONNX Runtime CPU EP fallback is explicitly disabled, so app initialization fails instead of silently executing unsupported model nodes on the CPU. See `Docs/ModelRuntimeChanges.md` for the conversion pipeline, measurements, and regression analysis.
+Production runs detector and CCIP B1 on the ONNX Runtime Core ML path. The detector uses CPU + Neural Engine with CPU EP fallback disabled, and CCIP uses CPU + GPU. The pipeline keeps each photo in memory once and overlaps detector work with CCIP embedding work. Use Product > Profile in Xcode with the Core ML template to confirm detector Neural Engine activity and CCIP GPU activity on the target iPhone. See `Docs/ModelRuntimeChanges.md` for runtime details.
 
 ## Verification boundary
 
-Source parsing, ObjectBox generation, ONNX structural checks, checksums, plist validation, and shell-script validation can run without a device. Numerical comparison against `dghs-imgutils`, Photos integration cases, a 1,000-image performance pass, and Neural Engine confirmation require full Xcode plus a physical iOS 18 device.
+Source type-checking, ONNX checksums, Core ML package compilation, plist validation, and conversion-time numerical comparison can run without an iPhone. Photos integration cases, a 1,000-image performance pass, and Neural Engine/GPU activity confirmation require full Xcode plus a physical iOS 18 device.
 
 Review `AnimeAlbum/Resources/ModelLicenses.md` and `THIRD_PARTY_NOTICES.md` before distributing the app outside an internal PoC.

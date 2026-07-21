@@ -5,16 +5,20 @@ import onnxruntime_objc
 import UIKit
 
 actor ONNXInferenceEngine: InferenceEngine {
-    private let detectorSession: ORTSession
-    private let featureSession: ORTSession
-    private let metricSession: ORTSession
+    private let detectorRunner: ORTModelRunner
+    private let featureRunner: ORTModelRunner
+    private let metricRunner: ORTModelRunner
     private let detectorBackend: InferenceBackend
     private let featureBackend: InferenceBackend
     private let metricBackend: InferenceBackend
+    private let bundle: Bundle
+    private var detectorB1IsWarmed = false
+    private var featureB1IsWarmed = false
     private let imageSize = 640
     private let featureSize = 384
 
     init(bundle: Bundle = .main) throws {
+        self.bundle = bundle
         guard MLComputeDevice.allComputeDevices.contains(where: { device in
             if case .neuralEngine = device { return true }
             return false
@@ -29,8 +33,8 @@ actor ONNXInferenceEngine: InferenceEngine {
             coreMLCacheDirectory: coreMLCacheDirectory,
             requiresStaticInputShapes: true
         )
-        detectorSession = detector.session
         detectorBackend = detector.backend
+        detectorRunner = detector.runner
         let feature = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_feat", bundle: bundle).path,
@@ -38,16 +42,16 @@ actor ONNXInferenceEngine: InferenceEngine {
             requiresStaticInputShapes: true,
             computeUnits: "CPUAndGPU"
         )
-        featureSession = feature.session
         featureBackend = feature.backend
+        featureRunner = feature.runner
         let metric = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_metrics", bundle: bundle).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
             requiresStaticInputShapes: false
         )
-        metricSession = metric.session
         metricBackend = metric.backend
+        metricRunner = metric.runner
     }
 
     func runtimeReport() -> InferenceRuntimeReport {
@@ -62,25 +66,49 @@ actor ONNXInferenceEngine: InferenceEngine {
         )
     }
 
+    func computePlanReports() async throws -> [ComputePlanReport] {
+        try await CoreMLComputePlanAnalyzer.productionReports(bundle: bundle)
+    }
+
     func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
-        try autoreleasepool {
-            let prepared = try ImageTensorFactory.yoloTensor(image: image, size: imageSize)
-            let input = try Self.ortValue(prepared.tensor, shape: [1, 3, imageSize, imageSize])
-            let outputs = try detectorSession.run(withInputs: ["images": input], outputNames: ["output0"], runOptions: nil)
-            guard let output = outputs["output0"] else { throw AnalysisError.invalidModelOutput("output0") }
-            let shape = try output.tensorTypeAndShapeInfo().shape.map(\.intValue)
-            let predictions = try decodeYOLO(values: Self.floatArray(output), shape: shape, transform: prepared.transform)
-            return YOLOPostprocessor.nonMaximumSuppression(predictions).compactMap { prediction in
-                let corners = prediction.corners
-                let minX = max(0, corners.0 / Float(prepared.transform.originalWidth))
-                let minY = max(0, corners.1 / Float(prepared.transform.originalHeight))
-                let maxX = min(1, corners.2 / Float(prepared.transform.originalWidth))
-                let maxY = min(1, corners.3 / Float(prepared.transform.originalHeight))
-                guard maxX > minX, maxY > minY else { return nil }
-                let box = NormalizedBox(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
-                    .padded(by: AppConstants.headPaddingRatio)
-                return HeadDetection(id: UUID(), assetIdentifier: "", box: box, confidence: prediction.confidence, embedding: [])
-            }
+        let input = ORTFloatTensorBuffer(count: 3 * imageSize * imageSize)
+        let transform = try autoreleasepool {
+            try ImageTensorFactory.yoloTensor(
+                image: image,
+                size: imageSize,
+                into: input.mutablePointer
+            )
+        }
+        let outputs = try await detectorRunner.run(
+            inputBuffer: input,
+            inputShape: [1, 3, imageSize, imageSize],
+            inputName: "images",
+            outputNames: ["output0"]
+        )
+        guard let output = outputs["output0"] else {
+            throw AnalysisError.invalidModelOutput("output0")
+        }
+        let predictions = try decodeYOLO(
+            values: output.values,
+            shape: output.shape,
+            transform: transform
+        )
+        return YOLOPostprocessor.nonMaximumSuppression(predictions).compactMap { prediction in
+            let corners = prediction.corners
+            let minX = max(0, corners.0 / Float(transform.originalWidth))
+            let minY = max(0, corners.1 / Float(transform.originalHeight))
+            let maxX = min(1, corners.2 / Float(transform.originalWidth))
+            let maxY = min(1, corners.3 / Float(transform.originalHeight))
+            guard maxX > minX, maxY > minY else { return nil }
+            let box = NormalizedBox(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+                .padded(by: AppConstants.headPaddingRatio)
+            return HeadDetection(
+                id: UUID(),
+                assetIdentifier: "",
+                box: box,
+                confidence: prediction.confidence,
+                embedding: []
+            )
         }
     }
 
@@ -97,27 +125,39 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     func extractEmbedding(from input: [Float]) async throws -> [Float] {
-        try autoreleasepool {
-            try featureEmbedding(from: input)
-        }
+        try await featureEmbedding(from: input)
     }
 
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float] {
+        let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
         try autoreleasepool {
-            let tensor = try ImageTensorFactory.ccipTensor(image: image, normalizedBox: detection.box, size: featureSize)
-            return try featureEmbedding(from: tensor)
+            try ImageTensorFactory.ccipTensor(
+                image: image,
+                normalizedBox: detection.box,
+                size: featureSize,
+                into: input.mutablePointer
+            )
         }
+        return try await featureEmbedding(from: input)
     }
 
     func pairwiseDistances(for embeddings: [[Float]]) async throws -> [[Float]] {
         guard !embeddings.isEmpty else { return [] }
-        return try autoreleasepool {
-            let input = try Self.ortValue(validateAndFlatten(embeddings), shape: [embeddings.count, AppConstants.embeddingDimensions])
-            let outputs = try metricSession.run(withInputs: ["input": input], outputNames: ["output"], runOptions: nil)
-            guard let output = outputs["output"] else { throw AnalysisError.invalidModelOutput("CCIP metric output") }
-            let values = try Self.floatArray(output)
-            guard values.count == embeddings.count * embeddings.count else { throw AnalysisError.invalidModelOutput("CCIP 거리 행렬") }
-            return stride(from: 0, to: values.count, by: embeddings.count).map { Array(values[$0..<($0 + embeddings.count)]) }
+        let values = try validateAndFlatten(embeddings)
+        let outputs = try await metricRunner.run(
+            inputValues: values,
+            inputShape: [embeddings.count, AppConstants.embeddingDimensions],
+            inputName: "input",
+            outputNames: ["output"]
+        )
+        guard let output = outputs["output"] else {
+            throw AnalysisError.invalidModelOutput("CCIP metric output")
+        }
+        guard output.values.count == embeddings.count * embeddings.count else {
+            throw AnalysisError.invalidModelOutput("CCIP 거리 행렬")
+        }
+        return stride(from: 0, to: output.values.count, by: embeddings.count).map {
+            Array(output.values[$0..<($0 + embeddings.count)])
         }
     }
 
@@ -127,11 +167,242 @@ actor ONNXInferenceEngine: InferenceEngine {
         return Array(matrix[0].dropFirst())
     }
 
-    private func featureEmbedding(from inputTensor: [Float]) throws -> [Float] {
-        let input = try Self.ortValue(inputTensor, shape: [1, 3, featureSize, featureSize])
-        let outputs = try featureSession.run(withInputs: ["input": input], outputNames: ["output"], runOptions: nil)
-        guard let output = outputs["output"] else { throw AnalysisError.invalidModelOutput("CCIP output") }
-        let embedding = try Self.floatArray(output)
+    func prepareBenchmarkModels() async throws {
+        if !detectorB1IsWarmed {
+            _ = try await detectorRunner.run(
+                inputValues: [Float](
+                    repeating: 0,
+                    count: 3 * imageSize * imageSize
+                ),
+                inputShape: [1, 3, imageSize, imageSize],
+                inputName: "images",
+                outputNames: ["output0"]
+            )
+            detectorB1IsWarmed = true
+        }
+
+        if !featureB1IsWarmed {
+            _ = try await featureRunner.run(
+                inputValues: [Float](
+                    repeating: 0,
+                    count: 3 * featureSize * featureSize
+                ),
+                inputShape: [1, 3, featureSize, featureSize],
+                inputName: "input",
+                outputNames: ["output"]
+            )
+            featureB1IsWarmed = true
+        }
+    }
+
+    func benchmarkComputeUnits() async -> BenchmarkComputeUnitReport {
+        BenchmarkComputeUnitReport(
+            detector: "ONNX Runtime Core ML EP · CPU+Neural Engine",
+            embedding: "ONNX Runtime Core ML EP · CPU+GPU"
+        )
+    }
+
+    func benchmarkDetection(
+        in images: [UIImage]
+    ) async throws -> DetectionBenchmarkResult {
+        try await benchmarkSingleDetections(in: images)
+    }
+
+    func benchmarkEmbeddings(
+        for items: [BenchmarkEmbeddingItem]
+    ) async throws -> EmbeddingBenchmarkResult {
+        try await benchmarkSingleEmbeddings(for: items)
+    }
+
+    private func benchmarkSingleDetections(
+        in images: [UIImage]
+    ) async throws -> DetectionBenchmarkResult {
+        let clock = ContinuousClock()
+        var preprocessingSeconds: TimeInterval = 0
+        var inferenceSeconds: TimeInterval = 0
+        var postprocessingSeconds: TimeInterval = 0
+        var detectionsByImage: [[HeadDetection]] = []
+        detectionsByImage.reserveCapacity(images.count)
+
+        for image in images {
+            try Task.checkCancellation()
+            let preprocessingStarted = clock.now
+            let input = ORTFloatTensorBuffer(count: 3 * imageSize * imageSize)
+            let transform = try ImageTensorFactory.yoloTensor(
+                image: image,
+                size: imageSize,
+                into: input.mutablePointer
+            )
+            preprocessingSeconds += Self.seconds(
+                preprocessingStarted.duration(to: clock.now)
+            )
+            BenchmarkResourceSampler.recordActiveMemorySnapshot()
+
+            let inferenceStarted = clock.now
+            let outputs = try await detectorRunner.run(
+                inputBuffer: input,
+                inputShape: [1, 3, imageSize, imageSize],
+                inputName: "images",
+                outputNames: ["output0"]
+            )
+            inferenceSeconds += Self.seconds(inferenceStarted.duration(to: clock.now))
+            BenchmarkResourceSampler.recordActiveMemorySnapshot()
+
+            let postprocessingStarted = clock.now
+            guard let output = outputs["output0"] else {
+                throw AnalysisError.invalidModelOutput("output0")
+            }
+            let predictions = try decodeYOLO(
+                values: output.values,
+                shape: output.shape,
+                transform: transform
+            )
+            let detections = YOLOPostprocessor.nonMaximumSuppression(predictions).compactMap {
+                prediction -> HeadDetection? in
+                let corners = prediction.corners
+                let minX = max(0, corners.0 / Float(transform.originalWidth))
+                let minY = max(0, corners.1 / Float(transform.originalHeight))
+                let maxX = min(1, corners.2 / Float(transform.originalWidth))
+                let maxY = min(1, corners.3 / Float(transform.originalHeight))
+                guard maxX > minX, maxY > minY else { return nil }
+                let box = NormalizedBox(
+                    minX: minX,
+                    minY: minY,
+                    maxX: maxX,
+                    maxY: maxY
+                ).padded(by: AppConstants.headPaddingRatio)
+                return HeadDetection(
+                    id: UUID(),
+                    assetIdentifier: "",
+                    box: box,
+                    confidence: prediction.confidence,
+                    embedding: []
+                )
+            }
+            detectionsByImage.append(detections)
+            postprocessingSeconds += Self.seconds(
+                postprocessingStarted.duration(to: clock.now)
+            )
+            await Task.yield()
+        }
+
+        return DetectionBenchmarkResult(
+            detectionsByImage: detectionsByImage,
+            measurements: [
+                BenchmarkMeasurement(
+                    stage: .detectionPreprocessing,
+                    elapsedSeconds: preprocessingSeconds,
+                    operationCount: images.count
+                ),
+                BenchmarkMeasurement(
+                    stage: .detection,
+                    elapsedSeconds: inferenceSeconds,
+                    operationCount: images.count
+                ),
+                BenchmarkMeasurement(
+                    stage: .detectionPostprocessing,
+                    elapsedSeconds: postprocessingSeconds,
+                    operationCount: images.count
+                ),
+            ]
+        )
+    }
+
+    private func benchmarkSingleEmbeddings(
+        for items: [BenchmarkEmbeddingItem]
+    ) async throws -> EmbeddingBenchmarkResult {
+        let clock = ContinuousClock()
+        var preprocessingSeconds: TimeInterval = 0
+        var inferenceSeconds: TimeInterval = 0
+        var embeddings: [[Float]] = []
+        embeddings.reserveCapacity(items.count)
+
+        for item in items {
+            try Task.checkCancellation()
+            let preprocessingStarted = clock.now
+            let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
+            try ImageTensorFactory.ccipTensor(
+                image: item.image,
+                normalizedBox: item.detection.box,
+                size: featureSize,
+                into: input.mutablePointer
+            )
+            preprocessingSeconds += Self.seconds(
+                preprocessingStarted.duration(to: clock.now)
+            )
+            BenchmarkResourceSampler.recordActiveMemorySnapshot()
+
+            let inferenceStarted = clock.now
+            let outputs = try await featureRunner.run(
+                inputBuffer: input,
+                inputShape: [1, 3, featureSize, featureSize],
+                inputName: "input",
+                outputNames: ["output"]
+            )
+            guard let output = outputs["output"] else {
+                throw AnalysisError.invalidModelOutput("CCIP output")
+            }
+            let embedding = output.values
+            guard embedding.count == AppConstants.embeddingDimensions else {
+                throw AnalysisError.invalidEmbeddingDimension(embedding.count)
+            }
+            embeddings.append(embedding)
+            inferenceSeconds += Self.seconds(inferenceStarted.duration(to: clock.now))
+            BenchmarkResourceSampler.recordActiveMemorySnapshot()
+            await Task.yield()
+        }
+
+        return EmbeddingBenchmarkResult(
+            embeddings: embeddings,
+            measurements: [
+                BenchmarkMeasurement(
+                    stage: .embeddingPreprocessing,
+                    elapsedSeconds: preprocessingSeconds,
+                    operationCount: items.count
+                ),
+                BenchmarkMeasurement(
+                    stage: .embedding,
+                    elapsedSeconds: inferenceSeconds,
+                    operationCount: items.count
+                ),
+            ]
+        )
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let components = duration.components
+        return TimeInterval(components.seconds)
+            + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
+    }
+
+    private func featureEmbedding(from inputTensor: [Float]) async throws -> [Float] {
+        let outputs = try await featureRunner.run(
+            inputValues: inputTensor,
+            inputShape: [1, 3, featureSize, featureSize],
+            inputName: "input",
+            outputNames: ["output"]
+        )
+        guard let output = outputs["output"] else {
+            throw AnalysisError.invalidModelOutput("CCIP output")
+        }
+        let embedding = output.values
+        guard embedding.count == AppConstants.embeddingDimensions else {
+            throw AnalysisError.invalidEmbeddingDimension(embedding.count)
+        }
+        return embedding
+    }
+
+    private func featureEmbedding(from inputBuffer: ORTFloatTensorBuffer) async throws -> [Float] {
+        let outputs = try await featureRunner.run(
+            inputBuffer: inputBuffer,
+            inputShape: [1, 3, featureSize, featureSize],
+            inputName: "input",
+            outputNames: ["output"]
+        )
+        guard let output = outputs["output"] else {
+            throw AnalysisError.invalidModelOutput("CCIP output")
+        }
+        let embedding = output.values
         guard embedding.count == AppConstants.embeddingDimensions else {
             throw AnalysisError.invalidEmbeddingDimension(embedding.count)
         }
@@ -169,7 +440,7 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     private struct SessionSetup {
-        let session: ORTSession
+        let runner: ORTModelRunner
         let backend: InferenceBackend
     }
 
@@ -200,7 +471,10 @@ actor ONNXInferenceEngine: InferenceEngine {
                 modelName,
                 computeUnits
             )
-            return SessionSetup(session: session, backend: .coreMLProgram)
+            return SessionSetup(
+                runner: ORTModelRunner(sessionBox: SendableORTSession(session)),
+                backend: .coreMLProgram
+            )
         } catch {
             throw AnalysisError.neuralEngineModelUnavailable(modelName, error.localizedDescription)
         }
@@ -226,12 +500,107 @@ actor ONNXInferenceEngine: InferenceEngine {
         guard let url = bundle.url(forResource: name, withExtension: "onnx") else { throw AnalysisError.modelResourceMissing(name) }
         return url
     }
+}
 
-    private static func ortValue(_ values: [Float], shape: [Int]) throws -> ORTValue {
-        let data = values.withUnsafeBufferPointer { pointer in
-            NSMutableData(bytes: pointer.baseAddress, length: pointer.count * MemoryLayout<Float>.stride)
+private struct ORTModelOutput: Sendable {
+    let values: [Float]
+    let shape: [Int]
+}
+
+/// ORTSession does not declare Sendable, but ownership is transferred once and
+/// the wrapped session is only touched by its ORTModelRunner actor afterwards.
+private final class SendableORTSession: @unchecked Sendable {
+    let value: ORTSession
+
+    init(_ value: ORTSession) {
+        self.value = value
+    }
+}
+
+/// Owns the backing bytes for one ORT tensor. Image preprocessing writes into
+/// this storage directly, and ownership is then handed to an ORT runner.
+private final class ORTFloatTensorBuffer: @unchecked Sendable {
+    let data: NSMutableData
+    let count: Int
+
+    init(count: Int) {
+        self.count = count
+        data = NSMutableData(length: count * MemoryLayout<Float>.stride)!
+    }
+
+    init(values: [Float]) {
+        count = values.count
+        data = values.withUnsafeBufferPointer { values in
+            NSMutableData(
+                bytes: values.baseAddress,
+                length: values.count * MemoryLayout<Float>.stride
+            )
         }
-        return try ORTValue(tensorData: data, elementType: .float, shape: shape.map { NSNumber(value: $0) })
+    }
+
+    var mutablePointer: UnsafeMutablePointer<Float> {
+        data.mutableBytes.assumingMemoryBound(to: Float.self)
+    }
+}
+
+/// Keeps each ORT session on its own executor. Detector and feature extraction
+/// can therefore overlap while each individual session remains serialized.
+private actor ORTModelRunner {
+    private let session: ORTSession
+
+    init(sessionBox: SendableORTSession) {
+        session = sessionBox.value
+    }
+
+    func run(
+        inputValues: [Float],
+        inputShape: [Int],
+        inputName: String,
+        outputNames: [String]
+    ) throws -> [String: ORTModelOutput] {
+        try run(
+            inputBuffer: ORTFloatTensorBuffer(values: inputValues),
+            inputShape: inputShape,
+            inputName: inputName,
+            outputNames: outputNames
+        )
+    }
+
+    func run(
+        inputBuffer: ORTFloatTensorBuffer,
+        inputShape: [Int],
+        inputName: String,
+        outputNames: [String]
+    ) throws -> [String: ORTModelOutput] {
+        guard inputShape.reduce(1, *) == inputBuffer.count else {
+            throw AnalysisError.invalidModelOutput("ORT input shape \(inputShape)")
+        }
+        let input = try Self.ortValue(inputBuffer, shape: inputShape)
+        let outputs = try session.run(
+            withInputs: [inputName: input],
+            outputNames: Set(outputNames),
+            runOptions: nil
+        )
+        return try outputs.reduce(into: [:]) { result, item in
+            let shape = try item.value.tensorTypeAndShapeInfo().shape.map {
+                $0.intValue
+            }
+            result[item.key] = ORTModelOutput(
+                values: try Self.floatArray(item.value),
+                shape: shape
+            )
+        }
+    }
+
+    private static func ortValue(
+        _ inputBuffer: ORTFloatTensorBuffer,
+        shape: [Int]
+    ) throws -> ORTValue {
+        return try ORTValue(
+            tensorData: inputBuffer.data,
+            elementType: .float,
+            shape: shape.map { NSNumber(value: $0) }
+        )
     }
 
     private static func floatArray(_ value: ORTValue) throws -> [Float] {
@@ -255,6 +624,18 @@ struct LetterboxTransform: Sendable {
 
 enum ImageTensorFactory {
     static func yoloTensor(image: UIImage, size: Int) throws -> (tensor: [Float], transform: LetterboxTransform) {
+        var tensor = [Float](repeating: 0, count: 3 * size * size)
+        let transform = try tensor.withUnsafeMutableBufferPointer { destination in
+            try yoloTensor(image: image, size: size, into: destination.baseAddress!)
+        }
+        return (tensor, transform)
+    }
+
+    static func yoloTensor(
+        image: UIImage,
+        size: Int,
+        into destination: UnsafeMutablePointer<Float>
+    ) throws -> LetterboxTransform {
         let cgImage = try normalizedCGImage(image)
         let originalWidth = cgImage.width, originalHeight = cgImage.height
         let scale = min(Float(size) / Float(originalWidth), Float(size) / Float(originalHeight))
@@ -265,13 +646,36 @@ enum ImageTensorFactory {
             context.interpolationQuality = .medium
             context.draw(cgImage, in: CGRect(x: padX, y: padY, width: scaledWidth, height: scaledHeight))
         }
-        let tensor = try yoloNCHW(rgba: rgba, width: size, height: size)
-        return (tensor, LetterboxTransform(scale: scale, padX: Float(padX), padY: Float(padY), originalWidth: originalWidth, originalHeight: originalHeight))
+        try normalizedPlanarRGB(
+            rgba: rgba,
+            width: size,
+            height: size,
+            maximum: [1, 1, 1, 1],
+            minimum: [0, 0, 0, 0],
+            into: destination
+        )
+        return LetterboxTransform(
+            scale: scale,
+            padX: Float(padX),
+            padY: Float(padY),
+            originalWidth: originalWidth,
+            originalHeight: originalHeight
+        )
     }
 
     static func ccipTensor(image: UIImage, normalizedBox: NormalizedBox, size: Int) throws -> [Float] {
         let crop = try croppedImage(image: image, normalizedBox: normalizedBox)
         return try ccipTensor(croppedImage: crop, size: size)
+    }
+
+    static func ccipTensor(
+        image: UIImage,
+        normalizedBox: NormalizedBox,
+        size: Int,
+        into destination: UnsafeMutablePointer<Float>
+    ) throws {
+        let crop = try croppedImage(image: image, normalizedBox: normalizedBox)
+        try ccipTensor(croppedImage: crop, size: size, into: destination)
     }
 
     static func croppedImage(image: UIImage, normalizedBox: NormalizedBox) throws -> UIImage {
@@ -285,12 +689,39 @@ enum ImageTensorFactory {
     }
 
     static func ccipTensor(croppedImage: UIImage, size: Int) throws -> [Float] {
+        var tensor = [Float](repeating: 0, count: 3 * size * size)
+        try tensor.withUnsafeMutableBufferPointer { destination in
+            try ccipTensor(
+                croppedImage: croppedImage,
+                size: size,
+                into: destination.baseAddress!
+            )
+        }
+        return tensor
+    }
+
+    static func ccipTensor(
+        croppedImage: UIImage,
+        size: Int,
+        into destination: UnsafeMutablePointer<Float>
+    ) throws {
         let crop = try normalizedCGImage(croppedImage)
         let rgba = try renderRGBA(width: size, height: size, background: 0) { context in
             context.interpolationQuality = .medium
             context.draw(crop, in: CGRect(x: 0, y: 0, width: size, height: size))
         }
-        return try ccipNCHW(rgba: rgba, width: size, height: size)
+        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
+        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+        let minimum = zip(mean, standardDeviation).map { -$0 / $1 }
+        let maximum = zip(mean, standardDeviation).map { (1 - $0) / $1 }
+        try normalizedPlanarRGB(
+            rgba: rgba,
+            width: size,
+            height: size,
+            maximum: maximum + [1],
+            minimum: minimum + [0],
+            into: destination
+        )
     }
 
     private static func normalizedCGImage(_ image: UIImage) throws -> CGImage {
@@ -362,60 +793,86 @@ enum ImageTensorFactory {
         }
         let plane = width * height
         var result = [Float](repeating: 0, count: plane * 3)
+        try result.withUnsafeMutableBufferPointer { destination in
+            try normalizedPlanarRGB(
+                rgba: rgba,
+                width: width,
+                height: height,
+                maximum: maximum,
+                minimum: minimum,
+                into: destination.baseAddress!
+            )
+        }
+        return result
+    }
+
+    private static func normalizedPlanarRGB(
+        rgba: [UInt8],
+        width: Int,
+        height: Int,
+        maximum: [Float],
+        minimum: [Float],
+        into destination: UnsafeMutablePointer<Float>
+    ) throws {
+        guard width > 0,
+              height > 0,
+              rgba.count == width * height * 4,
+              maximum.count == 4,
+              minimum.count == 4 else {
+            throw AnalysisError.imageUnavailable
+        }
+        let plane = width * height
         var discardedAlpha = [Float](repeating: 0, count: plane)
         let error = rgba.withUnsafeBytes { sourceBytes in
-            result.withUnsafeMutableBytes { resultBytes in
-                discardedAlpha.withUnsafeMutableBytes { alphaBytes in
-                    maximum.withUnsafeBufferPointer { maximumValues in
-                        minimum.withUnsafeBufferPointer { minimumValues in
-                            var source = vImage_Buffer(
-                                data: UnsafeMutableRawPointer(mutating: sourceBytes.baseAddress!),
-                                height: vImagePixelCount(height),
-                                width: vImagePixelCount(width),
-                                rowBytes: width * 4
-                            )
-                            var red = vImage_Buffer(
-                                data: resultBytes.baseAddress!,
-                                height: vImagePixelCount(height),
-                                width: vImagePixelCount(width),
-                                rowBytes: width * MemoryLayout<Float>.stride
-                            )
-                            var green = vImage_Buffer(
-                                data: resultBytes.baseAddress!.advanced(by: plane * MemoryLayout<Float>.stride),
-                                height: vImagePixelCount(height),
-                                width: vImagePixelCount(width),
-                                rowBytes: width * MemoryLayout<Float>.stride
-                            )
-                            var blue = vImage_Buffer(
-                                data: resultBytes.baseAddress!.advanced(by: plane * 2 * MemoryLayout<Float>.stride),
-                                height: vImagePixelCount(height),
-                                width: vImagePixelCount(width),
-                                rowBytes: width * MemoryLayout<Float>.stride
-                            )
-                            var alpha = vImage_Buffer(
-                                data: alphaBytes.baseAddress!,
-                                height: vImagePixelCount(height),
-                                width: vImagePixelCount(width),
-                                rowBytes: width * MemoryLayout<Float>.stride
-                            )
-                            // The source is RGBA. Mapping the ARGB converter's output arguments
-                            // in byte order writes R, G, and B directly into the NCHW planes.
-                            return vImageConvert_ARGB8888toPlanarF(
-                                &source,
-                                &red,
-                                &green,
-                                &blue,
-                                &alpha,
-                                maximumValues.baseAddress!,
-                                minimumValues.baseAddress!,
-                                vImage_Flags(kvImageNoFlags)
-                            )
-                        }
+            discardedAlpha.withUnsafeMutableBytes { alphaBytes in
+                maximum.withUnsafeBufferPointer { maximumValues in
+                    minimum.withUnsafeBufferPointer { minimumValues in
+                        var source = vImage_Buffer(
+                            data: UnsafeMutableRawPointer(mutating: sourceBytes.baseAddress!),
+                            height: vImagePixelCount(height),
+                            width: vImagePixelCount(width),
+                            rowBytes: width * 4
+                        )
+                        var red = vImage_Buffer(
+                            data: UnsafeMutableRawPointer(destination),
+                            height: vImagePixelCount(height),
+                            width: vImagePixelCount(width),
+                            rowBytes: width * MemoryLayout<Float>.stride
+                        )
+                        var green = vImage_Buffer(
+                            data: UnsafeMutableRawPointer(destination.advanced(by: plane)),
+                            height: vImagePixelCount(height),
+                            width: vImagePixelCount(width),
+                            rowBytes: width * MemoryLayout<Float>.stride
+                        )
+                        var blue = vImage_Buffer(
+                            data: UnsafeMutableRawPointer(destination.advanced(by: plane * 2)),
+                            height: vImagePixelCount(height),
+                            width: vImagePixelCount(width),
+                            rowBytes: width * MemoryLayout<Float>.stride
+                        )
+                        var alpha = vImage_Buffer(
+                            data: alphaBytes.baseAddress!,
+                            height: vImagePixelCount(height),
+                            width: vImagePixelCount(width),
+                            rowBytes: width * MemoryLayout<Float>.stride
+                        )
+                        // The source is RGBA. Mapping the ARGB converter's output arguments
+                        // in byte order writes R, G, and B directly into the NCHW planes.
+                        return vImageConvert_ARGB8888toPlanarF(
+                            &source,
+                            &red,
+                            &green,
+                            &blue,
+                            &alpha,
+                            maximumValues.baseAddress!,
+                            minimumValues.baseAddress!,
+                            vImage_Flags(kvImageNoFlags)
+                        )
                     }
                 }
             }
         }
         guard error == kvImageNoError else { throw AnalysisError.imageUnavailable }
-        return result
     }
 }

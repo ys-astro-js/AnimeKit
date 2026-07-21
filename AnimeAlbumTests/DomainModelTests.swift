@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreML
 import UIKit
 import XCTest
 @testable import AnimeAlbum
@@ -125,6 +126,47 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(tensor[2], -mean[2] / standardDeviation[2], accuracy: 0.000_001)
     }
 
+    func testDirectTensorWritesMatchArrayPreprocessing() throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 6, height: 4))
+        let image = renderer.image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 3, height: 4))
+            UIColor.cyan.setFill()
+            context.fill(CGRect(x: 3, y: 0, width: 3, height: 4))
+        }
+
+        let expectedYOLO = try ImageTensorFactory.yoloTensor(image: image, size: 8)
+        var directYOLO = [Float](repeating: 0, count: 3 * 8 * 8)
+        let directTransform = try directYOLO.withUnsafeMutableBufferPointer { buffer in
+            try ImageTensorFactory.yoloTensor(
+                image: image,
+                size: 8,
+                into: buffer.baseAddress!
+            )
+        }
+        XCTAssertEqual(directYOLO, expectedYOLO.tensor)
+        XCTAssertEqual(directTransform.scale, expectedYOLO.transform.scale)
+        XCTAssertEqual(directTransform.padX, expectedYOLO.transform.padX)
+        XCTAssertEqual(directTransform.padY, expectedYOLO.transform.padY)
+
+        let box = NormalizedBox(minX: 0.2, minY: 0, maxX: 0.8, maxY: 1)
+        let expectedCCIP = try ImageTensorFactory.ccipTensor(
+            image: image,
+            normalizedBox: box,
+            size: 4
+        )
+        var directCCIP = [Float](repeating: 0, count: 3 * 4 * 4)
+        try directCCIP.withUnsafeMutableBufferPointer { buffer in
+            try ImageTensorFactory.ccipTensor(
+                image: image,
+                normalizedBox: box,
+                size: 4,
+                into: buffer.baseAddress!
+            )
+        }
+        XCTAssertEqual(directCCIP, expectedCCIP)
+    }
+
     func testBenchmarkMeasurementCalculatesOperationsPerSecond() {
         let measurement = BenchmarkMeasurement(
             stage: .embedding,
@@ -133,5 +175,93 @@ final class DomainModelTests: XCTestCase {
         )
 
         XCTAssertEqual(measurement.operationsPerSecond, 4, accuracy: 0.0001)
+    }
+
+    func testBenchmarkProgressUsesCurrentWorkCount() {
+        let progress = BenchmarkProgress(completed: 4, total: 10)
+
+        XCTAssertEqual(progress.fraction, 0.4, accuracy: 0.0001)
+    }
+
+    func testBenchmarkReportCalculatesImageThroughput() {
+        let report = BenchmarkReport(
+            imageCount: 24,
+            detectionCount: 30,
+            clusterCount: 3,
+            computeUnits: BenchmarkComputeUnitReport(
+                detector: "CPU+Neural Engine",
+                embedding: "CPU+GPU"
+            ),
+            totalElapsedSeconds: 6,
+            measurements: [],
+            resourceUsage: BenchmarkResourceUsage(
+                averageCPUPercentage: nil,
+                peakCPUPercentage: nil,
+                initialResidentMemoryBytes: nil,
+                peakResidentMemoryBytes: nil,
+                finalResidentMemoryBytes: nil,
+                initialMetalAllocatedBytes: nil,
+                peakMetalAllocatedBytes: nil,
+                finalMetalAllocatedBytes: nil
+            )
+        )
+
+        XCTAssertEqual(report.imagesPerSecond, 4, accuracy: 0.0001)
+    }
+
+    func testBenchmarkReportKeepsWallTimeSeparateFromMeasuredStages() {
+        let report = BenchmarkReport(
+            imageCount: 8,
+            detectionCount: 8,
+            clusterCount: 2,
+            computeUnits: BenchmarkComputeUnitReport(
+                detector: "CPU+Neural Engine",
+                embedding: "CPU+GPU"
+            ),
+            totalElapsedSeconds: 10,
+            measurements: [
+                BenchmarkMeasurement(
+                    stage: .detectionPreprocessing,
+                    elapsedSeconds: 2,
+                    operationCount: 8
+                ),
+                BenchmarkMeasurement(
+                    stage: .detection,
+                    elapsedSeconds: 3,
+                    operationCount: 8
+                ),
+            ],
+            resourceUsage: BenchmarkResourceUsage(
+                averageCPUPercentage: nil,
+                peakCPUPercentage: nil,
+                initialResidentMemoryBytes: nil,
+                peakResidentMemoryBytes: nil,
+                finalResidentMemoryBytes: nil,
+                initialMetalAllocatedBytes: nil,
+                peakMetalAllocatedBytes: nil,
+                finalMetalAllocatedBytes: nil
+            )
+        )
+
+        XCTAssertEqual(report.measuredStageSeconds, 5, accuracy: 0.0001)
+        XCTAssertEqual(report.imagesPerSecond, 0.8, accuracy: 0.0001)
+    }
+
+    func testCoreMLArrayConversionHonorsPaddedStrides() throws {
+        let storage = UnsafeMutablePointer<Float>.allocate(capacity: 6)
+        storage.initialize(repeating: -99, count: 6)
+        storage[0] = 1
+        storage[1] = 2
+        storage[4] = 3
+        storage[5] = 4
+        let array = try MLMultiArray(
+            dataPointer: storage,
+            shape: [1, 1, 2, 2],
+            dataType: .float32,
+            strides: [8, 8, 4, 1],
+            deallocator: { pointer in pointer.deallocate() }
+        )
+
+        XCTAssertEqual(CoreMLInferenceEngine.floatArray(array), [1, 2, 3, 4])
     }
 }
