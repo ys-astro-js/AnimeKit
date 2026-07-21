@@ -9,7 +9,7 @@ struct UnresolvedView: View {
             }
             .overlay {
                 if store.unresolvedHeads.isEmpty {
-                    ContentUnavailableView("미등록 캐릭터 없음", systemImage: "checkmark.circle", description: Text("새로 확인이 필요한 캐릭터가 여기에 표시됩니다."))
+                    ContentUnavailableView("미등록 캐릭터 없음", systemImage: "checkmark.circle")
                 }
             }
             .navigationTitle("미등록 캐릭터")

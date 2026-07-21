@@ -8,7 +8,7 @@ struct AnimeAlbumApp: App {
         WindowGroup {
             Group {
                 if let store = bootstrap.store { RootView(store: store) }
-                else { BootstrapErrorView(message: bootstrap.errorMessage ?? "앱 초기화 중…") }
+                else { BootstrapErrorView() }
             }
         }
     }
@@ -44,9 +44,8 @@ final class AppBootstrap: ObservableObject {
 }
 
 private struct BootstrapErrorView: View {
-    let message: String
     var body: some View {
-        ContentUnavailableView("초기화 실패", systemImage: "exclamationmark.triangle", description: Text(message))
+        ContentUnavailableView("초기화 실패", systemImage: "exclamationmark.triangle")
             .padding()
     }
 }

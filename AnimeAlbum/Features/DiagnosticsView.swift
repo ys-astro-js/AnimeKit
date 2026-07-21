@@ -31,7 +31,7 @@ struct DiagnosticsView: View {
                         Button("이 iPhone의 Compute Plan 확인") {
                             Task { await store.loadComputePlanReports() }
                         }
-                        .disabled(store.isReviewBusy)
+                        .disabled(store.isBusy)
                     }
 
                     ForEach(store.computePlanReports) { report in
@@ -133,7 +133,7 @@ struct DiagnosticsView: View {
                             )
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(benchmarkAssetIdentifiers.isEmpty || store.isReviewBusy)
+                        .disabled(benchmarkAssetIdentifiers.isEmpty || store.isBusy)
                     }
 
                     if !benchmarkItems.isEmpty, !store.isBenchmarking {
@@ -167,10 +167,6 @@ struct DiagnosticsView: View {
                     }
                 }
                 Section("최근 실행") {
-                    LabeledContent("처리", value: "\(store.progress.processed)")
-                    LabeledContent("건너뜀", value: "\(store.progress.skipped)")
-                    LabeledContent("실패", value: "\(store.progress.failed)")
-                    if let seconds = store.lastAnalysisSeconds { LabeledContent("소요 시간", value: seconds.formatted(.number.precision(.fractionLength(1))) + "초") }
                     if let run = store.latestRun {
                         LabeledContent("체크포인트", value: run.finishedAt == nil ? "중단/진행 중" : "완료")
                         LabeledContent("시작", value: run.startedAt.formatted(date: .abbreviated, time: .shortened))

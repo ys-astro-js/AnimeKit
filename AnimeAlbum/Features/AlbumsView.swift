@@ -1,7 +1,9 @@
+import PhotosUI
 import SwiftUI
 
 struct AlbumsView: View {
     @ObservedObject var store: AppStore
+    @State private var selectedItems: [PhotosPickerItem] = []
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
 
     var body: some View {
@@ -14,7 +16,7 @@ struct AlbumsView: View {
                     }
 
                     if store.characters.isEmpty {
-                        ContentUnavailableView("아직 앨범이 없습니다", systemImage: "photo.stack", description: Text("분류 검토에서 초기 분석을 시작하세요."))
+                        ContentUnavailableView("아직 앨범이 없습니다", systemImage: "photo.stack")
                             .padding(.top, 80)
                     } else {
                         LazyVGrid(columns: columns, spacing: 18) {
@@ -41,12 +43,31 @@ struct AlbumsView: View {
                     }
                 }
             }
+            .refreshable {
+                await store.syncNewAssets()
+            }
             .navigationTitle("캐릭터 앨범")
             .toolbar {
-                if !store.isSyncing {
-                    Button { Task { await store.syncNewAssets() } } label: {
-                        Image(systemName: "arrow.clockwise")
+                ToolbarItem(placement: .topBarTrailing) {
+                    PhotosPicker(
+                        selection: $selectedItems,
+                        maxSelectionCount: AppConstants.maximumInitialAssets,
+                        selectionBehavior: .default,
+                        matching: .images,
+                        photoLibrary: .shared()
+                    ) {
+                        Label("사진 추가", systemImage: "photo.badge.plus")
                     }
+                    .disabled(store.isBusy)
+                }
+            }
+            .onChange(of: selectedItems) { _, items in
+                let assetIdentifiers = items.compactMap(\.itemIdentifier)
+                guard !assetIdentifiers.isEmpty else { return }
+                selectedItems.removeAll()
+
+                Task {
+                    await store.addSelectedAssets(assetIdentifiers)
                 }
             }
         }
@@ -179,8 +200,7 @@ private struct CharacterDetailView: View {
             if memberAssets.isEmpty {
                 ContentUnavailableView(
                     "앨범이 비어 있습니다",
-                    systemImage: "photo.stack",
-                    description: Text("이 캐릭터로 분류된 사진이 없습니다.")
+                    systemImage: "photo.stack"
                 )
                 .padding(.top, 80)
             } else {

@@ -7,7 +7,6 @@ An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embe
 - Full Photos access with either explicit selection or a newest-1,000 asset cap, using device-only originals
 - YOLOv8 head detection, 10% crop padding, CCIP CAFormer-24 RandAug Pruned 384x384 preprocessing and 768D embeddings
 - Exact CCIP distance matrix, OPTICS Xi clustering, medoid and official CCIP merge calculation
-- Cluster naming, merge/split review, unresolved assignment, and later reclassification
 - ObjectBox persistence with a 768D cosine HNSW index and exact top-five CCIP reranking
 - Idempotent character-named album membership for multi-character photos
 - Per-photo and `AnalysisRun` checkpoints, Photos change observation, and modification/deletion reconciliation

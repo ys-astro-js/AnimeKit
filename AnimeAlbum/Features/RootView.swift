@@ -3,25 +3,15 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var store: AppStore
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab = RootTab.albums
 
     var body: some View {
         Group {
             if store.access == .full {
-                TabView(selection: $selectedTab) {
+                TabView {
                     AlbumsView(store: store)
                         .tabItem { Label("앨범", systemImage: "photo.on.rectangle.angled") }
-                        .tag(RootTab.albums)
-                    ReviewView(store: store) { selectedTab = .albums }
-                        .tabItem { Label("분류 검토", systemImage: "square.grid.2x2") }
-                        .tag(RootTab.review)
-                    UnresolvedView(store: store)
-                        .tabItem { Label("미등록", systemImage: "person.crop.circle.badge.questionmark") }
-                        .tag(RootTab.unresolved)
-                        .badge(store.unresolvedHeads.count)
                     DiagnosticsView(store: store)
                         .tabItem { Label("진단", systemImage: "gauge.with.dots.needle.67percent") }
-                        .tag(RootTab.diagnostics)
                 }
             } else {
                 PermissionView(store: store)
@@ -36,13 +26,6 @@ struct RootView: View {
             set: { if !$0 { store.errorMessage = nil } }
         )) { Button("확인", role: .cancel) {} } message: { Text(store.errorMessage ?? "") }
     }
-}
-
-private enum RootTab: Hashable {
-    case albums
-    case review
-    case unresolved
-    case diagnostics
 }
 
 private struct PermissionView: View {
