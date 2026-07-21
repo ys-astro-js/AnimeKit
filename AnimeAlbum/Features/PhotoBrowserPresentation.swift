@@ -2,6 +2,54 @@
 import SwiftUI
 import UIKit
 
+struct PhotoBrowserItem: Identifiable {
+    let id: UUID
+    let assetIdentifier: String
+    let title: String
+    let actionIDs: Set<UUID>
+    let annotationHead: HeadDetection?
+    let transitionCropRect: CGRect?
+}
+
+struct PhotoBrowserRequest: Identifiable {
+    let id = UUID()
+    let items: [PhotoBrowserItem]
+    let initialItemID: UUID
+    let initialImage: UIImage?
+
+    init(
+        items: [PhotoBrowserItem],
+        initialItemID: UUID,
+        initialImage: UIImage? = nil
+    ) {
+        self.items = items
+        self.initialItemID = initialItemID
+        self.initialImage = initialImage
+    }
+
+    init(
+        heads: [HeadDetection],
+        initialHeadID: UUID,
+        initialImage: UIImage? = nil,
+        title: (HeadDetection) -> String,
+        actionIDs: (HeadDetection) -> Set<UUID> = { [$0.id] },
+        transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil }
+    ) {
+        items = heads.map { head in
+            PhotoBrowserItem(
+                id: head.id,
+                assetIdentifier: head.assetIdentifier,
+                title: title(head),
+                actionIDs: actionIDs(head),
+                annotationHead: head,
+                transitionCropRect: transitionCropRect(head)
+            )
+        }
+        initialItemID = initialHeadID
+        self.initialImage = initialImage
+    }
+}
+
 @MainActor
 private final class WeakSourceView {
     weak var view: UIView?
@@ -67,9 +115,9 @@ struct PhotoBrowserThumbnailSource: UIViewRepresentable {
 
 @MainActor
 struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
-    @ObservedObject var store: AppStore
-    @Binding var request: OriginalPhotoRequest?
-    let onChangeCharacter: (Set<UUID>) -> Void
+    let photos: any PhotoLibraryService
+    @Binding var request: PhotoBrowserRequest?
+    let onPerformAction: (Set<UUID>) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -110,9 +158,9 @@ struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
 
             presentedRequestID = request.id
             let presenter = ReviewPhotoBrowserPresenter(
-                store: parent.store,
+                photos: parent.photos,
                 request: request,
-                onChangeCharacter: parent.onChangeCharacter
+                onPerformAction: parent.onPerformAction
             ) { [weak self] in
                 guard let self else { return }
                 self.presenter = nil
@@ -144,36 +192,30 @@ final class PresentationAnchorController: UIViewController {
 
 @MainActor
 private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowserDelegate {
-    private let store: AppStore
-    private let request: OriginalPhotoRequest
-    private let heads: [HeadDetection]
-    private let labels: [String]
+    private let photos: any PhotoLibraryService
+    private let request: PhotoBrowserRequest
+    private let items: [PhotoBrowserItem]
     private let initialIndex: Int
-    private let onChangeCharacter: (Set<UUID>) -> Void
+    private let onPerformAction: (Set<UUID>) -> Void
     private let onDismiss: () -> Void
     private weak var browser: ReviewPhotoBrowserController?
 
     init(
-        store: AppStore,
-        request: OriginalPhotoRequest,
-        onChangeCharacter: @escaping (Set<UUID>) -> Void,
+        photos: any PhotoLibraryService,
+        request: PhotoBrowserRequest,
+        onPerformAction: @escaping (Set<UUID>) -> Void,
         onDismiss: @escaping () -> Void
     ) {
-        self.store = store
+        self.photos = photos
         self.request = request
-        let storedHeads = Dictionary(uniqueKeysWithValues: store.heads.map { ($0.id, $0) })
-        heads = request.heads.map { storedHeads[$0.id] ?? $0 }
-        let characterLabels = Dictionary(uniqueKeysWithValues: store.characters.map { ($0.id, $0.label) })
-        labels = heads.map { head in
-            head.characterID.flatMap { characterLabels[$0] } ?? "미등록"
-        }
-        initialIndex = heads.firstIndex { $0.id == request.initialHeadID } ?? 0
-        self.onChangeCharacter = onChangeCharacter
+        items = request.items
+        initialIndex = items.firstIndex { $0.id == request.initialItemID } ?? 0
+        self.onPerformAction = onPerformAction
         self.onDismiss = onDismiss
     }
 
     func present(from viewController: UIViewController) {
-        guard !heads.isEmpty else {
+        guard !items.isEmpty else {
             onDismiss()
             return
         }
@@ -185,10 +227,9 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
         browser.isLoopingEnabled = false
         browser.itemSpacing = 0
         browser.isDismissGestureEnabled = false
-        browser.transitionCropRect = { [heads, request] index in
-            guard request.transitionUsesHeadCrop,
-                  heads.indices.contains(index) else { return nil }
-            return heads[index].box.cgRect
+        browser.transitionCropRect = { [items] index in
+            guard items.indices.contains(index) else { return nil }
+            return items[index].transitionCropRect
         }
         browser.onDismissProgress = { [weak browser] progress in
             browser?.chromeOverlay?.setDismissProgress(progress)
@@ -200,13 +241,13 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
         )
 
         let chrome = ReviewPhotoBrowserChromeOverlay(
-            labels: labels,
+            labels: items.map(\.title),
             onClose: { [weak browser] in browser?.dismissViewer() },
             onChange: { [weak self, weak browser] in
                 guard let self, let browser else { return }
-                let headIDs = self.request.assignmentHeadIDs
-                    ?? [self.heads[browser.pageIndex].id]
-                browser.dismissViewer { self.onChangeCharacter(headIDs) }
+                guard self.items.indices.contains(browser.pageIndex) else { return }
+                let actionIDs = self.items[browser.pageIndex].actionIDs
+                browser.dismissViewer { self.onPerformAction(actionIDs) }
             }
         )
         browser.chromeOverlay = chrome
@@ -216,7 +257,7 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
     }
 
     func numberOfItems(in browser: JXPhotoBrowserViewController) -> Int {
-        heads.count
+        items.count
     }
 
     func photoBrowser(
@@ -235,27 +276,26 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
         willDisplay cell: JXPhotoBrowserAnyCell,
         at index: Int
     ) {
-        guard heads.indices.contains(index),
+        guard items.indices.contains(index),
               let cell = cell as? ReviewPhotoBrowserCell else { return }
-        let head = heads[index]
+        let item = items[index]
         cell.configure(
-            head: head,
-            label: labels[index],
+            head: item.annotationHead,
+            label: item.title,
             onChange: { [weak self, weak browser] in
                 guard let self, let browser = browser as? ReviewPhotoBrowserController else { return }
-                let headIDs = self.request.assignmentHeadIDs ?? [head.id]
-                browser.dismissViewer { self.onChangeCharacter(headIDs) }
+                browser.dismissViewer { self.onPerformAction(item.actionIDs) }
             }
         )
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
             over: cell.scrollView
         )
-        cell.imageView.image = head.id == request.initialHeadID
+        cell.imageView.image = item.id == request.initialItemID
             ? request.initialImage
             : nil
-        cell.loadTask = Task { [weak cell, photos = store.photos] in
+        cell.loadTask = Task { [weak cell, photos] in
             let image = await photos.thumbnail(
-                for: head.assetIdentifier,
+                for: item.assetIdentifier,
                 size: CGSize(width: 1_600, height: 1_600)
             )
             guard !Task.isCancelled, let image else { return }
@@ -276,8 +316,8 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
         _ browser: JXPhotoBrowserViewController,
         thumbnailViewAt index: Int
     ) -> UIView? {
-        guard heads.indices.contains(index) else { return nil }
-        return PhotoBrowserSourceRegistry.shared.source(for: heads[index].id)
+        guard items.indices.contains(index) else { return nil }
+        return PhotoBrowserSourceRegistry.shared.source(for: items[index].id)
     }
 
     func photoBrowser(
@@ -285,8 +325,8 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
         setThumbnailHidden hidden: Bool,
         at index: Int
     ) {
-        guard heads.indices.contains(index) else { return }
-        PhotoBrowserSourceRegistry.shared.source(for: heads[index].id)?.isHidden = hidden
+        guard items.indices.contains(index) else { return }
+        PhotoBrowserSourceRegistry.shared.source(for: items[index].id)?.isHidden = hidden
     }
 }
 
@@ -763,13 +803,18 @@ private final class ReviewPhotoBrowserCell: JXZoomImageCell {
         super.prepareForReuse()
     }
 
-    func configure(head: HeadDetection, label: String, onChange: @escaping () -> Void) {
+    func configure(head: HeadDetection?, label: String, onChange: @escaping () -> Void) {
         self.head = head
         self.onChange = onChange
-        labelView.text = label
-        labelView.backgroundColor = head.characterID == nil
+        labelView.text = head == nil ? nil : label
+        labelView.backgroundColor = head?.characterID == nil
             ? UIColor.systemOrange.withAlphaComponent(0.9)
             : UIColor.systemGreen.withAlphaComponent(0.9)
+        labelView.isHidden = head == nil
+        changeButton.isHidden = head == nil
+        if head == nil {
+            outline.path = nil
+        }
         setNeedsLayout()
     }
 

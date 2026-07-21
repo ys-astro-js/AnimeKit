@@ -191,18 +191,76 @@ private struct UnresolvedClusterTile: View {
 private struct SquareCroppedHeadThumbnailView: View {
     let photos: any PhotoLibraryService
     let head: HeadDetection
+    var transitionSourceID: UUID? = nil
+    var onSourceImageLoaded: ((UIImage) -> Void)? = nil
+    @State private var transitionThumbnail: UIImage?
 
     var body: some View {
         GeometryReader { proxy in
             CroppedHeadThumbnailView(
                 photos: photos,
-                head: head
+                head: head,
+                onSourceImageLoaded: onSourceImageLoaded,
+                onCroppedImageLoaded: { transitionThumbnail = $0 }
             )
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay {
+            if let transitionSourceID {
+                PhotoBrowserThumbnailSource(
+                    id: transitionSourceID,
+                    image: transitionThumbnail,
+                    cornerRadius: 4
+                )
+                .allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
+    }
+}
+
+private struct UnresolvedHeadThumbnailButton: View {
+    let photos: any PhotoLibraryService
+    let head: HeadDetection
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onToggleSelection: () -> Void
+    let onOpen: (UIImage?) -> Void
+    @State private var sourceImage: UIImage?
+
+    var body: some View {
+        Button(action: performAction) {
+            SquareCroppedHeadThumbnailView(
+                photos: photos,
+                head: head,
+                transitionSourceID: head.id,
+                onSourceImageLoaded: { sourceImage = $0 }
+            )
+            .overlay {
+                SelectionThumbnailOverlay(isSelected: isSelecting && isSelected)
+            }
+        }
+        .buttonStyle(NoAnimationSelectionButtonStyle())
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        guard isSelecting else { return "미등록 캐릭터 사진 보기" }
+        return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
+    }
+
+    private func performAction() {
+        if isSelecting {
+            onToggleSelection()
+        } else {
+            onOpen(sourceImage)
+        }
     }
 }
 
@@ -249,6 +307,7 @@ private struct UnresolvedClusterDetailView: View {
     @State private var isSelecting = false
     @State private var label = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
+    @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var isDeleteConfirmationPresented = false
     private let members: [HeadDetection]
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
@@ -267,36 +326,32 @@ private struct UnresolvedClusterDetailView: View {
         Set(members.map(\.id))
     }
 
+    private var photoBrowserItems: [PhotoBrowserItem] {
+        members.map { head in
+            PhotoBrowserItem(
+                id: head.id,
+                assetIdentifier: head.assetIdentifier,
+                title: "미등록",
+                actionIDs: [head.id],
+                annotationHead: head,
+                transitionCropRect: head.box.cgRect
+            )
+        }
+    }
+
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(members) { head in
                     let isSelected = selectedHeadIDs.contains(head.id)
-                    Button {
-                        if isSelecting {
-                            toggleHeadSelection(head.id)
-                        }
-                    } label: {
-                        SquareCroppedHeadThumbnailView(
-                            photos: store.photos,
-                            head: head
-                        )
-                        .overlay {
-                            SelectionThumbnailOverlay(
-                                isSelected: isSelected
-                            )
-                        }
-                    }
-                    .buttonStyle(NoAnimationSelectionButtonStyle())
-                    .allowsHitTesting(isSelecting)
-                    .transaction { transaction in
-                        transaction.animation = nil
-                        transaction.disablesAnimations = true
-                    }
-                    .accessibilityLabel(
-                        isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
+                    UnresolvedHeadThumbnailButton(
+                        photos: store.photos,
+                        head: head,
+                        isSelecting: isSelecting,
+                        isSelected: isSelected,
+                        onToggleSelection: { toggleHeadSelection(head.id) },
+                        onOpen: { image in openPhoto(head, initialImage: image) }
                     )
-                    .accessibilityHidden(!isSelecting)
                 }
             }
             .padding(4)
@@ -362,6 +417,18 @@ private struct UnresolvedClusterDetailView: View {
         .unresolvedRegistrationBar(isPresented: !isSelecting) {
             registrationEditor
         }
+        .background {
+            PhotoBrowserPresentationHost(
+                photos: store.photos,
+                request: $photoBrowserRequest
+            ) { headIDs in
+                characterPickerRequest = ClusterSelectionRequest(
+                    clusterID: cluster.id,
+                    headIDs: headIDs
+                )
+            }
+            .frame(width: 0, height: 0)
+        }
         .sheet(item: $characterPickerRequest) { request in
             ExistingCharacterPickerView(
                 store: store,
@@ -384,6 +451,14 @@ private struct UnresolvedClusterDetailView: View {
 
     private func presentCharacterPicker() {
         characterPickerRequest = selectionRequest()
+    }
+
+    private func openPhoto(_ head: HeadDetection, initialImage: UIImage?) {
+        photoBrowserRequest = PhotoBrowserRequest(
+            items: photoBrowserItems,
+            initialItemID: head.id,
+            initialImage: initialImage
+        )
     }
 
     private func selectionRequest() -> ClusterSelectionRequest {

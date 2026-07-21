@@ -238,7 +238,7 @@ private struct AnalysisStatusView: View {
     @ObservedObject var store: AppStore
     @State private var visibleAssetIdentifier: String?
     @State private var assignmentRequest: HeadAssignmentRequest?
-    @State private var originalPhotoRequest: OriginalPhotoRequest?
+    @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var unresolvedClusterRequest: UnresolvedClusterDetailRequest?
     private let carouselSpacing: CGFloat = 12
     private let carouselNeighborPeek: CGFloat = 20
@@ -359,8 +359,8 @@ private struct AnalysisStatusView: View {
         }
         .background {
             PhotoBrowserPresentationHost(
-                store: store,
-                request: $originalPhotoRequest
+                photos: store.photos,
+                request: $photoBrowserRequest
             ) { headIDs in
                 assignmentRequest = HeadAssignmentRequest(headIDs: headIDs)
             }
@@ -461,11 +461,12 @@ private struct AnalysisStatusView: View {
                     heads: group.heads,
                     photos: store.photos,
                     onOpen: { head, image in
-                        originalPhotoRequest = OriginalPhotoRequest(
+                        photoBrowserRequest = PhotoBrowserRequest(
                             heads: group.heads,
                             initialHeadID: head.id,
                             initialImage: image,
-                            transitionUsesHeadCrop: true
+                            title: { _ in group.character.label },
+                            transitionCropRect: { $0.box.cgRect }
                         )
                     },
                     onChange: { head in
@@ -589,37 +590,6 @@ private struct UnresolvedClusterDetailRequest: Hashable {
     let assignmentHeadIDs: Set<UUID>
 }
 
-struct OriginalPhotoRequest: Identifiable, Hashable {
-    var id: UUID { initialHeadID }
-    let heads: [HeadDetection]
-    let initialHeadID: UUID
-    let assignmentHeadIDs: Set<UUID>?
-    let initialImage: UIImage?
-    let transitionUsesHeadCrop: Bool
-
-    init(
-        heads: [HeadDetection],
-        initialHeadID: UUID,
-        assignmentHeadIDs: Set<UUID>? = nil,
-        initialImage: UIImage? = nil,
-        transitionUsesHeadCrop: Bool = false
-    ) {
-        self.heads = heads
-        self.initialHeadID = initialHeadID
-        self.assignmentHeadIDs = assignmentHeadIDs
-        self.initialImage = initialImage
-        self.transitionUsesHeadCrop = transitionUsesHeadCrop
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.initialHeadID == rhs.initialHeadID
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(initialHeadID)
-    }
-}
-
 private struct UnresolvedReviewGroup: Identifiable {
     var id: Int { clusterID }
     let clusterID: Int
@@ -637,7 +607,7 @@ private struct CharacterReviewGroup: Identifiable {
 private struct UnresolvedClusterDetailView: View {
     @ObservedObject var store: AppStore
     let request: UnresolvedClusterDetailRequest
-    @State private var originalPhotoRequest: OriginalPhotoRequest?
+    @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
 
@@ -683,11 +653,12 @@ private struct UnresolvedClusterDetailView: View {
                             sourceID: initialHeadID,
                             accessibilityLabel: "미등록 사진 보기"
                         ) { image in
-                            originalPhotoRequest = OriginalPhotoRequest(
+                            photoBrowserRequest = PhotoBrowserRequest(
                                 heads: viewerHeads,
                                 initialHeadID: initialHeadID,
-                                assignmentHeadIDs: request.assignmentHeadIDs,
-                                initialImage: image
+                                initialImage: image,
+                                title: { _ in "미등록" },
+                                actionIDs: { _ in request.assignmentHeadIDs }
                             )
                         } label: {
                             SquarePhotoThumbnailView(
@@ -705,8 +676,8 @@ private struct UnresolvedClusterDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .background {
             PhotoBrowserPresentationHost(
-                store: store,
-                request: $originalPhotoRequest
+                photos: store.photos,
+                request: $photoBrowserRequest
             ) { headIDs in
                 assignmentRequest = HeadAssignmentRequest(headIDs: headIDs)
             }
@@ -996,6 +967,8 @@ private struct CharacterAlbumAsset: Identifiable {
 private struct CharacterDetailView: View {
     @ObservedObject var store: AppStore
     let character: CharacterRecord
+    @State private var photoBrowserRequest: PhotoBrowserRequest?
+    @State private var assignmentRequest: HeadAssignmentRequest?
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
 
     private var memberAssets: [CharacterAlbumAsset] {
@@ -1018,6 +991,20 @@ private struct CharacterDetailView: View {
         }
     }
 
+    private var photoBrowserItems: [PhotoBrowserItem] {
+        memberAssets.compactMap { asset in
+            guard let sourceID = asset.heads.first?.id else { return nil }
+            return PhotoBrowserItem(
+                id: sourceID,
+                assetIdentifier: asset.assetIdentifier,
+                title: character.label,
+                actionIDs: Set(asset.heads.map(\.id)),
+                annotationHead: nil,
+                transitionCropRect: nil
+            )
+        }
+    }
+
     var body: some View {
         ScrollView {
             if memberAssets.isEmpty {
@@ -1029,21 +1016,26 @@ private struct CharacterDetailView: View {
             } else {
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(memberAssets) { asset in
-                        NavigationLink {
-                            CharacterImageDetailView(
-                                store: store,
-                                character: character,
-                                asset: asset
-                            )
-                        } label: {
-                            SquarePhotoThumbnailView(
+                        if let sourceID = asset.heads.first?.id {
+                            SquarePhotoTransitionButton(
                                 photos: store.photos,
-                                assetIdentifier: asset.assetIdentifier
-                            )
-                            .contentShape(Rectangle())
+                                assetIdentifier: asset.assetIdentifier,
+                                sourceID: sourceID,
+                                accessibilityLabel: "\(character.label) 사진 보기"
+                            ) { image in
+                                photoBrowserRequest = PhotoBrowserRequest(
+                                    items: photoBrowserItems,
+                                    initialItemID: sourceID,
+                                    initialImage: image
+                                )
+                            } label: {
+                                SquarePhotoThumbnailView(
+                                    photos: store.photos,
+                                    assetIdentifier: asset.assetIdentifier
+                                )
+                                .contentShape(Rectangle())
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(character.label) 사진 보기")
                     }
                 }
                 .padding(4)
@@ -1051,6 +1043,18 @@ private struct CharacterDetailView: View {
         }
         .navigationTitle(character.label)
         .navigationBarTitleDisplayMode(.inline)
+        .background {
+            PhotoBrowserPresentationHost(
+                photos: store.photos,
+                request: $photoBrowserRequest
+            ) { headIDs in
+                assignmentRequest = HeadAssignmentRequest(headIDs: headIDs)
+            }
+            .frame(width: 0, height: 0)
+        }
+        .sheet(item: $assignmentRequest) { request in
+            HeadAssignmentSheet(store: store, request: request)
+        }
     }
 }
 
@@ -1118,49 +1122,6 @@ private struct SquarePhotoThumbnailView: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 4))
-    }
-}
-
-private struct CharacterImageDetailView: View {
-    @ObservedObject var store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    let character: CharacterRecord
-    let asset: CharacterAlbumAsset
-
-    var body: some View {
-        AnalysisPreviewView(
-            photos: store.photos,
-            assetIdentifier: asset.assetIdentifier,
-            heads: asset.heads
-        )
-        .ignoresSafeArea(edges: .bottom)
-        .navigationTitle(character.label)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Menu {
-                Button("미등록으로 이동") {
-                    reassign(to: nil)
-                }
-                ForEach(store.characters.filter { $0.id != character.id }) { target in
-                    Button(target.label) {
-                        reassign(to: target.id)
-                    }
-                }
-            } label: {
-                Label("재분류", systemImage: "arrow.triangle.2.circlepath")
-            }
-        }
-    }
-
-    private func reassign(to characterID: UInt64?) {
-        Task {
-            if await store.reassignHeads(
-                Set(asset.heads.map(\.id)),
-                to: characterID
-            ) {
-                dismiss()
-            }
-        }
     }
 }
 
