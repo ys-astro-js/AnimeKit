@@ -1,6 +1,6 @@
 import Foundation
 
-struct OPTICSClusteringService: ClusteringService {
+actor OPTICSClusteringService: ClusteringService {
     let maxEpsilon: Float
     let minimumSamples: Int
     let xi: Float
@@ -58,13 +58,18 @@ struct OPTICSClusteringService: ClusteringService {
             if requiredNeighbors == 0 { return 0 }
             return neighbors.map { distances[point][$0] }.sorted()[requiredNeighbors - 1]
         }
-        func update(point: Int, neighbors: [Int], coreDistance: Float, seeds: inout Set<Int>) {
+        func update(
+            point: Int,
+            neighbors: [Int],
+            coreDistance: Float,
+            seeds: inout ReachabilityHeap
+        ) {
             for neighbor in neighbors where !processed[neighbor] {
                 let candidate = max(coreDistance, distances[point][neighbor])
                 if candidate < reachability[neighbor] {
                     reachability[neighbor] = candidate
                     predecessor[neighbor] = point
-                    seeds.insert(neighbor)
+                    seeds.insert(point: neighbor, reachability: candidate)
                 }
             }
         }
@@ -74,13 +79,12 @@ struct OPTICSClusteringService: ClusteringService {
             processed[start] = true
             ordering.append(start)
             guard let firstCore = coreDistance(of: start, neighbors: firstNeighbors) else { continue }
-            var seeds = Set<Int>()
+            var seeds = ReachabilityHeap()
             update(point: start, neighbors: firstNeighbors, coreDistance: firstCore, seeds: &seeds)
-            while let next = seeds.min(by: {
-                reachability[$0] == reachability[$1] ? $0 < $1 : reachability[$0] < reachability[$1]
-            }) {
-                seeds.remove(next)
-                guard !processed[next] else { continue }
+            while let candidate = seeds.removeMinimum() {
+                let next = candidate.point
+                guard !processed[next],
+                      candidate.reachability == reachability[next] else { continue }
                 let nextNeighbors = neighbors(of: next)
                 processed[next] = true
                 ordering.append(next)
@@ -234,5 +238,56 @@ struct OPTICSClusteringService: ClusteringService {
         var labels = [Int](repeating: -1, count: ordering.count)
         for orderedIndex in ordering.indices { labels[ordering[orderedIndex]] = orderedLabels[orderedIndex] }
         return labels
+    }
+}
+
+private struct ReachabilityHeap {
+    private struct Entry {
+        let point: Int
+        let reachability: Float
+    }
+
+    private var entries: [Entry] = []
+
+    mutating func insert(point: Int, reachability: Float) {
+        entries.append(Entry(point: point, reachability: reachability))
+        var child = entries.count - 1
+        while child > 0 {
+            let parent = (child - 1) / 2
+            guard isOrderedBefore(entries[child], entries[parent]) else { break }
+            entries.swapAt(child, parent)
+            child = parent
+        }
+    }
+
+    mutating func removeMinimum() -> (point: Int, reachability: Float)? {
+        guard !entries.isEmpty else { return nil }
+        if entries.count == 1 {
+            let entry = entries.removeLast()
+            return (entry.point, entry.reachability)
+        }
+
+        let minimum = entries[0]
+        entries[0] = entries.removeLast()
+        var parent = 0
+        while true {
+            let left = parent * 2 + 1
+            guard left < entries.count else { break }
+            let right = left + 1
+            let child = right < entries.count
+                && isOrderedBefore(entries[right], entries[left])
+                ? right
+                : left
+            guard isOrderedBefore(entries[child], entries[parent]) else { break }
+            entries.swapAt(parent, child)
+            parent = child
+        }
+        return (minimum.point, minimum.reachability)
+    }
+
+    private func isOrderedBefore(_ lhs: Entry, _ rhs: Entry) -> Bool {
+        lhs.reachability == rhs.reachability
+            ? lhs.point < rhs.point
+            : lhs.reachability < rhs.reachability
     }
 }

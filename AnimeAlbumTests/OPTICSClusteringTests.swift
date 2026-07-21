@@ -1,8 +1,9 @@
 import XCTest
 @testable import AnimeAlbum
 
+@MainActor
 final class OPTICSClusteringTests: XCTestCase {
-    func testSeparatesTwoDenseGroupsAndNoise() throws {
+    func testSeparatesTwoDenseGroupsAndNoise() async throws {
         let service = OPTICSClusteringService(maxEpsilon: 0.2, minimumSamples: 2)
         let distances: [[Float]] = [
             [0, 0.1, 0.8, 0.9, 0.9],
@@ -11,14 +12,14 @@ final class OPTICSClusteringTests: XCTestCase {
             [0.9, 0.9, 0.1, 0, 0.9],
             [0.9, 0.9, 0.9, 0.9, 0]
         ]
-        let labels = service.opticsLabels(distances: distances)
+        let labels = await service.opticsLabels(distances: distances)
         XCTAssertEqual(labels[0], labels[1])
         XCTAssertEqual(labels[2], labels[3])
         XCTAssertNotEqual(labels[0], labels[2])
         XCTAssertEqual(labels[4], -1)
     }
 
-    func testNoiseBecomesSingletonUnresolvedCluster() throws {
+    func testNoiseBecomesSingletonUnresolvedCluster() async throws {
         let service = OPTICSClusteringService(maxEpsilon: 0.2, minimumSamples: 2)
         let heads = (0..<2).map { index in
             HeadDetection(
@@ -27,7 +28,10 @@ final class OPTICSClusteringTests: XCTestCase {
                 confidence: 1, embedding: [Float(index), 1]
             )
         }
-        let result = try service.cluster(heads: heads, distances: [[0, 1], [1, 0]])
+        let result = try await service.cluster(
+            heads: heads,
+            distances: [[0, 1], [1, 0]]
+        )
         XCTAssertEqual(result.count, 2)
         XCTAssertTrue(result.allSatisfy { $0.headIDs.count == 1 })
     }

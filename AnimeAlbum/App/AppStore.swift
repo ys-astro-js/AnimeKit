@@ -1,32 +1,30 @@
 import Foundation
+import Observation
 import OSLog
-import SwiftUI
+import UIKit
 
 @MainActor
-final class AppStore: ObservableObject {
-    @Published private(set) var access: PhotoLibraryAccess = .notDetermined
-    @Published private(set) var isSyncing = false
-    @Published private(set) var isAnalyzingAssets = false
-    @Published private(set) var syncProgress = AnalysisProgress()
-    @Published private(set) var currentSyncHeads: [HeadDetection] = []
-    @Published private(set) var currentSyncClassifications: [LiveHeadClassification] = []
-    @Published private(set) var syncResults: [LiveAssetClassificationResult] = []
-    @Published private(set) var heads: [HeadDetection] = []
-    @Published private(set) var unresolvedClusters: [ClusterResult] = []
-    @Published private(set) var characters: [CharacterRecord] = []
-    @Published private(set) var photoRecords: [PhotoAssetRecord] = []
-    @Published private(set) var isClusteringUnresolved = false
-    @Published private(set) var isUpdatingUnresolved = false
-    @Published var errorMessage: String?
-    @Published private(set) var latestRun: AnalysisRunRecord?
-    @Published private(set) var runtimeReport: InferenceRuntimeReport?
-    @Published private(set) var isLoadingComputePlan = false
-    @Published private(set) var computePlanReports: [ComputePlanReport] = []
-    @Published private(set) var isBenchmarking = false
-    @Published private(set) var benchmarkProgress = BenchmarkProgress()
-    @Published private(set) var benchmarkReport: BenchmarkReport?
-    @Published private(set) var benchmarkLiveResourceUsage: BenchmarkResourceUsage?
-    @Published private(set) var benchmarkElapsedSeconds: TimeInterval = 0
+@Observable
+final class AppStore {
+    private(set) var access: PhotoLibraryAccess = .notDetermined
+    private(set) var isSyncing = false
+    private(set) var isAnalyzingAssets = false
+    private(set) var syncProgress = AnalysisProgress()
+    private(set) var currentSyncHeads: [HeadDetection] = []
+    private(set) var currentSyncClassifications: [LiveHeadClassification] = []
+    private(set) var syncResults: [LiveAssetClassificationResult] = []
+    private(set) var heads: [HeadDetection] = []
+    private(set) var unresolvedHeads: [HeadDetection] = []
+    private(set) var headsByID: [UUID: HeadDetection] = [:]
+    private(set) var headsByCharacterID: [UInt64: [HeadDetection]] = [:]
+    private(set) var characterImageCounts: [UInt64: Int] = [:]
+    private(set) var characterLabelsByID: [UInt64: String] = [:]
+    private(set) var unresolvedClusters: [ClusterResult] = []
+    private(set) var characters: [CharacterRecord] = []
+    private(set) var photoRecords: [PhotoAssetRecord] = []
+    private(set) var isClusteringUnresolved = false
+    private(set) var isUpdatingUnresolved = false
+    var errorMessage: String?
 
     private let inference: any InferenceEngine
     private let clustering: any ClusteringService
@@ -36,7 +34,9 @@ final class AppStore: ObservableObject {
         subsystem: Bundle.main.bundleIdentifier ?? "AnimeAlbum",
         category: "PhotoSync"
     )
-    private var benchmarkTask: Task<Void, Never>?
+    private var hasStarted = false
+    private var syncRequestedWhileBusy = false
+    private var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
 
     init(
         inference: any InferenceEngine,
@@ -50,16 +50,10 @@ final class AppStore: ObservableObject {
         self.photos = photos
     }
 
-    var unresolvedHeads: [HeadDetection] {
-        heads.filter { $0.characterID == nil }
-    }
-
     var isBusy: Bool {
         isSyncing
             || isClusteringUnresolved
             || isUpdatingUnresolved
-            || isBenchmarking
-            || isLoadingComputePlan
     }
 
     var hasAnalysisReview: Bool {
@@ -67,9 +61,11 @@ final class AppStore: ObservableObject {
     }
 
     func start() async {
+        guard !hasStarted else { return }
+        hasStarted = true
         access = await photos.authorizationStatus()
-        runtimeReport = await inference.runtimeReport()
         await reloadPersistedData()
+        await establishSyncBaselineIfNeeded()
         await refreshUnresolvedClusters()
         await photos.startObservingChanges { [weak self] in
             Task { @MainActor in await self?.syncNewAssets() }
@@ -79,205 +75,9 @@ final class AppStore: ObservableObject {
 
     func requestAccess() async {
         access = await photos.requestFullAccess()
-        if access == .full { await syncNewAssets() }
-    }
-
-    func loadComputePlanReports() async {
-        guard !isBusy else { return }
-        isLoadingComputePlan = true
-        computePlanReports = []
-        errorMessage = nil
-        defer { isLoadingComputePlan = false }
-        do {
-            computePlanReports = try await inference.computePlanReports()
-        } catch {
-            errorMessage = "Compute Plan 확인 실패: \(error.localizedDescription)"
-        }
-    }
-
-    func startBenchmark(assetIdentifiers: [String]) {
-        guard access == .full, !assetIdentifiers.isEmpty, !isBusy else {
-            if access != .full { errorMessage = AnalysisError.fullPhotoAccessRequired.localizedDescription }
-            return
-        }
-        isBenchmarking = true
-        benchmarkProgress = BenchmarkProgress()
-        benchmarkReport = nil
-        benchmarkLiveResourceUsage = nil
-        benchmarkElapsedSeconds = 0
-        errorMessage = nil
-        benchmarkTask = Task { [weak self] in
-            await self?.runBenchmark(
-                assetIdentifiers: assetIdentifiers
-            )
-        }
-    }
-
-    func cancelBenchmark() {
-        benchmarkTask?.cancel()
-    }
-
-    private func runBenchmark(assetIdentifiers: [String]) async {
-        defer {
-            isBenchmarking = false
-            benchmarkProgress = BenchmarkProgress()
-            benchmarkTask = nil
-        }
-
-        do {
-            let clock = ContinuousClock()
-            let resourceSampler = BenchmarkResourceSampler()
-            resourceSampler.start()
-            var resourceSamplerStopped = false
-            let liveStarted = clock.now
-            let liveResourceTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard !Task.isCancelled, let self else { break }
-                    self.benchmarkLiveResourceUsage = resourceSampler.currentUsage()
-                    self.benchmarkElapsedSeconds = Self.seconds(
-                        liveStarted.duration(to: clock.now)
-                    )
-                }
-            }
-            defer {
-                liveResourceTask.cancel()
-                if !resourceSamplerStopped {
-                    Task { _ = await resourceSampler.stop() }
-                }
-            }
-
-            var measurementsByStage: [BenchmarkStage: BenchmarkMeasurement] = [:]
-            func accumulate(_ measurements: [BenchmarkMeasurement]) {
-                for measurement in measurements {
-                    let previous = measurementsByStage[measurement.stage]
-                    measurementsByStage[measurement.stage] = BenchmarkMeasurement(
-                        stage: measurement.stage,
-                        elapsedSeconds: (previous?.elapsedSeconds ?? 0)
-                            + measurement.elapsedSeconds,
-                        operationCount: (previous?.operationCount ?? 0)
-                            + measurement.operationCount
-                    )
-                }
-            }
-
-            benchmarkProgress = BenchmarkProgress(
-                label: "모델 및 데이터 준비 중"
-            )
-            let setupStarted = clock.now
-            try await inference.prepareBenchmarkModels()
-            let benchmarkComputeUnits = await inference.benchmarkComputeUnits()
-            let assets = try await photos.assets(identifiers: assetIdentifiers)
-            try Task.checkCancellation()
-            guard !assets.isEmpty else { throw AnalysisError.imageUnavailable }
-            accumulate([
-                BenchmarkMeasurement(
-                    stage: .setup,
-                    elapsedSeconds: Self.seconds(setupStarted.duration(to: clock.now)),
-                    operationCount: 0
-                )
-            ])
-            let pipelineStarted = clock.now
-
-            var imageLoadingSeconds: TimeInterval = 0
-            var imageLoadingCount = 0
-            var detections: [HeadDetection] = []
-            var embeddedHeads: [HeadDetection] = []
-            benchmarkProgress = BenchmarkProgress(
-                stage: .detection,
-                label: "사진에서 캐릭터를 찾는 중",
-                completed: 0,
-                total: assets.count
-            )
-            var processedAssets = 0
-            try await analyzeAssetWindows(assets) { window in
-                accumulate(window.detectionMeasurements)
-                accumulate(window.embeddingMeasurements)
-                imageLoadingSeconds += window.imageLoadingSeconds
-                imageLoadingCount += window.imageLoadingCount
-                for result in window.assets {
-                    if let failure = result.failure {
-                        if failure.isImageUnavailable {
-                            throw AnalysisError.imageUnavailable
-                        }
-                        throw AnalysisError.invalidModelOutput(failure.message)
-                    }
-                    detections.append(contentsOf: result.heads.map { head in
-                        var detection = head
-                        detection.embedding = []
-                        return detection
-                    })
-                    embeddedHeads.append(contentsOf: result.heads)
-                    processedAssets += 1
-                }
-                benchmarkProgress.completed = processedAssets
-                benchmarkLiveResourceUsage = resourceSampler.currentUsage()
-                await Task.yield()
-            }
-
-            try Task.checkCancellation()
-            benchmarkProgress = BenchmarkProgress(
-                stage: .clustering,
-                label: "클러스터링 중",
-                completed: 0,
-                total: 1
-            )
-            let clusteringStarted = clock.now
-            let distances = try await inference.pairwiseDistances(for: embeddedHeads.map(\.embedding))
-            let benchmarkClusters = try clustering.cluster(heads: embeddedHeads, distances: distances)
-            let clusteringSeconds = Self.seconds(clusteringStarted.duration(to: clock.now))
-            benchmarkProgress.completed = 1
-            accumulate([
-                BenchmarkMeasurement(
-                    stage: .clustering,
-                    elapsedSeconds: clusteringSeconds,
-                    operationCount: embeddedHeads.count
-                )
-            ])
-
-            accumulate([
-                BenchmarkMeasurement(
-                    stage: .imageLoading,
-                    elapsedSeconds: imageLoadingSeconds,
-                    operationCount: imageLoadingCount
-                )
-            ])
-            let totalElapsedSeconds = Self.seconds(
-                pipelineStarted.duration(to: clock.now)
-            )
-            let measuredSeconds = measurementsByStage.values.reduce(0) {
-                $1.stage == .setup ? $0 : $0 + $1.elapsedSeconds
-            }
-            let overheadSeconds = max(0, totalElapsedSeconds - measuredSeconds)
-            accumulate([
-                BenchmarkMeasurement(
-                    stage: .pipelineOverhead,
-                    elapsedSeconds: overheadSeconds,
-                    operationCount: 0
-                )
-            ])
-            let measurements = BenchmarkStage.allCases.compactMap {
-                measurementsByStage[$0]
-            }
-            let resourceUsage = await resourceSampler.stop()
-            resourceSamplerStopped = true
-            liveResourceTask.cancel()
-            benchmarkLiveResourceUsage = resourceUsage
-            benchmarkElapsedSeconds = totalElapsedSeconds
-
-            benchmarkReport = BenchmarkReport(
-                imageCount: assets.count,
-                detectionCount: detections.count,
-                clusterCount: benchmarkClusters.count,
-                computeUnits: benchmarkComputeUnits,
-                totalElapsedSeconds: totalElapsedSeconds,
-                measurements: measurements,
-                resourceUsage: resourceUsage
-            )
-        } catch is CancellationError {
-            return
-        } catch {
-            errorMessage = "벤치마크 실패: \(error.localizedDescription)"
+        if access == .full {
+            await establishSyncBaselineIfNeeded()
+            await syncNewAssets()
         }
     }
 
@@ -312,7 +112,7 @@ final class AppStore: ObservableObject {
             await detectedWindows.finish()
         }
 
-        var embeddingQueue: [PendingEmbeddingWork] = []
+        var embeddingQueue = FIFOQueue<PendingEmbeddingWork>()
         var assetStates: [String: PendingAssetEmbeddingState] = [:]
 
         do {
@@ -366,15 +166,11 @@ final class AppStore: ObservableObject {
                 }
 
                 try await consume(AnalyzedAssetWindow(
-                    assets: immediateResults,
-                    detectionMeasurements: window.detectionMeasurements,
-                    embeddingMeasurements: [],
-                    imageLoadingSeconds: window.imageLoadingSeconds,
-                    imageLoadingCount: window.imageLoadingCount
+                    assets: immediateResults
                 ))
 
-                while !embeddingQueue.isEmpty {
-                    let work = [embeddingQueue.removeFirst()]
+                while let nextWork = embeddingQueue.popFirst() {
+                    let work = [nextWork]
                     let outcome = await embedPendingWork(work)
                     let completed = applyEmbeddingOutcome(
                         outcome,
@@ -382,11 +178,7 @@ final class AppStore: ObservableObject {
                         embeddingQueue: &embeddingQueue
                     )
                     try await consume(AnalyzedAssetWindow(
-                        assets: completed,
-                        detectionMeasurements: [],
-                        embeddingMeasurements: outcome.measurements,
-                        imageLoadingSeconds: 0,
-                        imageLoadingCount: 0
+                        assets: completed
                     ))
                 }
             }
@@ -403,19 +195,13 @@ final class AppStore: ObservableObject {
     private func detectAssetWindow(
         _ assets: [PhotoAssetRecord]
     ) async -> DetectedAssetWindow {
-        let clock = ContinuousClock()
         var loaded: [(asset: PhotoAssetRecord, image: UIImage)] = []
         var failures: [String: AssetAnalysisFailure] = [:]
-        var imageLoadingSeconds: TimeInterval = 0
-        var imageLoadingCount = 0
 
         for asset in assets {
             do {
                 try Task.checkCancellation()
-                let started = clock.now
                 let image = try await photos.image(for: asset.id)
-                imageLoadingSeconds += Self.seconds(started.duration(to: clock.now))
-                imageLoadingCount += 1
                 loaded.append((asset, image))
             } catch {
                 failures[asset.id] = AssetAnalysisFailure(error)
@@ -423,17 +209,9 @@ final class AppStore: ObservableObject {
         }
 
         var detected: [DetectedAsset] = []
-        var measurements: [BenchmarkMeasurement] = []
-        if !loaded.isEmpty {
+        for loadedAsset in loaded {
             do {
-                let result = try await inference.benchmarkDetection(
-                    in: loaded.map(\.image)
-                )
-                guard result.detectionsByImage.count == loaded.count else {
-                    throw AnalysisError.invalidModelOutput("캐릭터 찾기 결과 이미지 수")
-                }
-                measurements = result.measurements
-                for (loadedAsset, heads) in zip(loaded, result.detectionsByImage) {
+                let heads = try await inference.detectHeads(in: loadedAsset.image)
                     let assetHeads = heads.map { head in
                         HeadDetection(
                             id: head.id,
@@ -448,21 +226,15 @@ final class AppStore: ObservableObject {
                         image: loadedAsset.image,
                         heads: assetHeads
                     ))
-                }
             } catch {
-                for item in loaded {
-                    failures[item.asset.id] = AssetAnalysisFailure(error)
-                }
+                failures[loadedAsset.asset.id] = AssetAnalysisFailure(error)
             }
         }
 
         return DetectedAssetWindow(
             requestedAssets: assets,
             detected: detected,
-            failures: failures,
-            detectionMeasurements: measurements,
-            imageLoadingSeconds: imageLoadingSeconds,
-            imageLoadingCount: imageLoadingCount
+            failures: failures
         )
     }
 
@@ -470,28 +242,25 @@ final class AppStore: ObservableObject {
         _ work: [PendingEmbeddingWork]
     ) async -> PendingEmbeddingOutcome {
         do {
-            let result = try await inference.benchmarkEmbeddings(
-                for: work.map {
-                    BenchmarkEmbeddingItem(
-                        image: $0.image,
-                        detection: $0.detection
+            var embeddings: [[Float]] = []
+            embeddings.reserveCapacity(work.count)
+            for item in work {
+                embeddings.append(
+                    try await inference.embedding(
+                        for: item.image,
+                        detection: item.detection
                     )
-                }
-            )
-            guard result.embeddings.count == work.count else {
-                throw AnalysisError.invalidModelOutput("특징 비교 결과 수")
+                )
             }
             return PendingEmbeddingOutcome(
                 work: work,
-                embeddings: result.embeddings,
-                measurements: result.measurements,
+                embeddings: embeddings,
                 failure: nil
             )
         } catch {
             return PendingEmbeddingOutcome(
                 work: work,
                 embeddings: [],
-                measurements: [],
                 failure: AssetAnalysisFailure(error)
             )
         }
@@ -500,7 +269,7 @@ final class AppStore: ObservableObject {
     private func applyEmbeddingOutcome(
         _ outcome: PendingEmbeddingOutcome,
         assetStates: inout [String: PendingAssetEmbeddingState],
-        embeddingQueue: inout [PendingEmbeddingWork]
+        embeddingQueue: inout FIFOQueue<PendingEmbeddingWork>
     ) -> [AnalyzedAsset] {
         if let failure = outcome.failure {
             let failedIdentifiers = Set(outcome.work.map(\.assetIdentifier))
@@ -545,33 +314,80 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private static func seconds(_ duration: Duration) -> TimeInterval {
-        let components = duration.components
-        return TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
-    }
-
     func syncNewAssets() async {
         guard access == .full else { return }
-        guard !isBusy else { return }
+        guard !isBusy else {
+            syncRequestedWhileBusy = true
+            return
+        }
         isSyncing = true
-        defer { isSyncing = false }
-        do {
-            try await reconcileDeletedAssets()
-            let creationCutoff = latestRun?.startedAt
-                ?? photoRecords.compactMap(\.modificationDate).max()
-                ?? Date()
-            let assets = try await photos.newestAssets(
-                limit: AppConstants.maximumInitialAssets,
-                createdAfter: creationCutoff
+        repeat {
+            syncRequestedWhileBusy = false
+            do {
+                try await syncNewAssetsOnce()
+            } catch {
+                syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
+                errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
+            }
+        } while syncRequestedWhileBusy
+        isSyncing = false
+    }
+
+    private func syncNewAssetsOnce() async throws {
+        try await reconcileDeletedAssets()
+
+        let retryIdentifiers = photoRecords.compactMap { photo in
+            photo.state == .processed ? nil : photo.id
+        }
+        if !retryIdentifiers.isEmpty {
+            let retryAssets = try await photos.assets(identifiers: retryIdentifiers)
+            try await processIncrementalAssets(retryAssets)
+        }
+
+        guard var cursor = try await repository.syncCursor() else {
+            await establishSyncBaselineIfNeeded()
+            return
+        }
+
+        while true {
+            let assets = try await photos.assetsCreated(
+                after: cursor,
+                limit: AppConstants.maximumPhotoBatchSize
             )
+            guard !assets.isEmpty else { break }
             try await processIncrementalAssets(assets)
-        } catch {
-            syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
-            errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
+            guard let advanced = Self.advancedCursor(cursor, through: assets) else {
+                break
+            }
+            cursor = advanced
+            try await repository.saveSyncCursor(cursor)
+            if assets.count < AppConstants.maximumPhotoBatchSize { break }
         }
     }
 
+    private func establishSyncBaselineIfNeeded() async {
+        do {
+            guard try await repository.syncCursor() == nil else { return }
+            try await repository.saveSyncCursor(
+                PhotoSyncCursor(
+                    creationDate: Date(),
+                    processedIdentifiersAtDate: []
+                )
+            )
+        } catch {
+            errorMessage = "사진 동기화 기준 저장 실패: \(error.localizedDescription)"
+        }
+    }
+
+    private static func advancedCursor(
+        _ cursor: PhotoSyncCursor,
+        through assets: [PhotoAssetRecord]
+    ) -> PhotoSyncCursor? {
+        cursor.advanced(through: assets)
+    }
+
     func addSelectedAssets(_ assetIdentifiers: [String]) async {
+        // Manual history import is independent from the automatic new-photo cursor.
         guard access == .full, !assetIdentifiers.isEmpty else {
             if access != .full {
                 errorMessage = AnalysisError.fullPhotoAccessRequired.localizedDescription
@@ -581,7 +397,10 @@ final class AppStore: ObservableObject {
         guard !isBusy else { return }
 
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             try await reconcileDeletedAssets()
             let assets = try await photos.assets(identifiers: assetIdentifiers)
@@ -617,7 +436,11 @@ final class AppStore: ObservableObject {
         var unresolvedHeadCount = 0
         var noHeadAssetCount = 0
         var reviewResults: [LiveAssetClassificationResult] = []
-        try await inference.prepareBenchmarkModels()
+        var albumAdditions: [String: Set<String>] = [:]
+        var albumRemovals: [String: Set<String>] = [:]
+        var affectedCharacterIDs = Set<UInt64>()
+        var analysisUpdates: [PhotoAnalysisUpdate] = []
+        try await inference.prepareModels()
         try await analyzeAssetWindows(pending) { window in
             for result in window.assets {
                 let outcome = await processIncrementalAnalyzedAsset(result)
@@ -625,6 +448,16 @@ final class AppStore: ObservableObject {
                 unresolvedHeadCount += outcome.unresolvedHeadCount
                 if outcome.state == .processed && outcome.detectedHeadCount == 0 {
                     noHeadAssetCount += 1
+                }
+                for (albumID, identifiers) in outcome.albumAdditions {
+                    albumAdditions[albumID, default: []].formUnion(identifiers)
+                }
+                for (albumID, identifiers) in outcome.albumRemovals {
+                    albumRemovals[albumID, default: []].formUnion(identifiers)
+                }
+                affectedCharacterIDs.formUnion(outcome.affectedCharacterIDs)
+                if let analysisUpdate = outcome.analysisUpdate {
+                    analysisUpdates.append(analysisUpdate)
                 }
                 switch outcome.state {
                 case .processed:
@@ -642,6 +475,17 @@ final class AppStore: ObservableObject {
                 }
                 await Task.yield()
             }
+        }
+        for (albumID, identifiers) in albumAdditions {
+            try await photos.addAssets(identifiers, toAlbum: albumID)
+            albumRemovals[albumID]?.subtract(identifiers)
+        }
+        for (albumID, identifiers) in albumRemovals {
+            try await photos.removeAssets(identifiers, fromAlbum: albumID)
+        }
+        try await repository.replaceAnalyses(analysisUpdates)
+        for characterID in affectedCharacterIDs {
+            try await refreshCharacter(characterID)
         }
         await reloadPersistedData()
         await refreshUnresolvedClusters()
@@ -672,6 +516,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
 
         do {
             let previousCharacterIDs = Set(
@@ -694,17 +542,17 @@ final class AppStore: ObservableObject {
                 updated.characterID = characterID
                 return updated
             }
-            Task { [weak self] in
-                await self?.finishReassignment(
-                    assetIdentifiers: assetIdentifiers,
-                    previousCharacterIDs: previousCharacterIDs,
-                    characterID: characterID
-                )
-            }
+            rebuildDerivedIndexes()
+            try await finishReassignment(
+                assetIdentifiers: assetIdentifiers,
+                previousCharacterIDs: previousCharacterIDs,
+                characterID: characterID
+            )
             return true
         } catch {
-            isUpdatingUnresolved = false
             errorMessage = error.localizedDescription
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
             return false
         }
     }
@@ -713,55 +561,44 @@ final class AppStore: ObservableObject {
         assetIdentifiers: Set<String>,
         previousCharacterIDs: Set<UInt64>,
         characterID: UInt64?
-    ) async {
-        defer { isUpdatingUnresolved = false }
-        do {
-            if let characterID,
-               var target = characters.first(where: { $0.id == characterID }) {
-                let albumID = try await photos.createOrFetchAlbum(
-                    label: target.label,
-                    knownIdentifier: target.albumIdentifier
-                )
-                try await photos.addAssets(assetIdentifiers, toAlbum: albumID)
-                if target.albumIdentifier != albumID {
-                    target.albumIdentifier = albumID
-                    _ = try await repository.saveCharacters([target])
-                }
+    ) async throws {
+        if let characterID,
+           var target = characters.first(where: { $0.id == characterID }) {
+            let albumID = try await photos.createOrFetchAlbum(
+                label: target.label,
+                knownIdentifier: target.albumIdentifier
+            )
+            try await photos.addAssets(assetIdentifiers, toAlbum: albumID)
+            if target.albumIdentifier != albumID {
+                target.albumIdentifier = albumID
+                _ = try await repository.saveCharacters([target])
             }
-
-            let updatedHeads = try await repository.allHeads()
-            for previousID in previousCharacterIDs where previousID != characterID {
-                if let previous = characters.first(where: {
-                    $0.id == previousID
-                }), let albumID = previous.albumIdentifier {
-                    let removableAssets = Set(
-                        assetIdentifiers.filter { assetIdentifier in
-                            !updatedHeads.contains {
-                                $0.assetIdentifier == assetIdentifier
-                                    && $0.characterID == previousID
-                            }
-                        }
-                    )
-                    if !removableAssets.isEmpty {
-                        try await photos.removeAssets(
-                            removableAssets,
-                            fromAlbum: albumID
-                        )
-                    }
-                }
-                try await refreshCharacter(previousID)
-            }
-
-            if let characterID {
-                try await refreshCharacter(characterID)
-            }
-            await reloadPersistedData()
-            await refreshUnresolvedClusters()
-        } catch {
-            errorMessage = error.localizedDescription
-            await reloadPersistedData()
-            await refreshUnresolvedClusters()
         }
+
+        for previousID in previousCharacterIDs where previousID != characterID {
+            if let previous = characters.first(where: {
+                $0.id == previousID
+            }), let albumID = previous.albumIdentifier {
+                let remainingHeads = try await repository.heads(
+                    characterID: previousID
+                )
+                let remainingAssetIDs = Set(remainingHeads.map(\.assetIdentifier))
+                let removableAssets = assetIdentifiers.subtracting(remainingAssetIDs)
+                if !removableAssets.isEmpty {
+                    try await photos.removeAssets(
+                        removableAssets,
+                        fromAlbum: albumID
+                    )
+                }
+            }
+            try await refreshCharacter(previousID)
+        }
+
+        if let characterID {
+            try await refreshCharacter(characterID)
+        }
+        await reloadPersistedData()
+        await refreshUnresolvedClusters()
     }
 
     func assignUnresolvedCluster(
@@ -780,7 +617,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
-        defer { isUpdatingUnresolved = false }
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             let albumID = try await photos.createOrFetchAlbum(
                 label: character.label,
@@ -824,7 +664,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
-        defer { isUpdatingUnresolved = false }
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             let groupID = UUID()
             try await repository.replaceUnresolvedGroupAssignments(
@@ -861,7 +704,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
-        defer { isUpdatingUnresolved = false }
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             try await repository.deleteUnassignedHeads(headIDs)
             await reloadPersistedData()
@@ -892,7 +738,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
-        defer { isUpdatingUnresolved = false }
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             let separatedGroupID = UUID()
             let remainingGroupID = UUID()
@@ -944,7 +793,10 @@ final class AppStore: ObservableObject {
 
         isUpdatingUnresolved = true
         errorMessage = nil
-        defer { isUpdatingUnresolved = false }
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             let distances = try await inference.pairwiseDistances(
                 for: members.map(\.embedding)
@@ -1038,6 +890,7 @@ final class AppStore: ObservableObject {
 
         do {
             var completed: [HeadDetection] = []
+            var albumAdditions: [String: Set<String>] = [:]
             completed.reserveCapacity(result.heads.count)
             for (index, var head) in result.heads.enumerated() {
                 let approximate = try await repository.nearestCharacters(
@@ -1069,36 +922,42 @@ final class AppStore: ObservableObject {
                    let albumID = approximate.first(where: {
                        $0.0.id == characterID
                    })?.0.albumIdentifier {
-                    try await photos.addAssets([asset.id], toAlbum: albumID)
+                    albumAdditions[albumID, default: []].insert(asset.id)
                 }
                 completed.append(head)
             }
 
-            let oldCharacterIDs = try await repository.replaceHeads(
-                for: asset.id,
-                with: completed
+            let oldCharacterIDs = Set(
+                headsByAssetIdentifier[asset.id, default: []]
+                    .compactMap(\.characterID)
             )
-            try await repository.savePhoto(PhotoAssetRecord(
-                id: asset.id,
-                modificationDate: asset.modificationDate,
-                state: .processed
-            ))
+            let analysisUpdate = PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: asset.id,
+                    creationDate: asset.creationDate,
+                    modificationDate: asset.modificationDate,
+                    state: .processed
+                ),
+                heads: completed
+            )
             let newCharacterIDs = Set(completed.compactMap(\.characterID))
+            var albumRemovals: [String: Set<String>] = [:]
             for removedID in oldCharacterIDs.subtracting(newCharacterIDs) {
                 if let albumID = characters.first(where: {
                     $0.id == removedID
                 })?.albumIdentifier {
-                    try await photos.removeAssets([asset.id], fromAlbum: albumID)
+                    albumRemovals[albumID, default: []].insert(asset.id)
                 }
-            }
-            for characterID in oldCharacterIDs.union(newCharacterIDs) {
-                try await refreshCharacter(characterID)
             }
             return IncrementalAssetOutcome(
                 state: .processed,
                 matchedHeadCount: completed.compactMap(\.characterID).count,
                 unresolvedHeadCount: completed.filter { $0.characterID == nil }.count,
-                detectedHeadCount: completed.count
+                detectedHeadCount: completed.count,
+                albumAdditions: albumAdditions,
+                albumRemovals: albumRemovals,
+                affectedCharacterIDs: oldCharacterIDs.union(newCharacterIDs),
+                analysisUpdate: analysisUpdate
             )
         } catch {
             syncLogger.error("새 사진 분석에 실패했습니다. assetID=\(asset.id, privacy: .private(mask: .hash)), error=\(error.localizedDescription, privacy: .public)")
@@ -1112,88 +971,11 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func processIncrementalAsset(_ asset: PhotoAssetRecord) async -> IncrementalAssetOutcome {
-        syncProgress.currentAssetIdentifier = asset.id
-        currentSyncHeads = []
-        currentSyncClassifications = []
-        do {
-            let image = try await photos.image(for: asset.id)
-            let detected = try await inference.detectHeads(in: image)
-            let previewHeads = detected.map { head in
-                HeadDetection(
-                    id: head.id,
-                    assetIdentifier: asset.id,
-                    box: head.box,
-                    confidence: head.confidence,
-                    embedding: [],
-                    characterID: nil
-                )
-            }
-            currentSyncHeads = previewHeads
-            var completed: [HeadDetection] = []
-            for (index, var head) in previewHeads.enumerated() {
-                head.embedding = try await inference.embedding(for: image, detection: head)
-                currentSyncHeads[index] = head
-                let approximate = try await repository.nearestCharacters(to: head.embedding, count: AppConstants.nearestCandidateCount)
-                let exact = approximate.isEmpty
-                    ? []
-                    : try await inference.distances(
-                        query: head.embedding,
-                        candidates: approximate.map { $0.0.mergedEmbedding }
-                    )
-                let best = exact.indices.min(by: { exact[$0] < exact[$1] })
-                let nearestCharacter = best.map { approximate[$0].0 }
-                let nearestDistance = best.map { exact[$0] }
-                let isMatched = nearestDistance.map { $0 <= AppConstants.ccipThreshold } ?? false
-                if isMatched, let nearestCharacter {
-                    head.characterID = nearestCharacter.id
-                }
-
-                let classification = LiveHeadClassification(
-                    id: head.id,
-                    ordinal: index + 1,
-                    matchedLabel: isMatched ? nearestCharacter?.label : nil
-                )
-                currentSyncClassifications.append(classification)
-                await Task.yield()
-
-                if let characterID = head.characterID,
-                   let albumID = approximate.first(where: { $0.0.id == characterID })?.0.albumIdentifier {
-                    try await photos.addAssets([asset.id], toAlbum: albumID)
-                }
-                completed.append(head)
-            }
-            let oldCharacterIDs = try await repository.replaceHeads(for: asset.id, with: completed)
-            try await repository.savePhoto(PhotoAssetRecord(id: asset.id, modificationDate: asset.modificationDate, state: .processed))
-            let newCharacterIDs = Set(completed.compactMap(\.characterID))
-            for removedID in oldCharacterIDs.subtracting(newCharacterIDs) {
-                if let albumID = characters.first(where: { $0.id == removedID })?.albumIdentifier {
-                    try await photos.removeAssets([asset.id], fromAlbum: albumID)
-                }
-            }
-            let affectedCharacterIDs = oldCharacterIDs.union(newCharacterIDs)
-            for characterID in affectedCharacterIDs { try await refreshCharacter(characterID) }
-            return IncrementalAssetOutcome(
-                state: .processed,
-                matchedHeadCount: completed.compactMap(\.characterID).count,
-                unresolvedHeadCount: completed.filter { $0.characterID == nil }.count,
-                detectedHeadCount: completed.count
-            )
-        } catch AnalysisError.imageUnavailable {
-            try? await repository.savePhoto(PhotoAssetRecord(id: asset.id, modificationDate: asset.modificationDate, state: .skippedCloudOnly, errorMessage: "iCloud-only 또는 원본 접근 불가"))
-            return IncrementalAssetOutcome(state: .skippedCloudOnly)
-        } catch {
-            syncLogger.error("새 사진 분석에 실패했습니다. assetID=\(asset.id, privacy: .private(mask: .hash)), error=\(error.localizedDescription, privacy: .public)")
-            try? await repository.savePhoto(PhotoAssetRecord(id: asset.id, modificationDate: asset.modificationDate, state: .failed, errorMessage: error.localizedDescription))
-            return IncrementalAssetOutcome(state: .failed)
-        }
-    }
-
     private func refreshCharacter(_ characterID: UInt64) async throws {
-        let allCharacters = try await repository.allCharacters()
-        guard var character = allCharacters.first(where: { $0.id == characterID }) else { return }
-        let allHeads = try await repository.allHeads()
-        let members = allHeads.filter { $0.characterID == characterID }
+        guard var character = try await repository.character(id: characterID) else {
+            return
+        }
+        let members = try await repository.heads(characterID: characterID)
         guard !members.isEmpty else {
             try await repository.deleteCharacter(characterID)
             return
@@ -1209,10 +991,11 @@ final class AppStore: ObservableObject {
 
     private func reloadPersistedData() async {
         do {
-            characters = try await repository.allCharacters()
-            heads = try await repository.allHeads()
-            photoRecords = try await repository.allPhotos()
-            latestRun = try await repository.latestAnalysisRun()
+            let snapshot = try await repository.snapshot()
+            characters = snapshot.characters
+            heads = snapshot.heads
+            photoRecords = snapshot.photos
+            rebuildDerivedIndexes()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -1224,7 +1007,10 @@ final class AppStore: ObservableObject {
         }
 
         isClusteringUnresolved = true
-        defer { isClusteringUnresolved = false }
+        defer {
+            isClusteringUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
         do {
             let automaticCandidates = candidates.filter {
                 $0.unresolvedGroupID == nil
@@ -1234,7 +1020,7 @@ final class AppStore: ObservableObject {
                 let distances = try await inference.pairwiseDistances(
                     for: automaticCandidates.map(\.embedding)
                 )
-                clusters = try clustering.cluster(
+                clusters = try await clustering.cluster(
                     heads: automaticCandidates,
                     distances: distances
                 )
@@ -1268,22 +1054,42 @@ final class AppStore: ObservableObject {
     }
 
     private func pendingAssets(from assets: [PhotoAssetRecord]) async throws -> [PhotoAssetRecord] {
-        var pending: [PhotoAssetRecord] = []
-        for asset in assets {
-            if try await repository.needsProcessing(asset) { pending.append(asset) }
-        }
-        return pending
+        try await repository.assetsNeedingProcessing(assets)
     }
 
     private func reconcileDeletedAssets() async throws {
-        let allPhotos = try await repository.allPhotos()
-        let tracked = Set(allPhotos.map(\.id))
+        let tracked = Set(photoRecords.map(\.id))
         guard !tracked.isEmpty else { return }
         let existing = await photos.existingAssetIdentifiers(tracked)
         let removed = tracked.subtracting(existing)
         guard !removed.isEmpty else { return }
         let affected = try await repository.removeAssets(removed)
         for characterID in affected { try await refreshCharacter(characterID) }
+    }
+
+    private func rebuildDerivedIndexes() {
+        headsByID = Dictionary(uniqueKeysWithValues: heads.map { ($0.id, $0) })
+        unresolvedHeads = heads.filter { $0.characterID == nil }
+        headsByCharacterID = Dictionary(
+            grouping: heads.compactMap { head in
+                head.characterID.map { ($0, head) }
+            },
+            by: \.0
+        ).mapValues { $0.map(\.1) }
+        headsByAssetIdentifier = Dictionary(grouping: heads, by: \.assetIdentifier)
+        characterImageCounts = headsByCharacterID.mapValues { members in
+            Set(members.map(\.assetIdentifier)).count
+        }
+        characterLabelsByID = Dictionary(
+            uniqueKeysWithValues: characters.map { ($0.id, $0.label) }
+        )
+    }
+
+    private func scheduleQueuedSyncIfNeeded() {
+        guard syncRequestedWhileBusy else { return }
+        Task { [weak self] in
+            await self?.syncNewAssets()
+        }
     }
 }
 
@@ -1314,9 +1120,6 @@ private struct DetectedAssetWindow: @unchecked Sendable {
     let requestedAssets: [PhotoAssetRecord]
     let detected: [DetectedAsset]
     let failures: [String: AssetAnalysisFailure]
-    let detectionMeasurements: [BenchmarkMeasurement]
-    let imageLoadingSeconds: TimeInterval
-    let imageLoadingCount: Int
 }
 
 private struct AnalyzedAsset {
@@ -1327,10 +1130,6 @@ private struct AnalyzedAsset {
 
 private struct AnalyzedAssetWindow {
     let assets: [AnalyzedAsset]
-    let detectionMeasurements: [BenchmarkMeasurement]
-    let embeddingMeasurements: [BenchmarkMeasurement]
-    let imageLoadingSeconds: TimeInterval
-    let imageLoadingCount: Int
 }
 
 private struct PendingAssetEmbeddingState {
@@ -1349,8 +1148,35 @@ private struct PendingEmbeddingWork: @unchecked Sendable {
 private struct PendingEmbeddingOutcome {
     let work: [PendingEmbeddingWork]
     let embeddings: [[Float]]
-    let measurements: [BenchmarkMeasurement]
     let failure: AssetAnalysisFailure?
+}
+
+private struct FIFOQueue<Element> {
+    private var storage: [Element] = []
+    private var readIndex = 0
+
+    mutating func append(contentsOf elements: [Element]) {
+        storage.append(contentsOf: elements)
+    }
+
+    mutating func popFirst() -> Element? {
+        guard readIndex < storage.count else { return nil }
+        let element = storage[readIndex]
+        readIndex += 1
+        compactIfNeeded()
+        return element
+    }
+
+    mutating func removeAll(where shouldRemove: (Element) throws -> Bool) rethrows {
+        storage = try storage[readIndex...].filter { try !shouldRemove($0) }
+        readIndex = 0
+    }
+
+    private mutating func compactIfNeeded() {
+        guard readIndex > 64, readIndex * 2 >= storage.count else { return }
+        storage.removeFirst(readIndex)
+        readIndex = 0
+    }
 }
 
 private actor BoundedAsyncQueue<Element: Sendable> {
@@ -1428,6 +1254,10 @@ private struct IncrementalAssetOutcome {
     var matchedHeadCount = 0
     var unresolvedHeadCount = 0
     var detectedHeadCount = 0
+    var albumAdditions: [String: Set<String>] = [:]
+    var albumRemovals: [String: Set<String>] = [:]
+    var affectedCharacterIDs: Set<UInt64> = []
+    var analysisUpdate: PhotoAnalysisUpdate?
 }
 
 struct LiveHeadClassification: Identifiable, Sendable {

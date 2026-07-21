@@ -1,9 +1,9 @@
 import CoreGraphics
-import CoreML
 import UIKit
 import XCTest
 @testable import AnimeAlbum
 
+@MainActor
 final class DomainModelTests: XCTestCase {
     func testNormalizedBoxPaddingClampsToImage() {
         let box = NormalizedBox(minX: 0.02, minY: 0.02, maxX: 0.5, maxY: 0.5).padded(by: 0.1)
@@ -207,101 +207,70 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(directCCIP, expectedCCIP)
     }
 
-    func testBenchmarkMeasurementCalculatesOperationsPerSecond() {
-        let measurement = BenchmarkMeasurement(
-            stage: .embedding,
-            elapsedSeconds: 2.5,
-            operationCount: 10
+    func testPhotoSyncCursorKeepsIdentifiersAtSameTimestamp() throws {
+        let date = Date(timeIntervalSince1970: 100)
+        let cursor = PhotoSyncCursor(
+            creationDate: date,
+            processedIdentifiersAtDate: ["first"]
         )
-
-        XCTAssertEqual(measurement.operationsPerSecond, 4, accuracy: 0.0001)
-    }
-
-    func testBenchmarkProgressUsesCurrentWorkCount() {
-        let progress = BenchmarkProgress(completed: 4, total: 10)
-
-        XCTAssertEqual(progress.fraction, 0.4, accuracy: 0.0001)
-    }
-
-    func testBenchmarkReportCalculatesImageThroughput() {
-        let report = BenchmarkReport(
-            imageCount: 24,
-            detectionCount: 30,
-            clusterCount: 3,
-            computeUnits: BenchmarkComputeUnitReport(
-                detector: "CPU+Neural Engine",
-                embedding: "CPU+GPU"
-            ),
-            totalElapsedSeconds: 6,
-            measurements: [],
-            resourceUsage: BenchmarkResourceUsage(
-                averageCPUPercentage: nil,
-                peakCPUPercentage: nil,
-                initialResidentMemoryBytes: nil,
-                peakResidentMemoryBytes: nil,
-                finalResidentMemoryBytes: nil,
-                initialMetalAllocatedBytes: nil,
-                peakMetalAllocatedBytes: nil,
-                finalMetalAllocatedBytes: nil
+        let next = try XCTUnwrap(cursor.advanced(through: [
+            PhotoAssetRecord(
+                id: "second",
+                creationDate: date,
+                modificationDate: nil,
+                state: .pending
             )
-        )
+        ]))
 
-        XCTAssertEqual(report.imagesPerSecond, 4, accuracy: 0.0001)
+        XCTAssertEqual(next.creationDate, date)
+        XCTAssertEqual(next.processedIdentifiersAtDate, ["first", "second"])
     }
 
-    func testBenchmarkReportKeepsWallTimeSeparateFromMeasuredStages() {
-        let report = BenchmarkReport(
-            imageCount: 8,
-            detectionCount: 8,
-            clusterCount: 2,
-            computeUnits: BenchmarkComputeUnitReport(
-                detector: "CPU+Neural Engine",
-                embedding: "CPU+GPU"
-            ),
-            totalElapsedSeconds: 10,
-            measurements: [
-                BenchmarkMeasurement(
-                    stage: .detectionPreprocessing,
-                    elapsedSeconds: 2,
-                    operationCount: 8
-                ),
-                BenchmarkMeasurement(
-                    stage: .detection,
-                    elapsedSeconds: 3,
-                    operationCount: 8
-                ),
-            ],
-            resourceUsage: BenchmarkResourceUsage(
-                averageCPUPercentage: nil,
-                peakCPUPercentage: nil,
-                initialResidentMemoryBytes: nil,
-                peakResidentMemoryBytes: nil,
-                finalResidentMemoryBytes: nil,
-                initialMetalAllocatedBytes: nil,
-                peakMetalAllocatedBytes: nil,
-                finalMetalAllocatedBytes: nil
+    func testPhotoSyncCursorDropsOldBoundaryAfterAdvancing() throws {
+        let cursor = PhotoSyncCursor(
+            creationDate: Date(timeIntervalSince1970: 100),
+            processedIdentifiersAtDate: ["old"]
+        )
+        let nextDate = Date(timeIntervalSince1970: 101)
+        let next = try XCTUnwrap(cursor.advanced(through: [
+            PhotoAssetRecord(
+                id: "new",
+                creationDate: nextDate,
+                modificationDate: nil,
+                state: .pending
             )
-        )
+        ]))
 
-        XCTAssertEqual(report.measuredStageSeconds, 5, accuracy: 0.0001)
-        XCTAssertEqual(report.imagesPerSecond, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(next.creationDate, nextDate)
+        XCTAssertEqual(next.processedIdentifiersAtDate, ["new"])
     }
 
-    func testCoreMLArrayConversionHonorsPaddedStrides() throws {
-        let storage = UnsafeMutablePointer<Float>.allocate(capacity: 6)
-        storage.initialize(repeating: -99, count: 6)
-        storage[0] = 1
-        storage[1] = 2
-        storage[4] = 3
-        storage[5] = 4
-        let array = try MLMultiArray(
-            dataPointer: storage,
-            shape: [1, 1, 2, 2],
-            dataType: .float32,
-            strides: [8, 8, 4, 1],
-            deallocator: { pointer in pointer.deallocate() }
+    func testRepositoryPersistsCursorAndAnalysisBatch() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let cursor = PhotoSyncCursor(
+            creationDate: Date(timeIntervalSince1970: 123),
+            processedIdentifiersAtDate: ["boundary"]
         )
+        try await repository.saveSyncCursor(cursor)
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: "asset",
+                    modificationDate: Date(timeIntervalSince1970: 456),
+                    state: .processed
+                ),
+                heads: []
+            )
+        ])
 
-        XCTAssertEqual(CoreMLInferenceEngine.floatArray(array), [1, 2, 3, 4])
+        let storedCursor = try await repository.syncCursor()
+        let snapshot = try await repository.snapshot()
+
+        XCTAssertEqual(storedCursor, cursor)
+        XCTAssertEqual(snapshot.photos.map(\.id), ["asset"])
+        XCTAssertEqual(snapshot.photos.first?.state, .processed)
     }
 }

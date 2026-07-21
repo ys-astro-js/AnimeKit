@@ -47,18 +47,10 @@ final class CharacterEntity {
 }
 
 // objectbox: entity
-final class AnalysisRunEntity {
+final class PhotoSyncCursorEntity {
     var id: Id = 0
-    var startedTimestamp: Double = 0
-    var finishedTimestamp: Double = 0
-    var detectorRevision: String = ""
-    var ccipRevision: String = ""
-    var preprocessingVersion: String = ""
-    var total: Int = 0
-    var processed: Int = 0
-    var skipped: Int = 0
-    var failed: Int = 0
-    var currentAssetIdentifier: String?
+    var creationTimestamp: Double = 0
+    var processedIdentifiersAtTimestamp: String?
 
     required init() {}
 }

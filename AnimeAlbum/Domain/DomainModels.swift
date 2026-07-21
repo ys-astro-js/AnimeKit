@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 enum AppConstants {
-    static let maximumInitialAssets = 1_000
+    static let maximumPhotoBatchSize = 1_000
     static let analysisMaxPixelDimension: CGFloat = 2_048
     static let embeddingDimensions = 768
     static let detectorConfidence: Float = 0.368
@@ -30,9 +30,46 @@ enum ProcessingState: Int, Codable, Sendable {
 
 struct PhotoAssetRecord: Identifiable, Hashable, Sendable {
     let id: String
+    let creationDate: Date?
     let modificationDate: Date?
     var state: ProcessingState
     var errorMessage: String?
+
+    init(
+        id: String,
+        creationDate: Date? = nil,
+        modificationDate: Date?,
+        state: ProcessingState,
+        errorMessage: String? = nil
+    ) {
+        self.id = id
+        self.creationDate = creationDate
+        self.modificationDate = modificationDate
+        self.state = state
+        self.errorMessage = errorMessage
+    }
+}
+
+struct PhotoSyncCursor: Equatable, Sendable {
+    var creationDate: Date
+    var processedIdentifiersAtDate: Set<String>
+
+    func advanced(through assets: [PhotoAssetRecord]) -> PhotoSyncCursor? {
+        guard let lastDate = assets.compactMap(\.creationDate).max() else {
+            return nil
+        }
+        let identifiersAtLastDate = Set(
+            assets.compactMap { asset in
+                asset.creationDate == lastDate ? asset.id : nil
+            }
+        )
+        return PhotoSyncCursor(
+            creationDate: lastDate,
+            processedIdentifiersAtDate: lastDate == creationDate
+                ? processedIdentifiersAtDate.union(identifiersAtLastDate)
+                : identifiersAtLastDate
+        )
+    }
 }
 
 struct NormalizedBox: Codable, Hashable, Sendable {
@@ -102,12 +139,6 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     var memberHeadIDs: [UUID]
 }
 
-struct CharacterCandidate: Sendable {
-    let character: CharacterRecord
-    let approximateScore: Float
-    let exactDistance: Float
-}
-
 struct AnalysisProgress: Equatable, Sendable {
     var total = 0
     var processed = 0
@@ -119,14 +150,6 @@ struct AnalysisProgress: Equatable, Sendable {
         guard total > 0 else { return 0 }
         return Double(processed + skipped + failed) / Double(total)
     }
-}
-
-struct AnalysisRunRecord: Identifiable, Equatable, Sendable {
-    var id: UInt64 = 0
-    var startedAt: Date
-    var finishedAt: Date?
-    var modelVersion: String
-    var progress: AnalysisProgress
 }
 
 struct ClusterResult: Identifiable, Hashable, Sendable {
@@ -153,156 +176,15 @@ enum PhotoLibraryAccess: Equatable, Sendable {
     case denied
 }
 
-enum InferenceBackend: String, Equatable, Sendable {
-    case nativeCoreMLProgram
-    case nativeCoreMLCPUAndGPU
-    case coreMLProgram
-    case coreMLNeuralNetwork
-    case ccipFormula
-    case cpu
-
-    var displayName: String {
-        switch self {
-        case .nativeCoreMLProgram: "네이티브 Core ML · MLProgram · CPU+ANE"
-        case .nativeCoreMLCPUAndGPU: "네이티브 Core ML · MLProgram · CPU+GPU"
-        case .coreMLProgram: "Core ML · MLProgram · ANE 우선"
-        case .coreMLNeuralNetwork: "Core ML · NeuralNetwork"
-        case .ccipFormula: "CPU · CCIP 공식 거리 수식"
-        case .cpu: "CPU"
-        }
-    }
+struct PersistenceSnapshot: Sendable {
+    let characters: [CharacterRecord]
+    let heads: [HeadDetection]
+    let photos: [PhotoAssetRecord]
 }
 
-struct InferenceRuntimeReport: Sendable {
-    let detector: InferenceBackend
-    let featureExtractor: InferenceBackend
-    let metric: InferenceBackend
-    let neuralEngineAvailable: Bool
-}
-
-struct ComputePlanOperatorSummary: Identifiable, Equatable, Sendable {
-    var id: String { name }
-    let name: String
-    let operationCount: Int
-    let costWeight: Double
-}
-
-struct ComputePlanDeviceSummary: Identifiable, Equatable, Sendable {
-    var id: String { preferredDevice }
-    let preferredDevice: String
-    let supportedDevices: [String]
-    let operationCount: Int
-    let costWeight: Double
-    let topOperators: [ComputePlanOperatorSummary]
-}
-
-struct ComputePlanReport: Identifiable, Equatable, Sendable {
-    var id: String { modelName }
-    let title: String
-    let modelName: String
-    let executionPath: String
-    let operationCount: Int
-    let constantOperationCount: Int
-    let devices: [ComputePlanDeviceSummary]
-    let note: String?
-}
-
-enum BenchmarkStage: String, CaseIterable, Identifiable, Sendable {
-    case setup
-    case imageLoading
-    case detectionPreprocessing
-    case detection
-    case detectionPostprocessing
-    case embeddingPreprocessing
-    case embedding
-    case clustering
-    case pipelineOverhead
-
-    var id: Self { self }
-
-    var displayName: String {
-        switch self {
-        case .setup: "모델 및 데이터 준비"
-        case .imageLoading: "원본 이미지 로딩"
-        case .detectionPreprocessing: "캐릭터 찾기 준비"
-        case .detection: "캐릭터 찾기"
-        case .detectionPostprocessing: "찾은 캐릭터 정리"
-        case .embeddingPreprocessing: "특징 비교 준비"
-        case .embedding: "특징 비교"
-        case .clustering: "클러스터링"
-        case .pipelineOverhead: "파이프라인 오버헤드"
-        }
-    }
-
-    var displaysThroughput: Bool {
-        switch self {
-        case .setup, .pipelineOverhead: false
-        default: true
-        }
-    }
-}
-
-struct BenchmarkProgress: Equatable, Sendable {
-    var stage: BenchmarkStage?
-    var label: String?
-    var completed = 0
-    var total = 0
-
-    var displayName: String {
-        label ?? stage?.displayName ?? "준비 중"
-    }
-
-    var fraction: Double {
-        guard total > 0 else { return 0 }
-        return min(max(Double(completed) / Double(total), 0), 1)
-    }
-}
-
-struct BenchmarkMeasurement: Identifiable, Equatable, Sendable {
-    var id: BenchmarkStage { stage }
-    let stage: BenchmarkStage
-    let elapsedSeconds: TimeInterval
-    let operationCount: Int
-
-    var operationsPerSecond: Double {
-        guard elapsedSeconds > 0 else { return 0 }
-        return Double(operationCount) / elapsedSeconds
-    }
-}
-
-struct BenchmarkResourceUsage: Equatable, Sendable {
-    let averageCPUPercentage: Double?
-    let peakCPUPercentage: Double?
-    let initialResidentMemoryBytes: UInt64?
-    let peakResidentMemoryBytes: UInt64?
-    let finalResidentMemoryBytes: UInt64?
-    let initialMetalAllocatedBytes: UInt64?
-    let peakMetalAllocatedBytes: UInt64?
-    let finalMetalAllocatedBytes: UInt64?
-}
-
-struct BenchmarkComputeUnitReport: Equatable, Sendable {
-    let detector: String
-    let embedding: String
-}
-
-struct BenchmarkReport: Equatable, Sendable {
-    let imageCount: Int
-    let detectionCount: Int
-    let clusterCount: Int
-    let computeUnits: BenchmarkComputeUnitReport
-    let totalElapsedSeconds: TimeInterval
-    let measurements: [BenchmarkMeasurement]
-    let resourceUsage: BenchmarkResourceUsage
-
-    var measuredStageSeconds: TimeInterval {
-        measurements.reduce(0) { $0 + $1.elapsedSeconds }
-    }
-
-    var imagesPerSecond: Double {
-        guard totalElapsedSeconds > 0 else { return 0 }
-        return Double(imageCount) / totalElapsedSeconds
-    }
+struct PhotoAnalysisUpdate: Sendable {
+    let photo: PhotoAssetRecord
+    let heads: [HeadDetection]
 }
 
 enum AnalysisError: LocalizedError {

@@ -65,7 +65,13 @@ private final class PhotoBrowserSourceRegistry {
     private var sources: [UUID: WeakSourceView] = [:]
 
     func register(_ view: UIView, for id: UUID) {
+        sources = sources.filter { $0.value.view != nil }
         sources[id] = WeakSourceView(view)
+    }
+
+    func unregister(_ view: UIView, for id: UUID) {
+        guard sources[id]?.view === view else { return }
+        sources.removeValue(forKey: id)
     }
 
     func source(for id: UUID) -> UIView? {
@@ -76,6 +82,7 @@ private final class PhotoBrowserSourceRegistry {
 
 @MainActor
 private final class PhotoBrowserSourceImageView: UIImageView {
+    var sourceID: UUID?
     override var intrinsicContentSize: CGSize { .zero }
 }
 
@@ -91,14 +98,27 @@ struct PhotoBrowserThumbnailSource: UIViewRepresentable {
         imageView.clipsToBounds = true
         imageView.isUserInteractionEnabled = false
         imageView.layer.cornerCurve = .continuous
+        imageView.sourceID = id
         PhotoBrowserSourceRegistry.shared.register(imageView, for: id)
         return imageView
     }
 
     func updateUIView(_ imageView: UIImageView, context: Context) {
+        if let sourceView = imageView as? PhotoBrowserSourceImageView,
+           let previousID = sourceView.sourceID,
+           previousID != id {
+            PhotoBrowserSourceRegistry.shared.unregister(sourceView, for: previousID)
+            sourceView.sourceID = id
+        }
         imageView.image = image
         imageView.layer.cornerRadius = cornerRadius
         PhotoBrowserSourceRegistry.shared.register(imageView, for: id)
+    }
+
+    static func dismantleUIView(_ imageView: UIImageView, coordinator: ()) {
+        guard let sourceView = imageView as? PhotoBrowserSourceImageView,
+              let id = sourceView.sourceID else { return }
+        PhotoBrowserSourceRegistry.shared.unregister(sourceView, for: id)
     }
 
     func sizeThatFits(

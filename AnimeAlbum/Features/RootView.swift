@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,7 +24,7 @@ struct RootView: View {
 }
 
 private struct PermissionView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "photo.stack").font(.system(size: 58)).foregroundStyle(.purple)

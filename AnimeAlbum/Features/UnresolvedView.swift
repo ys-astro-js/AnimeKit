@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct UnresolvedView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
@@ -168,11 +168,11 @@ struct UnresolvedView: View {
 }
 
 private struct UnresolvedClusterTile: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     let cluster: ClusterResult
 
     private var representative: HeadDetection? {
-        store.heads.first { $0.id == cluster.representativeHeadID }
+        store.headsByID[cluster.representativeHeadID]
     }
 
     var body: some View {
@@ -300,7 +300,7 @@ private struct NoAnimationSelectionButtonStyle: ButtonStyle {
 private struct UnresolvedClusterDetailView: View {
     private static let registrationControlHeight: CGFloat = 50
 
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let cluster: ClusterResult
     @State private var selectedHeadIDs: Set<UUID>
@@ -315,10 +315,7 @@ private struct UnresolvedClusterDetailView: View {
     init(store: AppStore, cluster: ClusterResult) {
         self.store = store
         self.cluster = cluster
-        let headsByID = Dictionary(
-            uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
-        )
-        members = cluster.headIDs.compactMap { headsByID[$0] }
+        members = cluster.headIDs.compactMap { store.headsByID[$0] }
         _selectedHeadIDs = State(initialValue: [])
     }
 
@@ -596,7 +593,7 @@ private struct ClusterSelectionRequest: Identifiable {
 }
 
 private struct ExistingCharacterPickerView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let request: ClusterSelectionRequest
     let onAssigned: () -> Void
@@ -648,12 +645,12 @@ private struct ExistingCharacterPickerView: View {
 }
 
 private struct ExistingCharacterRow: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     let character: CharacterRecord
     let isAssigning: Bool
 
     private var representative: HeadDetection? {
-        store.heads.first { $0.id == character.representativeHeadID }
+        store.headsByID[character.representativeHeadID]
     }
 
     var body: some View {

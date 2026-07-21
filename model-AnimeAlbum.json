@@ -4,70 +4,6 @@
   "_note3": "If you have VCS merge conflicts, you must resolve them according to ObjectBox docs.",
   "entities": [
     {
-      "id": "1:8419715502622457088",
-      "lastPropertyId": "11:4254742506351481856",
-      "name": "AnalysisRunEntity",
-      "properties": [
-        {
-          "id": "1:3211107395819940096",
-          "name": "id",
-          "type": 6,
-          "flags": 1
-        },
-        {
-          "id": "2:3592563658807407360",
-          "name": "startedTimestamp",
-          "type": 8
-        },
-        {
-          "id": "3:4027554308986973440",
-          "name": "finishedTimestamp",
-          "type": 8
-        },
-        {
-          "id": "4:8287269145676350464",
-          "name": "detectorRevision",
-          "type": 9
-        },
-        {
-          "id": "5:4113940814045957376",
-          "name": "ccipRevision",
-          "type": 9
-        },
-        {
-          "id": "6:3350633006719801600",
-          "name": "preprocessingVersion",
-          "type": 9
-        },
-        {
-          "id": "7:7710669422291047168",
-          "name": "total",
-          "type": 6
-        },
-        {
-          "id": "8:845754101052262656",
-          "name": "processed",
-          "type": 6
-        },
-        {
-          "id": "9:1426710983920196608",
-          "name": "skipped",
-          "type": 6
-        },
-        {
-          "id": "10:6721853777435664384",
-          "name": "failed",
-          "type": 6
-        },
-        {
-          "id": "11:4254742506351481856",
-          "name": "currentAssetIdentifier",
-          "type": 9
-        }
-      ],
-      "relations": []
-    },
-    {
       "id": "2:4952828992377713664",
       "lastPropertyId": "6:5114820911439968256",
       "name": "CharacterEntity",
@@ -217,17 +153,52 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "5:5288208487234578176",
+      "lastPropertyId": "3:2941315741363112448",
+      "name": "PhotoSyncCursorEntity",
+      "properties": [
+        {
+          "id": "1:7045038513213656320",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4018937681590395904",
+          "name": "creationTimestamp",
+          "type": 8
+        },
+        {
+          "id": "3:2941315741363112448",
+          "name": "processedIdentifiersAtTimestamp",
+          "type": 9
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "4:3342359745228515584",
+  "lastEntityId": "5:5288208487234578176",
   "lastIndexId": "4:2036568966353907200",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,
   "modelVersionParserMinimum": 4,
-  "retiredEntityUids": [],
+  "retiredEntityUids": [
+    8419715502622457088
+  ],
   "retiredIndexUids": [],
-  "retiredPropertyUids": [],
+  "retiredPropertyUids": [
+    7710669422291047168,
+    1426710983920196608,
+    3350633006719801600,
+    6721853777435664384,
+    4113940814045957376,
+    845754101052262656,
+    4027554308986973440,
+    8287269145676350464
+  ],
   "retiredRelationUids": [],
   "version": 1
 }

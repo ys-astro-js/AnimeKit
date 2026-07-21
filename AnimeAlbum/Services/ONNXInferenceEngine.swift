@@ -8,17 +8,12 @@ actor ONNXInferenceEngine: InferenceEngine {
     private let detectorRunner: ORTModelRunner
     private let featureRunner: ORTModelRunner
     private let metricRunner: ORTModelRunner
-    private let detectorBackend: InferenceBackend
-    private let featureBackend: InferenceBackend
-    private let metricBackend: InferenceBackend
-    private let bundle: Bundle
     private var detectorB1IsWarmed = false
     private var featureB1IsWarmed = false
     private let imageSize = 640
     private let featureSize = 384
 
     init(bundle: Bundle = .main) throws {
-        self.bundle = bundle
         guard MLComputeDevice.allComputeDevices.contains(where: { device in
             if case .neuralEngine = device { return true }
             return false
@@ -27,47 +22,25 @@ actor ONNXInferenceEngine: InferenceEngine {
         }
         let environment = try ORTEnv(loggingLevel: .warning)
         let coreMLCacheDirectory = try Self.coreMLCacheDirectory(bundle: bundle)
-        let detector = try Self.makeSession(
+        detectorRunner = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("head_detect_v2.0_n", bundle: bundle).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
             requiresStaticInputShapes: true
         )
-        detectorBackend = detector.backend
-        detectorRunner = detector.runner
-        let feature = try Self.makeSession(
+        featureRunner = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_feat", bundle: bundle).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
             requiresStaticInputShapes: true,
             computeUnits: "CPUAndGPU"
         )
-        featureBackend = feature.backend
-        featureRunner = feature.runner
-        let metric = try Self.makeSession(
+        metricRunner = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_metrics", bundle: bundle).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
             requiresStaticInputShapes: false
         )
-        metricBackend = metric.backend
-        metricRunner = metric.runner
-    }
-
-    func runtimeReport() -> InferenceRuntimeReport {
-        InferenceRuntimeReport(
-            detector: detectorBackend,
-            featureExtractor: featureBackend,
-            metric: metricBackend,
-            neuralEngineAvailable: MLComputeDevice.allComputeDevices.contains { device in
-                if case .neuralEngine = device { return true }
-                return false
-            }
-        )
-    }
-
-    func computePlanReports() async throws -> [ComputePlanReport] {
-        try await CoreMLComputePlanAnalyzer.productionReports(bundle: bundle)
     }
 
     func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
@@ -112,22 +85,6 @@ actor ONNXInferenceEngine: InferenceEngine {
         }
     }
 
-    func crop(_ image: UIImage, to detection: HeadDetection) async throws -> UIImage {
-        try autoreleasepool {
-            try ImageTensorFactory.croppedImage(image: image, normalizedBox: detection.box)
-        }
-    }
-
-    func prepareEmbeddingInput(from croppedImage: UIImage) async throws -> [Float] {
-        try autoreleasepool {
-            try ImageTensorFactory.ccipTensor(croppedImage: croppedImage, size: featureSize)
-        }
-    }
-
-    func extractEmbedding(from input: [Float]) async throws -> [Float] {
-        try await featureEmbedding(from: input)
-    }
-
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float] {
         let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
         try autoreleasepool {
@@ -167,7 +124,7 @@ actor ONNXInferenceEngine: InferenceEngine {
         return Array(matrix[0].dropFirst())
     }
 
-    func prepareBenchmarkModels() async throws {
+    func prepareModels() async throws {
         if !detectorB1IsWarmed {
             _ = try await detectorRunner.run(
                 inputValues: [Float](
@@ -193,203 +150,6 @@ actor ONNXInferenceEngine: InferenceEngine {
             )
             featureB1IsWarmed = true
         }
-    }
-
-    func benchmarkComputeUnits() async -> BenchmarkComputeUnitReport {
-        BenchmarkComputeUnitReport(
-            detector: "ONNX Runtime Core ML EP · CPU+Neural Engine",
-            embedding: "ONNX Runtime Core ML EP · CPU+GPU"
-        )
-    }
-
-    func benchmarkDetection(
-        in images: [UIImage]
-    ) async throws -> DetectionBenchmarkResult {
-        try await benchmarkSingleDetections(in: images)
-    }
-
-    func benchmarkEmbeddings(
-        for items: [BenchmarkEmbeddingItem]
-    ) async throws -> EmbeddingBenchmarkResult {
-        try await benchmarkSingleEmbeddings(for: items)
-    }
-
-    private func benchmarkSingleDetections(
-        in images: [UIImage]
-    ) async throws -> DetectionBenchmarkResult {
-        let clock = ContinuousClock()
-        var preprocessingSeconds: TimeInterval = 0
-        var inferenceSeconds: TimeInterval = 0
-        var postprocessingSeconds: TimeInterval = 0
-        var detectionsByImage: [[HeadDetection]] = []
-        detectionsByImage.reserveCapacity(images.count)
-
-        for image in images {
-            try Task.checkCancellation()
-            let preprocessingStarted = clock.now
-            let input = ORTFloatTensorBuffer(count: 3 * imageSize * imageSize)
-            let transform = try ImageTensorFactory.yoloTensor(
-                image: image,
-                size: imageSize,
-                into: input.mutablePointer
-            )
-            preprocessingSeconds += Self.seconds(
-                preprocessingStarted.duration(to: clock.now)
-            )
-            BenchmarkResourceSampler.recordActiveMemorySnapshot()
-
-            let inferenceStarted = clock.now
-            let outputs = try await detectorRunner.run(
-                inputBuffer: input,
-                inputShape: [1, 3, imageSize, imageSize],
-                inputName: "images",
-                outputNames: ["output0"]
-            )
-            inferenceSeconds += Self.seconds(inferenceStarted.duration(to: clock.now))
-            BenchmarkResourceSampler.recordActiveMemorySnapshot()
-
-            let postprocessingStarted = clock.now
-            guard let output = outputs["output0"] else {
-                throw AnalysisError.invalidModelOutput("output0")
-            }
-            let predictions = try decodeYOLO(
-                values: output.values,
-                shape: output.shape,
-                transform: transform
-            )
-            let detections = YOLOPostprocessor.nonMaximumSuppression(predictions).compactMap {
-                prediction -> HeadDetection? in
-                let corners = prediction.corners
-                let minX = max(0, corners.0 / Float(transform.originalWidth))
-                let minY = max(0, corners.1 / Float(transform.originalHeight))
-                let maxX = min(1, corners.2 / Float(transform.originalWidth))
-                let maxY = min(1, corners.3 / Float(transform.originalHeight))
-                guard maxX > minX, maxY > minY else { return nil }
-                let box = NormalizedBox(
-                    minX: minX,
-                    minY: minY,
-                    maxX: maxX,
-                    maxY: maxY
-                ).padded(by: AppConstants.headPaddingRatio)
-                return HeadDetection(
-                    id: UUID(),
-                    assetIdentifier: "",
-                    box: box,
-                    confidence: prediction.confidence,
-                    embedding: []
-                )
-            }
-            detectionsByImage.append(detections)
-            postprocessingSeconds += Self.seconds(
-                postprocessingStarted.duration(to: clock.now)
-            )
-            await Task.yield()
-        }
-
-        return DetectionBenchmarkResult(
-            detectionsByImage: detectionsByImage,
-            measurements: [
-                BenchmarkMeasurement(
-                    stage: .detectionPreprocessing,
-                    elapsedSeconds: preprocessingSeconds,
-                    operationCount: images.count
-                ),
-                BenchmarkMeasurement(
-                    stage: .detection,
-                    elapsedSeconds: inferenceSeconds,
-                    operationCount: images.count
-                ),
-                BenchmarkMeasurement(
-                    stage: .detectionPostprocessing,
-                    elapsedSeconds: postprocessingSeconds,
-                    operationCount: images.count
-                ),
-            ]
-        )
-    }
-
-    private func benchmarkSingleEmbeddings(
-        for items: [BenchmarkEmbeddingItem]
-    ) async throws -> EmbeddingBenchmarkResult {
-        let clock = ContinuousClock()
-        var preprocessingSeconds: TimeInterval = 0
-        var inferenceSeconds: TimeInterval = 0
-        var embeddings: [[Float]] = []
-        embeddings.reserveCapacity(items.count)
-
-        for item in items {
-            try Task.checkCancellation()
-            let preprocessingStarted = clock.now
-            let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
-            try ImageTensorFactory.ccipTensor(
-                image: item.image,
-                normalizedBox: item.detection.box,
-                size: featureSize,
-                into: input.mutablePointer
-            )
-            preprocessingSeconds += Self.seconds(
-                preprocessingStarted.duration(to: clock.now)
-            )
-            BenchmarkResourceSampler.recordActiveMemorySnapshot()
-
-            let inferenceStarted = clock.now
-            let outputs = try await featureRunner.run(
-                inputBuffer: input,
-                inputShape: [1, 3, featureSize, featureSize],
-                inputName: "input",
-                outputNames: ["output"]
-            )
-            guard let output = outputs["output"] else {
-                throw AnalysisError.invalidModelOutput("CCIP output")
-            }
-            let embedding = output.values
-            guard embedding.count == AppConstants.embeddingDimensions else {
-                throw AnalysisError.invalidEmbeddingDimension(embedding.count)
-            }
-            embeddings.append(embedding)
-            inferenceSeconds += Self.seconds(inferenceStarted.duration(to: clock.now))
-            BenchmarkResourceSampler.recordActiveMemorySnapshot()
-            await Task.yield()
-        }
-
-        return EmbeddingBenchmarkResult(
-            embeddings: embeddings,
-            measurements: [
-                BenchmarkMeasurement(
-                    stage: .embeddingPreprocessing,
-                    elapsedSeconds: preprocessingSeconds,
-                    operationCount: items.count
-                ),
-                BenchmarkMeasurement(
-                    stage: .embedding,
-                    elapsedSeconds: inferenceSeconds,
-                    operationCount: items.count
-                ),
-            ]
-        )
-    }
-
-    private static func seconds(_ duration: Duration) -> TimeInterval {
-        let components = duration.components
-        return TimeInterval(components.seconds)
-            + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
-    }
-
-    private func featureEmbedding(from inputTensor: [Float]) async throws -> [Float] {
-        let outputs = try await featureRunner.run(
-            inputValues: inputTensor,
-            inputShape: [1, 3, featureSize, featureSize],
-            inputName: "input",
-            outputNames: ["output"]
-        )
-        guard let output = outputs["output"] else {
-            throw AnalysisError.invalidModelOutput("CCIP output")
-        }
-        let embedding = output.values
-        guard embedding.count == AppConstants.embeddingDimensions else {
-            throw AnalysisError.invalidEmbeddingDimension(embedding.count)
-        }
-        return embedding
     }
 
     private func featureEmbedding(from inputBuffer: ORTFloatTensorBuffer) async throws -> [Float] {
@@ -439,18 +199,13 @@ actor ONNXInferenceEngine: InferenceEngine {
         return embeddings.flatMap { $0 }
     }
 
-    private struct SessionSetup {
-        let runner: ORTModelRunner
-        let backend: InferenceBackend
-    }
-
     private static func makeSession(
         environment: ORTEnv,
         path: String,
         coreMLCacheDirectory: URL,
         requiresStaticInputShapes: Bool,
         computeUnits: String = "CPUAndNeuralEngine"
-    ) throws -> SessionSetup {
+    ) throws -> ORTModelRunner {
         let modelName = URL(fileURLWithPath: path).lastPathComponent
         do {
             let options = try ORTSessionOptions()
@@ -471,10 +226,7 @@ actor ONNXInferenceEngine: InferenceEngine {
                 modelName,
                 computeUnits
             )
-            return SessionSetup(
-                runner: ORTModelRunner(sessionBox: SendableORTSession(session)),
-                backend: .coreMLProgram
-            )
+            return ORTModelRunner(sessionBox: SendableORTSession(session))
         } catch {
             throw AnalysisError.neuralEngineModelUnavailable(modelName, error.localizedDescription)
         }

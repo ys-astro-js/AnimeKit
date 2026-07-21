@@ -4,6 +4,12 @@ import UIKit
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private let imageManager = PHCachingImageManager()
     private let analysisImageManager = PHCachingImageManager()
+    private let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 300
+        cache.totalCostLimit = 128 * 1_024 * 1_024
+        return cache
+    }()
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
 
@@ -16,30 +22,48 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return Self.mapAuthorization(status)
     }
 
-    func newestAssets(limit: Int, createdAfter: Date?) async throws -> [PhotoAssetRecord] {
+    func assetsCreated(
+        after cursor: PhotoSyncCursor,
+        limit: Int
+    ) async throws -> [PhotoAssetRecord] {
         guard await authorizationStatus() == .full else { throw AnalysisError.fullPhotoAccessRequired }
         let options = PHFetchOptions()
-        options.fetchLimit = limit
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        if let createdAfter {
-            options.predicate = NSPredicate(format: "creationDate > %@", createdAfter as NSDate)
-        }
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        options.predicate = NSPredicate(
+            format: "creationDate >= %@",
+            cursor.creationDate as NSDate
+        )
         let result = PHAsset.fetchAssets(with: .image, options: options)
         var assets: [PhotoAssetRecord] = []
-        result.enumerateObjects { asset, _, _ in
-            assets.append(PhotoAssetRecord(id: asset.localIdentifier, modificationDate: asset.modificationDate, state: .pending))
+        result.enumerateObjects { asset, _, stop in
+            guard assets.count < limit else {
+                stop.pointee = true
+                return
+            }
+            guard let creationDate = asset.creationDate else { return }
+            if creationDate == cursor.creationDate,
+               cursor.processedIdentifiersAtDate.contains(asset.localIdentifier) {
+                return
+            }
+            assets.append(PhotoAssetRecord(
+                id: asset.localIdentifier,
+                creationDate: creationDate,
+                modificationDate: asset.modificationDate,
+                state: .pending
+            ))
         }
         return assets
     }
 
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord] {
         guard await authorizationStatus() == .full else { throw AnalysisError.fullPhotoAccessRequired }
-        let limitedIdentifiers = Array(identifiers.prefix(AppConstants.maximumInitialAssets))
+        let limitedIdentifiers = Array(identifiers.prefix(AppConstants.maximumPhotoBatchSize))
         let result = PHAsset.fetchAssets(withLocalIdentifiers: limitedIdentifiers, options: nil)
         var recordsByIdentifier: [String: PhotoAssetRecord] = [:]
         result.enumerateObjects { asset, _, _ in
             recordsByIdentifier[asset.localIdentifier] = PhotoAssetRecord(
                 id: asset.localIdentifier,
+                creationDate: asset.creationDate,
                 modificationDate: asset.modificationDate,
                 state: .pending
             )
@@ -47,43 +71,37 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return limitedIdentifiers.compactMap { recordsByIdentifier[$0] }
     }
 
-    func assetIdentifiers(_ identifiers: Set<String>, createdAfter: Date) async -> Set<String> {
-        guard !identifiers.isEmpty, await authorizationStatus() == .full else { return [] }
-        let result = PHAsset.fetchAssets(withLocalIdentifiers: Array(identifiers), options: nil)
-        var recentIdentifiers = Set<String>()
-        result.enumerateObjects { asset, _, _ in
-            if let creationDate = asset.creationDate, creationDate > createdAfter {
-                recentIdentifiers.insert(asset.localIdentifier)
-            }
-        }
-        return recentIdentifiers
-    }
-
     func image(for assetIdentifier: String) async throws -> UIImage {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { throw AnalysisError.imageUnavailable }
         let options = Self.analysisRequestOptions()
-        let targetSize = Self.analysisTargetSize(for: asset)
-        return try await withCheckedThrowingContinuation { continuation in
-            let gate = ContinuationGate()
-            analysisImageManager.requestImage(
-                for: asset,
-                targetSize: targetSize,
-                contentMode: .aspectFit,
-                options: options
-            ) { image, info in
-                let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
-                let cancelled = info?[PHImageCancelledKey] as? Bool == true
-                let cloudOnly = info?[PHImageResultIsInCloudKey] as? Bool == true
-                if let error = info?[PHImageErrorKey] as? Error, gate.claim() {
-                    continuation.resume(throwing: error)
-                } else if (cancelled || cloudOnly), gate.claim() {
-                    continuation.resume(throwing: AnalysisError.imageUnavailable)
-                } else if !degraded, let image, gate.claim() {
-                    continuation.resume(returning: image.normalizedForPixelCoordinates())
-                } else if !degraded, image == nil, gate.claim() {
-                    continuation.resume(throwing: AnalysisError.imageUnavailable)
+        let targetSize = Self.analysisTargetSize
+        let requestState = PhotoRequestCancellationState()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let gate = ContinuationGate()
+                let requestID = analysisImageManager.requestImage(
+                    for: asset,
+                    targetSize: targetSize,
+                    contentMode: .aspectFit,
+                    options: options
+                ) { image, info in
+                    let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
+                    let cancelled = info?[PHImageCancelledKey] as? Bool == true
+                    let cloudOnly = info?[PHImageResultIsInCloudKey] as? Bool == true
+                    if let error = info?[PHImageErrorKey] as? Error, gate.claim() {
+                        continuation.resume(throwing: error)
+                    } else if (cancelled || cloudOnly), gate.claim() {
+                        continuation.resume(throwing: AnalysisError.imageUnavailable)
+                    } else if !degraded, let image, gate.claim() {
+                        continuation.resume(returning: image.normalizedForPixelCoordinates())
+                    } else if !degraded, image == nil, gate.claim() {
+                        continuation.resume(throwing: AnalysisError.imageUnavailable)
+                    }
                 }
+                requestState.set(requestID, manager: analysisImageManager)
             }
+        } onCancel: {
+            requestState.cancel(manager: analysisImageManager)
         }
     }
 
@@ -92,14 +110,15 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             withLocalIdentifiers: assetIdentifiers,
             options: nil
         )
-        assets.enumerateObjects { [analysisImageManager] asset, _, _ in
-            analysisImageManager.startCachingImages(
-                for: [asset],
-                targetSize: Self.analysisTargetSize(for: asset),
-                contentMode: .aspectFit,
-                options: Self.analysisRequestOptions()
-            )
-        }
+        var fetched: [PHAsset] = []
+        assets.enumerateObjects { asset, _, _ in fetched.append(asset) }
+        guard !fetched.isEmpty else { return }
+        analysisImageManager.startCachingImages(
+            for: fetched,
+            targetSize: Self.analysisTargetSize,
+            contentMode: .aspectFit,
+            options: Self.analysisRequestOptions()
+        )
     }
 
     func stopCachingImages(for assetIdentifiers: [String]) async {
@@ -107,38 +126,65 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             withLocalIdentifiers: assetIdentifiers,
             options: nil
         )
-        assets.enumerateObjects { [analysisImageManager] asset, _, _ in
-            analysisImageManager.stopCachingImages(
-                for: [asset],
-                targetSize: Self.analysisTargetSize(for: asset),
-                contentMode: .aspectFit,
-                options: Self.analysisRequestOptions()
-            )
-        }
+        var fetched: [PHAsset] = []
+        assets.enumerateObjects { asset, _, _ in fetched.append(asset) }
+        guard !fetched.isEmpty else { return }
+        analysisImageManager.stopCachingImages(
+            for: fetched,
+            targetSize: Self.analysisTargetSize,
+            contentMode: .aspectFit,
+            options: Self.analysisRequestOptions()
+        )
     }
 
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage? {
+        let cacheKey = Self.thumbnailCacheKey(
+            assetIdentifier: assetIdentifier,
+            size: size
+        )
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
         guard let asset = fetchAsset(identifier: assetIdentifier) else { return nil }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = false
-        return await withCheckedContinuation { continuation in
-            let gate = ContinuationGate()
-            imageManager.requestImage(
-                for: asset,
-                targetSize: size,
-                contentMode: .aspectFit,
-                options: options
-            ) { image, info in
-                let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
-                let failed = info?[PHImageCancelledKey] as? Bool == true
-                    || info?[PHImageErrorKey] != nil
-                    || info?[PHImageResultIsInCloudKey] as? Bool == true
-                if (!degraded || failed), gate.claim() {
-                    continuation.resume(returning: failed ? nil : image?.normalizedForPixelCoordinates())
+        let requestState = PhotoRequestCancellationState()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let gate = ContinuationGate()
+                let requestID = imageManager.requestImage(
+                    for: asset,
+                    targetSize: size,
+                    contentMode: .aspectFit,
+                    options: options
+                ) { [thumbnailCache] image, info in
+                    let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
+                    let failed = info?[PHImageCancelledKey] as? Bool == true
+                        || info?[PHImageErrorKey] != nil
+                        || info?[PHImageResultIsInCloudKey] as? Bool == true
+                    if (!degraded || failed), gate.claim() {
+                        let normalized = failed
+                            ? nil
+                            : image?.normalizedForPixelCoordinates()
+                        if let normalized {
+                            let pixelCount = normalized.cgImage.map {
+                                $0.width * $0.height
+                            } ?? 0
+                            thumbnailCache.setObject(
+                                normalized,
+                                forKey: cacheKey,
+                                cost: pixelCount * 4
+                            )
+                        }
+                        continuation.resume(returning: normalized)
+                    }
                 }
+                requestState.set(requestID, manager: imageManager)
             }
+        } onCancel: {
+            requestState.cancel(manager: imageManager)
         }
     }
 
@@ -168,19 +214,12 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws {
         guard !assetIdentifiers.isEmpty else { return }
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(assetIdentifiers), options: nil)
+        guard assets.count > 0 else { return }
         guard let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [identifier], options: nil).firstObject else {
             throw AnalysisError.invalidModelOutput("시스템 앨범 식별자")
         }
-        let existing = PHAsset.fetchAssets(in: album, options: nil)
-        var existingIDs = Set<String>()
-        existing.enumerateObjects { asset, _, _ in existingIDs.insert(asset.localIdentifier) }
-        var additions: [PHAsset] = []
-        assets.enumerateObjects { asset, _, _ in
-            if !existingIDs.contains(asset.localIdentifier) { additions.append(asset) }
-        }
-        guard !additions.isEmpty else { return }
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCollectionChangeRequest(for: album)?.addAssets(additions as NSArray)
+            PHAssetCollectionChangeRequest(for: album)?.addAssets(assets)
         }
     }
 
@@ -230,15 +269,16 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return options
     }
 
-    private static func analysisTargetSize(for asset: PHAsset) -> CGSize {
-        let maxDimension = AppConstants.analysisMaxPixelDimension
-        let sourceWidth = CGFloat(asset.pixelWidth)
-        let sourceHeight = CGFloat(asset.pixelHeight)
-        let scale = min(1, maxDimension / max(sourceWidth, sourceHeight))
-        return CGSize(
-            width: max(1, sourceWidth * scale),
-            height: max(1, sourceHeight * scale)
-        )
+    private static let analysisTargetSize = CGSize(
+        width: AppConstants.analysisMaxPixelDimension,
+        height: AppConstants.analysisMaxPixelDimension
+    )
+
+    private static func thumbnailCacheKey(
+        assetIdentifier: String,
+        size: CGSize
+    ) -> NSString {
+        "\(assetIdentifier):\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" as NSString
     }
 
     private static func mapAuthorization(_ status: PHAuthorizationStatus) -> PhotoLibraryAccess {
@@ -260,6 +300,32 @@ private final class ContinuationGate: @unchecked Sendable {
             guard !claimed else { return false }
             claimed = true
             return true
+        }
+    }
+}
+
+private final class PhotoRequestCancellationState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requestID = PHInvalidImageRequestID
+    private var isCancelled = false
+
+    func set(_ requestID: PHImageRequestID, manager: PHImageManager) {
+        let shouldCancel = lock.withLock {
+            self.requestID = requestID
+            return isCancelled
+        }
+        if shouldCancel, requestID != PHInvalidImageRequestID {
+            manager.cancelImageRequest(requestID)
+        }
+    }
+
+    func cancel(manager: PHImageManager) {
+        let requestID = lock.withLock {
+            isCancelled = true
+            return self.requestID
+        }
+        if requestID != PHInvalidImageRequestID {
+            manager.cancelImageRequest(requestID)
         }
     }
 }

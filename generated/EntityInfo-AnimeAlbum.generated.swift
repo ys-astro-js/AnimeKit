@@ -7,267 +7,10 @@ import Foundation
 
 // MARK: - Entity metadata
 
-extension AnalysisRunEntity: ObjectBox.Entity {}
 extension CharacterEntity: ObjectBox.Entity {}
 extension DetectedHeadEntity: ObjectBox.Entity {}
 extension PhotoAssetEntity: ObjectBox.Entity {}
-
-extension AnalysisRunEntity: ObjectBox.__EntityRelatable {
-    internal typealias EntityType = AnalysisRunEntity
-
-    internal var _id: EntityId<AnalysisRunEntity> {
-        return EntityId<AnalysisRunEntity>(self.id.value)
-    }
-}
-
-extension AnalysisRunEntity: ObjectBox.EntityInspectable {
-    internal typealias EntityBindingType = AnalysisRunEntityBinding
-
-    /// Generated metadata used by ObjectBox to persist the entity.
-    internal static let entityInfo = ObjectBox.EntityInfo(name: "AnalysisRunEntity", id: 1)
-
-    internal static let entityBinding = EntityBindingType()
-
-    fileprivate static func buildEntity(modelBuilder: ObjectBox.ModelBuilder) throws {
-        let entityBuilder = try modelBuilder.entityBuilder(for: AnalysisRunEntity.self, id: 1, uid: 8419715502622457088)
-        try entityBuilder.addProperty(name: "id", type: PropertyType.long, flags: [.id], id: 1, uid: 3211107395819940096)
-        try entityBuilder.addProperty(name: "startedTimestamp", type: PropertyType.double, id: 2, uid: 3592563658807407360)
-        try entityBuilder.addProperty(name: "finishedTimestamp", type: PropertyType.double, id: 3, uid: 4027554308986973440)
-        try entityBuilder.addProperty(name: "detectorRevision", type: PropertyType.string, id: 4, uid: 8287269145676350464)
-        try entityBuilder.addProperty(name: "ccipRevision", type: PropertyType.string, id: 5, uid: 4113940814045957376)
-        try entityBuilder.addProperty(name: "preprocessingVersion", type: PropertyType.string, id: 6, uid: 3350633006719801600)
-        try entityBuilder.addProperty(name: "total", type: PropertyType.long, id: 7, uid: 7710669422291047168)
-        try entityBuilder.addProperty(name: "processed", type: PropertyType.long, id: 8, uid: 845754101052262656)
-        try entityBuilder.addProperty(name: "skipped", type: PropertyType.long, id: 9, uid: 1426710983920196608)
-        try entityBuilder.addProperty(name: "failed", type: PropertyType.long, id: 10, uid: 6721853777435664384)
-        try entityBuilder.addProperty(name: "currentAssetIdentifier", type: PropertyType.string, id: 11, uid: 4254742506351481856)
-
-        try entityBuilder.lastProperty(id: 11, uid: 4254742506351481856)
-    }
-}
-
-extension AnalysisRunEntity {
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.id == myId }
-    internal static var id: Property<AnalysisRunEntity, Id, Id> { return Property<AnalysisRunEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.startedTimestamp > 1234 }
-    internal static var startedTimestamp: Property<AnalysisRunEntity, Double, Void> { return Property<AnalysisRunEntity, Double, Void>(propertyId: 2, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.finishedTimestamp > 1234 }
-    internal static var finishedTimestamp: Property<AnalysisRunEntity, Double, Void> { return Property<AnalysisRunEntity, Double, Void>(propertyId: 3, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.detectorRevision.startsWith("X") }
-    internal static var detectorRevision: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 4, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.ccipRevision.startsWith("X") }
-    internal static var ccipRevision: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 5, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.preprocessingVersion.startsWith("X") }
-    internal static var preprocessingVersion: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 6, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.total > 1234 }
-    internal static var total: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.processed > 1234 }
-    internal static var processed: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 8, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.skipped > 1234 }
-    internal static var skipped: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 9, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.failed > 1234 }
-    internal static var failed: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 10, isPrimaryKey: false) }
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { AnalysisRunEntity.currentAssetIdentifier.startsWith("X") }
-    internal static var currentAssetIdentifier: Property<AnalysisRunEntity, String?, Void> { return Property<AnalysisRunEntity, String?, Void>(propertyId: 11, isPrimaryKey: false) }
-
-    fileprivate func __setId(identifier: ObjectBox.Id) {
-        self.id = Id(identifier)
-    }
-}
-
-extension ObjectBox.Property where E == AnalysisRunEntity {
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .id == myId }
-
-    internal static var id: Property<AnalysisRunEntity, Id, Id> { return Property<AnalysisRunEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .startedTimestamp > 1234 }
-
-    internal static var startedTimestamp: Property<AnalysisRunEntity, Double, Void> { return Property<AnalysisRunEntity, Double, Void>(propertyId: 2, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .finishedTimestamp > 1234 }
-
-    internal static var finishedTimestamp: Property<AnalysisRunEntity, Double, Void> { return Property<AnalysisRunEntity, Double, Void>(propertyId: 3, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .detectorRevision.startsWith("X") }
-
-    internal static var detectorRevision: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 4, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .ccipRevision.startsWith("X") }
-
-    internal static var ccipRevision: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 5, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .preprocessingVersion.startsWith("X") }
-
-    internal static var preprocessingVersion: Property<AnalysisRunEntity, String, Void> { return Property<AnalysisRunEntity, String, Void>(propertyId: 6, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .total > 1234 }
-
-    internal static var total: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .processed > 1234 }
-
-    internal static var processed: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 8, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .skipped > 1234 }
-
-    internal static var skipped: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 9, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .failed > 1234 }
-
-    internal static var failed: Property<AnalysisRunEntity, Int, Void> { return Property<AnalysisRunEntity, Int, Void>(propertyId: 10, isPrimaryKey: false) }
-
-    /// Generated entity property information.
-    ///
-    /// You may want to use this in queries to specify fetch conditions, for example:
-    ///
-    ///     box.query { .currentAssetIdentifier.startsWith("X") }
-
-    internal static var currentAssetIdentifier: Property<AnalysisRunEntity, String?, Void> { return Property<AnalysisRunEntity, String?, Void>(propertyId: 11, isPrimaryKey: false) }
-
-}
-
-
-/// Generated service type to handle persisting and reading entity data. Exposed through `AnalysisRunEntity.EntityBindingType`.
-internal final class AnalysisRunEntityBinding: ObjectBox.EntityBinding, Sendable {
-    internal typealias EntityType = AnalysisRunEntity
-    internal typealias IdType = Id
-
-    internal required init() {}
-
-    internal func generatorBindingVersion() -> Int { 1 }
-
-    internal func setEntityIdUnlessStruct(of entity: EntityType, to entityId: ObjectBox.Id) {
-        entity.__setId(identifier: entityId)
-    }
-
-    internal func entityId(of entity: EntityType) -> ObjectBox.Id {
-        return entity.id.value
-    }
-
-    internal func collect(fromEntity entity: EntityType, id: ObjectBox.Id,
-                                  propertyCollector: ObjectBox.FlatBufferBuilder, store: ObjectBox.Store) throws {
-        let propertyOffset_detectorRevision = propertyCollector.prepare(string: entity.detectorRevision)
-        let propertyOffset_ccipRevision = propertyCollector.prepare(string: entity.ccipRevision)
-        let propertyOffset_preprocessingVersion = propertyCollector.prepare(string: entity.preprocessingVersion)
-        let propertyOffset_currentAssetIdentifier = propertyCollector.prepare(string: entity.currentAssetIdentifier)
-
-        propertyCollector.collect(id, at: 2 + 2 * 1)
-        propertyCollector.collect(entity.startedTimestamp, at: 2 + 2 * 2)
-        propertyCollector.collect(entity.finishedTimestamp, at: 2 + 2 * 3)
-        propertyCollector.collect(entity.total, at: 2 + 2 * 7)
-        propertyCollector.collect(entity.processed, at: 2 + 2 * 8)
-        propertyCollector.collect(entity.skipped, at: 2 + 2 * 9)
-        propertyCollector.collect(entity.failed, at: 2 + 2 * 10)
-        propertyCollector.collect(dataOffset: propertyOffset_detectorRevision, at: 2 + 2 * 4)
-        propertyCollector.collect(dataOffset: propertyOffset_ccipRevision, at: 2 + 2 * 5)
-        propertyCollector.collect(dataOffset: propertyOffset_preprocessingVersion, at: 2 + 2 * 6)
-        propertyCollector.collect(dataOffset: propertyOffset_currentAssetIdentifier, at: 2 + 2 * 11)
-    }
-
-    internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
-        let entity = AnalysisRunEntity()
-
-        entity.id = entityReader.read(at: 2 + 2 * 1)
-        entity.startedTimestamp = entityReader.read(at: 2 + 2 * 2)
-        entity.finishedTimestamp = entityReader.read(at: 2 + 2 * 3)
-        entity.detectorRevision = entityReader.read(at: 2 + 2 * 4)
-        entity.ccipRevision = entityReader.read(at: 2 + 2 * 5)
-        entity.preprocessingVersion = entityReader.read(at: 2 + 2 * 6)
-        entity.total = entityReader.read(at: 2 + 2 * 7)
-        entity.processed = entityReader.read(at: 2 + 2 * 8)
-        entity.skipped = entityReader.read(at: 2 + 2 * 9)
-        entity.failed = entityReader.read(at: 2 + 2 * 10)
-        entity.currentAssetIdentifier = entityReader.read(at: 2 + 2 * 11)
-
-        return entity
-    }
-}
-
-
+extension PhotoSyncCursorEntity: ObjectBox.Entity {}
 
 extension CharacterEntity: ObjectBox.__EntityRelatable {
     internal typealias EntityType = CharacterEntity
@@ -870,6 +613,124 @@ internal final class PhotoAssetEntityBinding: ObjectBox.EntityBinding, Sendable 
 }
 
 
+
+extension PhotoSyncCursorEntity: ObjectBox.__EntityRelatable {
+    internal typealias EntityType = PhotoSyncCursorEntity
+
+    internal var _id: EntityId<PhotoSyncCursorEntity> {
+        return EntityId<PhotoSyncCursorEntity>(self.id.value)
+    }
+}
+
+extension PhotoSyncCursorEntity: ObjectBox.EntityInspectable {
+    internal typealias EntityBindingType = PhotoSyncCursorEntityBinding
+
+    /// Generated metadata used by ObjectBox to persist the entity.
+    internal static let entityInfo = ObjectBox.EntityInfo(name: "PhotoSyncCursorEntity", id: 5)
+
+    internal static let entityBinding = EntityBindingType()
+
+    fileprivate static func buildEntity(modelBuilder: ObjectBox.ModelBuilder) throws {
+        let entityBuilder = try modelBuilder.entityBuilder(for: PhotoSyncCursorEntity.self, id: 5, uid: 5288208487234578176)
+        try entityBuilder.addProperty(name: "id", type: PropertyType.long, flags: [.id], id: 1, uid: 7045038513213656320)
+        try entityBuilder.addProperty(name: "creationTimestamp", type: PropertyType.double, id: 2, uid: 4018937681590395904)
+        try entityBuilder.addProperty(name: "processedIdentifiersAtTimestamp", type: PropertyType.string, id: 3, uid: 2941315741363112448)
+
+        try entityBuilder.lastProperty(id: 3, uid: 2941315741363112448)
+    }
+}
+
+extension PhotoSyncCursorEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { PhotoSyncCursorEntity.id == myId }
+    internal static var id: Property<PhotoSyncCursorEntity, Id, Id> { return Property<PhotoSyncCursorEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { PhotoSyncCursorEntity.creationTimestamp > 1234 }
+    internal static var creationTimestamp: Property<PhotoSyncCursorEntity, Double, Void> { return Property<PhotoSyncCursorEntity, Double, Void>(propertyId: 2, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { PhotoSyncCursorEntity.processedIdentifiersAtTimestamp.startsWith("X") }
+    internal static var processedIdentifiersAtTimestamp: Property<PhotoSyncCursorEntity, String?, Void> { return Property<PhotoSyncCursorEntity, String?, Void>(propertyId: 3, isPrimaryKey: false) }
+
+    fileprivate func __setId(identifier: ObjectBox.Id) {
+        self.id = Id(identifier)
+    }
+}
+
+extension ObjectBox.Property where E == PhotoSyncCursorEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .id == myId }
+
+    internal static var id: Property<PhotoSyncCursorEntity, Id, Id> { return Property<PhotoSyncCursorEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .creationTimestamp > 1234 }
+
+    internal static var creationTimestamp: Property<PhotoSyncCursorEntity, Double, Void> { return Property<PhotoSyncCursorEntity, Double, Void>(propertyId: 2, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .processedIdentifiersAtTimestamp.startsWith("X") }
+
+    internal static var processedIdentifiersAtTimestamp: Property<PhotoSyncCursorEntity, String?, Void> { return Property<PhotoSyncCursorEntity, String?, Void>(propertyId: 3, isPrimaryKey: false) }
+
+}
+
+
+/// Generated service type to handle persisting and reading entity data. Exposed through `PhotoSyncCursorEntity.EntityBindingType`.
+internal final class PhotoSyncCursorEntityBinding: ObjectBox.EntityBinding, Sendable {
+    internal typealias EntityType = PhotoSyncCursorEntity
+    internal typealias IdType = Id
+
+    internal required init() {}
+
+    internal func generatorBindingVersion() -> Int { 1 }
+
+    internal func setEntityIdUnlessStruct(of entity: EntityType, to entityId: ObjectBox.Id) {
+        entity.__setId(identifier: entityId)
+    }
+
+    internal func entityId(of entity: EntityType) -> ObjectBox.Id {
+        return entity.id.value
+    }
+
+    internal func collect(fromEntity entity: EntityType, id: ObjectBox.Id,
+                                  propertyCollector: ObjectBox.FlatBufferBuilder, store: ObjectBox.Store) throws {
+        let propertyOffset_processedIdentifiersAtTimestamp = propertyCollector.prepare(string: entity.processedIdentifiersAtTimestamp)
+
+        propertyCollector.collect(id, at: 2 + 2 * 1)
+        propertyCollector.collect(entity.creationTimestamp, at: 2 + 2 * 2)
+        propertyCollector.collect(dataOffset: propertyOffset_processedIdentifiersAtTimestamp, at: 2 + 2 * 3)
+    }
+
+    internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
+        let entity = PhotoSyncCursorEntity()
+
+        entity.id = entityReader.read(at: 2 + 2 * 1)
+        entity.creationTimestamp = entityReader.read(at: 2 + 2 * 2)
+        entity.processedIdentifiersAtTimestamp = entityReader.read(at: 2 + 2 * 3)
+
+        return entity
+    }
+}
+
+
 /// Helper function that allows calling Enum(rawValue: value) with a nil value, which will return nil.
 fileprivate func optConstruct<T: RawRepresentable>(_ type: T.Type, rawValue: T.RawValue?) -> T? {
     guard let rawValue = rawValue else { return nil }
@@ -880,11 +741,11 @@ fileprivate func optConstruct<T: RawRepresentable>(_ type: T.Type, rawValue: T.R
 
 fileprivate func cModel() throws -> OpaquePointer {
     let modelBuilder = try ObjectBox.ModelBuilder()
-    try AnalysisRunEntity.buildEntity(modelBuilder: modelBuilder)
     try CharacterEntity.buildEntity(modelBuilder: modelBuilder)
     try DetectedHeadEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoAssetEntity.buildEntity(modelBuilder: modelBuilder)
-    modelBuilder.lastEntity(id: 4, uid: 3342359745228515584)
+    try PhotoSyncCursorEntity.buildEntity(modelBuilder: modelBuilder)
+    modelBuilder.lastEntity(id: 5, uid: 5288208487234578176)
     modelBuilder.lastIndex(id: 4, uid: 2036568966353907200)
     return modelBuilder.finish()
 }

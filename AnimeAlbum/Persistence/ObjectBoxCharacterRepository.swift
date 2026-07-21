@@ -6,7 +6,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     private let photoBox: Box<PhotoAssetEntity>
     private let headBox: Box<DetectedHeadEntity>
     private let characterBox: Box<CharacterEntity>
-    private let analysisRunBox: Box<AnalysisRunEntity>
+    private let syncCursorBox: Box<PhotoSyncCursorEntity>
 
     init(directory: URL? = nil) throws {
         let resolvedDirectory: URL
@@ -26,10 +26,29 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         photoBox = createdStore.box(for: PhotoAssetEntity.self)
         headBox = createdStore.box(for: DetectedHeadEntity.self)
         characterBox = createdStore.box(for: CharacterEntity.self)
-        analysisRunBox = createdStore.box(for: AnalysisRunEntity.self)
+        syncCursorBox = createdStore.box(for: PhotoSyncCursorEntity.self)
+    }
+
+    func snapshot() throws -> PersistenceSnapshot {
+        let headEntities = try headBox.all()
+        let heads = headEntities.compactMap(makeHead)
+        let characters = try characterBox.all().map { entity in
+            try makeRecord(entity, heads: headEntities)
+        }.sorted {
+            $0.label.localizedStandardCompare($1.label) == .orderedAscending
+        }
+        return PersistenceSnapshot(
+            characters: characters,
+            heads: heads,
+            photos: try photoBox.all().map(makePhoto)
+        )
     }
 
     func savePhoto(_ photo: PhotoAssetRecord) throws {
+        try upsertPhoto(photo)
+    }
+
+    private func upsertPhoto(_ photo: PhotoAssetRecord) throws {
         let query = try photoBox.query { PhotoAssetEntity.assetIdentifier == photo.id }.build()
         let entity = try query.findUnique() ?? PhotoAssetEntity()
         entity.assetIdentifier = photo.id
@@ -40,105 +59,100 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         try photoBox.put(entity)
     }
 
-    func replaceHeads(for assetIdentifier: String, with heads: [HeadDetection]) throws -> Set<UInt64> {
-        let oldQuery = try headBox.query { DetectedHeadEntity.assetIdentifier == assetIdentifier }.build()
-        let oldHeads = try oldQuery.find()
-        let oldCharacterIDs = Set(oldHeads.map(\.characterID).filter { $0 != 0 })
-        for oldHead in oldHeads { try headBox.remove(oldHead.id) }
-        for head in heads {
-            let uuid = head.id.uuidString
-            let query = try headBox.query { DetectedHeadEntity.uuid == uuid }.build()
-            let entity = try query.findUnique() ?? DetectedHeadEntity()
-            entity.uuid = uuid
-            entity.assetIdentifier = head.assetIdentifier
-            entity.minX = head.box.minX
-            entity.minY = head.box.minY
-            entity.maxX = head.box.maxX
-            entity.maxY = head.box.maxY
-            entity.confidence = head.confidence
-            entity.embedding = head.embedding
-            entity.characterID = head.characterID ?? 0
-            entity.unresolvedGroupUUID = head.unresolvedGroupID?.uuidString
-            try headBox.put(entity)
+    func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) throws {
+        try store.runInTransaction {
+            for update in updates {
+                let oldQuery = try headBox.query {
+                    DetectedHeadEntity.assetIdentifier == update.photo.id
+                }.build()
+                _ = try headBox.remove(try oldQuery.find())
+                for head in update.heads {
+                    try headBox.put(makeEntity(head))
+                }
+                try upsertPhoto(update.photo)
+            }
         }
-        return oldCharacterIDs
     }
 
     func saveCharacters(_ characters: [CharacterRecord]) throws -> [CharacterRecord] {
-        try characters.map { record in
-            guard record.mergedEmbedding.count == AppConstants.embeddingDimensions else {
-                throw AnalysisError.invalidEmbeddingDimension(record.mergedEmbedding.count)
+        try store.runInTransaction {
+            try characters.map { record in
+                guard record.mergedEmbedding.count == AppConstants.embeddingDimensions else {
+                    throw AnalysisError.invalidEmbeddingDimension(record.mergedEmbedding.count)
+                }
+                let entity = record.id == 0
+                    ? CharacterEntity()
+                    : (try characterBox.get(record.id) ?? CharacterEntity())
+                entity.id = record.id
+                entity.label = record.label
+                entity.representativeAssetIdentifier = record.representativeAssetIdentifier
+                entity.representativeHeadUUID = record.representativeHeadID.uuidString
+                entity.albumIdentifier = record.albumIdentifier
+                entity.mergedEmbedding = record.mergedEmbedding
+                let id = try characterBox.put(entity)
+                var saved = record
+                saved.id = id
+                return saved
             }
-            let entity = record.id == 0 ? CharacterEntity() : (try characterBox.get(record.id) ?? CharacterEntity())
-            entity.id = record.id
-            entity.label = record.label
-            entity.representativeAssetIdentifier = record.representativeAssetIdentifier
-            entity.representativeHeadUUID = record.representativeHeadID.uuidString
-            entity.albumIdentifier = record.albumIdentifier
-            entity.mergedEmbedding = record.mergedEmbedding
-            let id = try characterBox.put(entity)
-            var saved = record
-            saved.id = id
-            return saved
         }
     }
 
-    func allCharacters() throws -> [CharacterRecord] {
-        let heads = try headBox.all()
-        return try characterBox.all().map { entity in
-            try makeRecord(entity, heads: heads)
-        }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+    func character(id: UInt64) throws -> CharacterRecord? {
+        guard let entity = try characterBox.get(id) else { return nil }
+        let members = try headBox.query {
+            DetectedHeadEntity.characterID == id
+        }.build().find()
+        return try makeRecord(entity, heads: members)
     }
 
-    func allHeads() throws -> [HeadDetection] {
-        try headBox.all().compactMap(makeHead)
+    func heads(characterID: UInt64) throws -> [HeadDetection] {
+        try headBox.query {
+            DetectedHeadEntity.characterID == characterID
+        }.build().find().compactMap(makeHead)
     }
 
-    func allPhotos() throws -> [PhotoAssetRecord] {
-        try photoBox.all().map { entity in
-            PhotoAssetRecord(
-                id: entity.assetIdentifier,
-                modificationDate: entity.modificationTimestamp == 0 ? nil : Date(timeIntervalSince1970: entity.modificationTimestamp),
-                state: ProcessingState(rawValue: entity.stateRaw) ?? .failed,
-                errorMessage: entity.errorMessage
-            )
+    func assetsNeedingProcessing(
+        _ photos: [PhotoAssetRecord]
+    ) throws -> [PhotoAssetRecord] {
+        let existing = Dictionary(
+            uniqueKeysWithValues: try photoBox.all().map {
+                ($0.assetIdentifier, $0)
+            }
+        )
+        return photos.filter { photo in
+            guard let entity = existing[photo.id] else { return true }
+            let incomingTimestamp = photo.modificationDate?.timeIntervalSince1970 ?? 0
+            return entity.stateRaw != ProcessingState.processed.rawValue
+                || abs(entity.modificationTimestamp - incomingTimestamp) > 0.001
+                || entity.modelVersion != AppConstants.modelVersion
         }
-    }
-
-    func processedAssetIdentifiers() throws -> Set<String> {
-        let query = try photoBox.query { PhotoAssetEntity.stateRaw == ProcessingState.processed.rawValue }.build()
-        return Set(try query.find().map(\.assetIdentifier))
-    }
-
-    func needsProcessing(_ photo: PhotoAssetRecord) throws -> Bool {
-        let query = try photoBox.query { PhotoAssetEntity.assetIdentifier == photo.id }.build()
-        guard let entity = try query.findUnique() else { return true }
-        let incomingTimestamp = photo.modificationDate?.timeIntervalSince1970 ?? 0
-        return entity.stateRaw != ProcessingState.processed.rawValue
-            || abs(entity.modificationTimestamp - incomingTimestamp) > 0.001
-            || entity.modelVersion != AppConstants.modelVersion
     }
 
     func removeAssets(_ identifiers: Set<String>) throws -> Set<UInt64> {
-        var affectedCharacterIDs = Set<UInt64>()
-        for identifier in identifiers {
-            let headQuery = try headBox.query { DetectedHeadEntity.assetIdentifier == identifier }.build()
-            for head in try headQuery.find() {
-                if head.characterID != 0 { affectedCharacterIDs.insert(head.characterID) }
-                try headBox.remove(head.id)
+        try store.runInTransaction {
+            var affectedCharacterIDs = Set<UInt64>()
+            let removedHeads = try headBox.all().filter {
+                identifiers.contains($0.assetIdentifier)
             }
-            let photoQuery = try photoBox.query { PhotoAssetEntity.assetIdentifier == identifier }.build()
-            if let photo = try photoQuery.findUnique() { try photoBox.remove(photo.id) }
+            for head in removedHeads {
+                if head.characterID != 0 {
+                    affectedCharacterIDs.insert(head.characterID)
+                }
+            }
+            _ = try headBox.remove(removedHeads)
+            _ = try photoBox.remove(try photoBox.all().filter {
+                identifiers.contains($0.assetIdentifier)
+            })
+            return affectedCharacterIDs
         }
-        return affectedCharacterIDs
     }
 
     func deleteUnassignedHeads(_ identifiers: Set<UUID>) throws {
-        for identifier in identifiers {
-            let query = try headBox.query { DetectedHeadEntity.uuid == identifier.uuidString }.build()
-            if let head = try query.findUnique(), head.characterID == 0 {
-                try headBox.remove(head.id)
-            }
+        let uuidStrings = Set(identifiers.map(\.uuidString))
+        try store.runInTransaction {
+            _ = try headBox.remove(try headBox.all().filter {
+                uuidStrings.contains($0.uuid) && $0.characterID == 0
+            })
         }
     }
 
@@ -149,17 +163,17 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             allHeads.lazy.filter { $0.characterID != 0 }.map(\.assetIdentifier)
         )
 
-        for head in unassignedHeads {
-            try headBox.remove(head.id)
-        }
+        try store.runInTransaction {
+            for head in unassignedHeads {
+                try headBox.remove(head.id)
+            }
 
-        // Keep a photo checkpoint when that photo already contains a published character.
-        // Otherwise the same asset becomes selectable for a clean re-analysis.
-        // Also clear zero-detection, skipped, and failed photo checkpoints. They do not
-        // have a head row, but must become selectable when starting over.
-        for photo in try photoBox.all()
-        where !assetsWithAssignedHeads.contains(photo.assetIdentifier) {
-            try photoBox.remove(photo.id)
+            // Keep a photo checkpoint when that photo already contains a published character.
+            // Otherwise the same asset becomes selectable for a clean re-analysis.
+            for photo in try photoBox.all()
+            where !assetsWithAssignedHeads.contains(photo.assetIdentifier) {
+                try photoBox.remove(photo.id)
+            }
         }
 
         return unassignedHeads.count
@@ -176,70 +190,64 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         let query = try characterBox.query {
             CharacterEntity.mergedEmbedding.nearestNeighbors(queryVector: embedding, maxCount: count)
         }.build()
-        let heads = try headBox.all()
         return try query.findWithScores().map { result in
-            (try makeRecord(result.object, heads: heads), Float(result.score))
+            (try makeRecord(result.object, heads: []), Float(result.score))
         }
     }
 
     func replaceCharacterAssignments(_ assignments: [UUID: UInt64?]) throws {
-        for (uuid, characterID) in assignments {
-            let query = try headBox.query { DetectedHeadEntity.uuid == uuid.uuidString }.build()
-            guard let entity = try query.findUnique() else { continue }
-            entity.characterID = characterID ?? 0
-            entity.unresolvedGroupUUID = nil
-            try headBox.put(entity)
+        let assignmentsByUUID = Dictionary(
+            uniqueKeysWithValues: assignments.map { ($0.key.uuidString, $0.value) }
+        )
+        try store.runInTransaction {
+            for entity in try headBox.all() {
+                guard let characterID = assignmentsByUUID[entity.uuid] else {
+                    continue
+                }
+                entity.characterID = characterID ?? 0
+                entity.unresolvedGroupUUID = nil
+                try headBox.put(entity)
+            }
         }
     }
 
     func replaceUnresolvedGroupAssignments(
         _ assignments: [UUID: UUID?]
     ) throws {
-        for (uuid, groupID) in assignments {
-            let query = try headBox.query {
-                DetectedHeadEntity.uuid == uuid.uuidString
-            }.build()
-            guard let entity = try query.findUnique(),
-                  entity.characterID == 0 else { continue }
-            entity.unresolvedGroupUUID = groupID?.uuidString
-            try headBox.put(entity)
+        let assignmentsByUUID = Dictionary(
+            uniqueKeysWithValues: assignments.map {
+                ($0.key.uuidString, $0.value?.uuidString)
+            }
+        )
+        try store.runInTransaction {
+            for entity in try headBox.all() {
+                guard assignmentsByUUID.keys.contains(entity.uuid),
+                      entity.characterID == 0 else { continue }
+                entity.unresolvedGroupUUID = assignmentsByUUID[entity.uuid] ?? nil
+                try headBox.put(entity)
+            }
         }
     }
 
-    func saveAnalysisRun(_ run: AnalysisRunRecord) throws -> AnalysisRunRecord {
-        let entity = run.id == 0 ? AnalysisRunEntity() : (try analysisRunBox.get(run.id) ?? AnalysisRunEntity())
-        entity.id = run.id
-        entity.startedTimestamp = run.startedAt.timeIntervalSince1970
-        entity.finishedTimestamp = run.finishedAt?.timeIntervalSince1970 ?? 0
-        entity.detectorRevision = AppConstants.detectorRevision
-        entity.ccipRevision = AppConstants.ccipModelVersion
-        entity.preprocessingVersion = AppConstants.preprocessingVersion
-        entity.total = run.progress.total
-        entity.processed = run.progress.processed
-        entity.skipped = run.progress.skipped
-        entity.failed = run.progress.failed
-        entity.currentAssetIdentifier = run.progress.currentAssetIdentifier
-        let id = try analysisRunBox.put(entity)
-        var saved = run
-        saved.id = id
-        return saved
-    }
-
-    func latestAnalysisRun() throws -> AnalysisRunRecord? {
-        guard let entity = try analysisRunBox.all().max(by: { $0.startedTimestamp < $1.startedTimestamp }) else { return nil }
-        return AnalysisRunRecord(
-            id: entity.id,
-            startedAt: Date(timeIntervalSince1970: entity.startedTimestamp),
-            finishedAt: entity.finishedTimestamp == 0 ? nil : Date(timeIntervalSince1970: entity.finishedTimestamp),
-            modelVersion: "\(entity.detectorRevision):\(entity.ccipRevision):\(entity.preprocessingVersion)",
-            progress: AnalysisProgress(
-                total: entity.total,
-                processed: entity.processed,
-                skipped: entity.skipped,
-                failed: entity.failed,
-                currentAssetIdentifier: entity.currentAssetIdentifier
+    func syncCursor() throws -> PhotoSyncCursor? {
+        guard let entity = try syncCursorBox.all().first else { return nil }
+        return PhotoSyncCursor(
+            creationDate: Date(timeIntervalSince1970: entity.creationTimestamp),
+            processedIdentifiersAtDate: Set(
+                entity.processedIdentifiersAtTimestamp?
+                    .split(separator: "\n")
+                    .map(String.init) ?? []
             )
         )
+    }
+
+    func saveSyncCursor(_ cursor: PhotoSyncCursor) throws {
+        let entity = try syncCursorBox.all().first ?? PhotoSyncCursorEntity()
+        entity.creationTimestamp = cursor.creationDate.timeIntervalSince1970
+        entity.processedIdentifiersAtTimestamp = cursor.processedIdentifiersAtDate
+            .sorted()
+            .joined(separator: "\n")
+        try syncCursorBox.put(entity)
     }
 
     private func makeRecord(_ entity: CharacterEntity, heads: [DetectedHeadEntity]) throws -> CharacterRecord {
@@ -270,5 +278,31 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                 UUID.init(uuidString:)
             )
         )
+    }
+
+    private func makePhoto(_ entity: PhotoAssetEntity) -> PhotoAssetRecord {
+        PhotoAssetRecord(
+            id: entity.assetIdentifier,
+            modificationDate: entity.modificationTimestamp == 0
+                ? nil
+                : Date(timeIntervalSince1970: entity.modificationTimestamp),
+            state: ProcessingState(rawValue: entity.stateRaw) ?? .failed,
+            errorMessage: entity.errorMessage
+        )
+    }
+
+    private func makeEntity(_ head: HeadDetection) -> DetectedHeadEntity {
+        let entity = DetectedHeadEntity()
+        entity.uuid = head.id.uuidString
+        entity.assetIdentifier = head.assetIdentifier
+        entity.minX = head.box.minX
+        entity.minY = head.box.minY
+        entity.maxX = head.box.maxX
+        entity.maxY = head.box.maxY
+        entity.confidence = head.confidence
+        entity.embedding = head.embedding
+        entity.characterID = head.characterID ?? 0
+        entity.unresolvedGroupUUID = head.unresolvedGroupID?.uuidString
+        return entity
     }
 }

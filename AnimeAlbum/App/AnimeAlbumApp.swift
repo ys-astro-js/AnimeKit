@@ -1,23 +1,29 @@
 import SwiftUI
+import Observation
 
 @main
 struct AnimeAlbumApp: App {
-    @StateObject private var bootstrap = AppBootstrap()
+    @State private var bootstrap = AppBootstrap()
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if let store = bootstrap.store { RootView(store: store) }
-                else { BootstrapErrorView() }
+                else if let errorMessage = bootstrap.errorMessage {
+                    BootstrapErrorView(message: errorMessage)
+                } else {
+                    ProgressView("초기화 중")
+                }
             }
         }
     }
 }
 
 @MainActor
-final class AppBootstrap: ObservableObject {
-    @Published var store: AppStore?
-    @Published var errorMessage: String?
+@Observable
+final class AppBootstrap {
+    var store: AppStore?
+    var errorMessage: String?
 
     init() {
         Task { await initialize() }
@@ -44,8 +50,14 @@ final class AppBootstrap: ObservableObject {
 }
 
 private struct BootstrapErrorView: View {
+    let message: String
+
     var body: some View {
-        ContentUnavailableView("초기화 실패", systemImage: "exclamationmark.triangle")
+        ContentUnavailableView(
+            "초기화 실패",
+            systemImage: "exclamationmark.triangle",
+            description: Text(message)
+        )
             .padding()
     }
 }

@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 
 struct AlbumsView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @State private var selectedItems: [PhotosPickerItem] = []
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
 
@@ -35,7 +35,7 @@ struct AlbumsView: View {
                                     CharacterDetailView(store: store, character: character)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        if let head = store.heads.first(where: { $0.id == character.representativeHeadID }) {
+                                        if let head = store.headsByID[character.representativeHeadID] {
                                             DetectedHeadThumbnailView(photos: store.photos, head: head)
                                                 .frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 16))
                                         } else {
@@ -43,7 +43,7 @@ struct AlbumsView: View {
                                                 .frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 16))
                                         }
                                         Text(character.label).font(.headline).lineLimit(1)
-                                        Text("이미지 \(Set(store.heads.filter { $0.characterID == character.id }.map(\.assetIdentifier)).count)개")
+                                        Text("이미지 \(store.characterImageCounts[character.id, default: 0])개")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -68,7 +68,7 @@ struct AlbumsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     PhotosPicker(
                         selection: $selectedItems,
-                        maxSelectionCount: AppConstants.maximumInitialAssets,
+                        maxSelectionCount: AppConstants.maximumPhotoBatchSize,
                         selectionBehavior: .default,
                         matching: .images,
                         photoLibrary: .shared()
@@ -127,7 +127,7 @@ private struct UnresolvedBannerView: View {
 }
 
 private struct AnalysisStatusFloatingBar: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
 
     private var completedCount: Int {
         store.syncProgress.processed
@@ -235,7 +235,7 @@ private struct CircularAnalysisProgressView: View {
 }
 
 private struct AnalysisStatusView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @State private var visibleAssetIdentifier: String?
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
@@ -275,14 +275,11 @@ private struct AnalysisStatusView: View {
     }
 
     private var reviewHeads: [HeadDetection] {
-        let storedHeadsByID = Dictionary(
-            uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
-        )
         let resultHeadsByID = Dictionary(
             uniqueKeysWithValues: results.flatMap(\.heads).map { ($0.id, $0) }
         )
         return resultHeadIDs.compactMap {
-            storedHeadsByID[$0] ?? resultHeadsByID[$0]
+            store.headsByID[$0] ?? resultHeadsByID[$0]
         }
     }
 
@@ -290,9 +287,7 @@ private struct AnalysisStatusView: View {
         let reviewHeadIDs = Set(
             reviewHeads.filter { $0.characterID == nil }.map(\.id)
         )
-        var allHeadsByID = Dictionary(
-            uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
-        )
+        var allHeadsByID = store.headsByID
         for head in reviewHeads {
             allHeadsByID[head.id] = head
         }
@@ -519,23 +514,17 @@ private struct AnalysisStatusView: View {
     private func reviewedHeads(
         for result: LiveAssetClassificationResult
     ) -> [HeadDetection] {
-        let storedHeadsByID = Dictionary(
-            uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
-        )
-        return result.heads.map { storedHeadsByID[$0.id] ?? $0 }
+        result.heads.map { store.headsByID[$0.id] ?? $0 }
     }
 
     private func classifications(
         for heads: [HeadDetection]
     ) -> [LiveHeadClassification] {
-        let labelsByID = Dictionary(
-            uniqueKeysWithValues: store.characters.map { ($0.id, $0.label) }
-        )
         return heads.enumerated().map { index, head in
             LiveHeadClassification(
                 id: head.id,
                 ordinal: index + 1,
-                matchedLabel: head.characterID.flatMap { labelsByID[$0] }
+                matchedLabel: head.characterID.flatMap { store.characterLabelsByID[$0] }
             )
         }
     }
@@ -605,17 +594,14 @@ private struct CharacterReviewGroup: Identifiable {
 }
 
 private struct UnresolvedClusterDetailView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     let request: UnresolvedClusterDetailRequest
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
 
     private var clusterHeads: [HeadDetection] {
-        let storedHeadsByID = Dictionary(
-            uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
-        )
-        return request.heads.map { storedHeadsByID[$0.id] ?? $0 }
+        request.heads.map { store.headsByID[$0.id] ?? $0 }
     }
 
     private var memberAssets: [CharacterAlbumAsset] {
@@ -660,12 +646,6 @@ private struct UnresolvedClusterDetailView: View {
                                 title: { _ in "미등록" },
                                 actionIDs: { _ in request.assignmentHeadIDs }
                             )
-                        } label: {
-                            SquarePhotoThumbnailView(
-                                photos: store.photos,
-                                assetIdentifier: asset.assetIdentifier
-                            )
-                            .contentShape(Rectangle())
                         }
                     }
                 }
@@ -792,7 +772,7 @@ private struct ReviewHeadThumbnail: View {
 }
 
 private struct HeadAssignmentSheet: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let request: HeadAssignmentRequest
     @State private var isSaving = false
@@ -866,7 +846,7 @@ private struct HeadAssignmentSheet: View {
     }
 
     private var selectedHeads: [HeadDetection] {
-        store.heads.filter { request.headIDs.contains($0.id) }
+        request.headIDs.compactMap { store.headsByID[$0] }
     }
 
     private var isUnregisteredSelected: Bool {
@@ -906,12 +886,12 @@ private struct HeadAssignmentSheet: View {
 }
 
 private struct CharacterAssignmentRow: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     let character: CharacterRecord
     let isSelected: Bool
 
     private var representative: HeadDetection? {
-        store.heads.first { $0.id == character.representativeHeadID }
+        store.headsByID[character.representativeHeadID]
     }
 
     var body: some View {
@@ -965,7 +945,7 @@ private struct CharacterAlbumAsset: Identifiable {
 }
 
 private struct CharacterDetailView: View {
-    @ObservedObject var store: AppStore
+    let store: AppStore
     let character: CharacterRecord
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
@@ -975,7 +955,7 @@ private struct CharacterDetailView: View {
         var assetOrder: [String] = []
         var headsByAsset: [String: [HeadDetection]] = [:]
 
-        for head in store.heads where head.characterID == character.id {
+        for head in store.headsByCharacterID[character.id, default: []] {
             if headsByAsset[head.assetIdentifier] == nil {
                 assetOrder.append(head.assetIdentifier)
             }
@@ -1028,12 +1008,6 @@ private struct CharacterDetailView: View {
                                     initialItemID: sourceID,
                                     initialImage: image
                                 )
-                            } label: {
-                                SquarePhotoThumbnailView(
-                                    photos: store.photos,
-                                    assetIdentifier: asset.assetIdentifier
-                                )
-                                .contentShape(Rectangle())
                             }
                         }
                     }
@@ -1058,36 +1032,31 @@ private struct CharacterDetailView: View {
     }
 }
 
-private struct SquarePhotoTransitionButton<Label: View>: View {
+private struct SquarePhotoTransitionButton: View {
     let photos: any PhotoLibraryService
     let assetIdentifier: String
     let sourceID: UUID
     let accessibilityLabel: String
     let onOpen: (UIImage?) -> Void
-    let label: () -> Label
     @State private var transitionImage: UIImage?
-
-    init(
-        photos: any PhotoLibraryService,
-        assetIdentifier: String,
-        sourceID: UUID,
-        accessibilityLabel: String,
-        onOpen: @escaping (UIImage?) -> Void,
-        @ViewBuilder label: @escaping () -> Label
-    ) {
-        self.photos = photos
-        self.assetIdentifier = assetIdentifier
-        self.sourceID = sourceID
-        self.accessibilityLabel = accessibilityLabel
-        self.onOpen = onOpen
-        self.label = label
-    }
 
     var body: some View {
         Button {
             onOpen(transitionImage)
         } label: {
-            label()
+            GeometryReader { proxy in
+                ZStack {
+                    Rectangle().fill(.quaternary)
+                    if let transitionImage {
+                        Image(uiImage: transitionImage)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .clipped()
                 .overlay {
                     PhotoBrowserThumbnailSource(
                         id: sourceID,
@@ -1096,6 +1065,10 @@ private struct SquarePhotoTransitionButton<Label: View>: View {
                     )
                     .allowsHitTesting(false)
                 }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
@@ -1105,23 +1078,6 @@ private struct SquarePhotoTransitionButton<Label: View>: View {
                 size: CGSize(width: 900, height: 900)
             )
         }
-    }
-}
-
-private struct SquarePhotoThumbnailView: View {
-    let photos: any PhotoLibraryService
-    let assetIdentifier: String
-
-    var body: some View {
-        GeometryReader { proxy in
-            PhotoThumbnailView(
-                photos: photos,
-                assetIdentifier: assetIdentifier
-            )
-            .frame(width: proxy.size.width, height: proxy.size.height)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -1148,6 +1104,12 @@ struct CroppedHeadThumbnailView: View {
     var onCroppedImageLoaded: ((UIImage) -> Void)? = nil
     @State private var image: UIImage?
     @State private var isLoading = true
+    private static let croppedImageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 300
+        cache.totalCostLimit = 128 * 1_024 * 1_024
+        return cache
+    }()
 
     var body: some View {
         ZStack {
@@ -1175,6 +1137,13 @@ struct CroppedHeadThumbnailView: View {
                 return
             }
             onSourceImageLoaded?(source)
+            let cacheKey = head.id.uuidString as NSString
+            if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
+                image = cached
+                onCroppedImageLoaded?(cached)
+                isLoading = false
+                return
+            }
             let box = head.box
             let croppedImage = await Task.detached(priority: .userInitiated) {
                 autoreleasepool {
@@ -1187,6 +1156,14 @@ struct CroppedHeadThumbnailView: View {
             guard !Task.isCancelled else { return }
             image = croppedImage
             if let croppedImage {
+                let pixelCount = croppedImage.cgImage.map {
+                    $0.width * $0.height
+                } ?? 0
+                Self.croppedImageCache.setObject(
+                    croppedImage,
+                    forKey: cacheKey,
+                    cost: pixelCount * 4
+                )
                 onCroppedImageLoaded?(croppedImage)
             }
             isLoading = false

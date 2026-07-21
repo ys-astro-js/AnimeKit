@@ -17,13 +17,19 @@ enum YOLOPostprocessor {
         confidenceThreshold: Float = AppConstants.detectorConfidence,
         iouThreshold: Float = AppConstants.detectorIoU
     ) -> [YOLOPrediction] {
-        var remaining = predictions.filter { $0.confidence >= confidenceThreshold && $0.width > 0 && $0.height > 0 }
+        let remaining = predictions.filter { $0.confidence >= confidenceThreshold && $0.width > 0 && $0.height > 0 }
             .sorted { $0.confidence > $1.confidence }
         var selected: [YOLOPrediction] = []
-        while !remaining.isEmpty {
-            let best = remaining.removeFirst()
+        var suppressed = [Bool](repeating: false, count: remaining.count)
+        for index in remaining.indices where !suppressed[index] {
+            let best = remaining[index]
             selected.append(best)
-            remaining.removeAll { intersectionOverUnion(best, $0) > iouThreshold }
+            guard index + 1 < remaining.count else { continue }
+            for candidateIndex in (index + 1)..<remaining.count
+            where !suppressed[candidateIndex]
+                && intersectionOverUnion(best, remaining[candidateIndex]) > iouThreshold {
+                suppressed[candidateIndex] = true
+            }
         }
         return selected
     }
