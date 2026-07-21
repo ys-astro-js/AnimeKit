@@ -6,11 +6,15 @@ struct UnresolvedView: View {
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
     @State private var navigationCluster: ClusterResult?
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
+    private let gridSpacing: CGFloat = 2
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
+    }
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: gridSpacing) {
                 ForEach(
                     store.unresolvedClusters,
                     id: \.id
@@ -28,7 +32,7 @@ struct UnresolvedView: View {
                     .accessibilityLabel(accessibilityLabel(for: cluster))
                 }
             }
-            .padding(4)
+            .padding(.vertical, gridSpacing)
         }
         .overlay {
             if store.unresolvedClusters.isEmpty {
@@ -310,7 +314,11 @@ private struct UnresolvedClusterDetailView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var isDeleteConfirmationPresented = false
     private let members: [HeadDetection]
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
+    private let gridSpacing: CGFloat = 2
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
+    }
 
     init(store: AppStore, cluster: ClusterResult) {
         self.store = store
@@ -338,7 +346,7 @@ private struct UnresolvedClusterDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: gridSpacing) {
                 ForEach(members) { head in
                     let isSelected = selectedHeadIDs.contains(head.id)
                     UnresolvedHeadThumbnailButton(
@@ -351,7 +359,7 @@ private struct UnresolvedClusterDetailView: View {
                     )
                 }
             }
-            .padding(4)
+            .padding(.vertical, gridSpacing)
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("미등록 캐릭터")
