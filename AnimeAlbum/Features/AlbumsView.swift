@@ -34,18 +34,13 @@ struct AlbumsView: View {
                                 NavigationLink {
                                     CharacterDetailView(store: store, character: character)
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        if let head = store.headsByID[character.representativeHeadID] {
-                                            DetectedHeadThumbnailView(photos: store.photos, head: head)
-                                                .frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 16))
-                                        } else {
-                                            PhotoThumbnailView(photos: store.photos, assetIdentifier: character.representativeAssetIdentifier)
-                                                .frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 16))
-                                        }
-                                        Text(character.label).font(.headline).lineLimit(1)
-                                        Text("이미지 \(store.characterImageCounts[character.id, default: 0])개")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
+                                    CharacterAlbumCard(
+                                        photos: store.photos,
+                                        character: character,
+                                        representativeHead: store.headsByID[
+                                            character.representativeHeadID
+                                        ]
+                                    )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -88,6 +83,71 @@ struct AlbumsView: View {
                 }
             }
         }
+    }
+}
+
+private struct CharacterAlbumCard: View {
+    let photos: any PhotoLibraryService
+    let character: CharacterRecord
+    let representativeHead: HeadDetection?
+
+    var body: some View {
+        thumbnail
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(height: 180)
+            .clipped()
+            .overlay(alignment: .bottomLeading) {
+                nameOverlay
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(character.label)
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let representativeHead {
+            CroppedHeadThumbnailView(
+                photos: photos,
+                head: representativeHead
+            )
+        } else {
+            PhotoThumbnailView(
+                photos: photos,
+                assetIdentifier: character.representativeAssetIdentifier
+            )
+        }
+    }
+
+    private var nameOverlay: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.55)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            Text(verbatim: character.label)
+                .font(.headline)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(
+                    minWidth: 0,
+                    maxWidth: .infinity,
+                    minHeight: 0,
+                    maxHeight: .infinity,
+                    alignment: .bottomLeading
+                )
+                .padding(.leading, 16)
+                .padding(.trailing, 12)
+                .padding(.bottom, 12)
+                .shadow(color: .black.opacity(0.4), radius: 1, y: 1)
+        }
+        .frame(height: 72)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 }
 
@@ -979,7 +1039,7 @@ private struct CharacterDetailView: View {
                 assetIdentifier: asset.assetIdentifier,
                 title: character.label,
                 actionIDs: Set(asset.heads.map(\.id)),
-                annotationHead: nil,
+                annotationHeads: asset.heads,
                 transitionCropRect: nil
             )
         }

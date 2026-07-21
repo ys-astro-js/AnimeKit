@@ -7,7 +7,7 @@ struct PhotoBrowserItem: Identifiable {
     let assetIdentifier: String
     let title: String
     let actionIDs: Set<UUID>
-    let annotationHead: HeadDetection?
+    let annotationHeads: [HeadDetection]
     let transitionCropRect: CGRect?
 }
 
@@ -41,7 +41,7 @@ struct PhotoBrowserRequest: Identifiable {
                 assetIdentifier: head.assetIdentifier,
                 title: title(head),
                 actionIDs: actionIDs(head),
-                annotationHead: head,
+                annotationHeads: [head],
                 transitionCropRect: transitionCropRect(head)
             )
         }
@@ -300,7 +300,7 @@ private final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPho
               let cell = cell as? ReviewPhotoBrowserCell else { return }
         let item = items[index]
         cell.configure(
-            head: item.annotationHead,
+            heads: item.annotationHeads,
             label: item.title,
             onChange: { [weak self, weak browser] in
                 guard let self, let browser = browser as? ReviewPhotoBrowserController else { return }
@@ -786,9 +786,9 @@ private final class ReviewPhotoBrowserCell: JXZoomImageCell {
     var loadTask: Task<Void, Never>?
 
     private let outline = CAShapeLayer()
-    private let labelView = UILabel()
-    private let changeButton = UIButton(type: .custom)
-    private var head: HeadDetection?
+    private var labelViews: [UILabel] = []
+    private var changeButtons: [UIButton] = []
+    private var heads: [HeadDetection] = []
     private var onChange: (() -> Void)?
 
     override init(frame: CGRect) {
@@ -799,14 +799,6 @@ private final class ReviewPhotoBrowserCell: JXZoomImageCell {
         outline.strokeColor = UIColor.systemYellow.cgColor
         outline.lineWidth = 3
         imageView.layer.addSublayer(outline)
-        labelView.font = .boldSystemFont(ofSize: 12)
-        labelView.textColor = .white
-        labelView.textAlignment = .center
-        labelView.layer.cornerRadius = 12
-        labelView.clipsToBounds = true
-        imageView.addSubview(labelView)
-        changeButton.addTarget(self, action: #selector(changeCharacter), for: .touchUpInside)
-        imageView.addSubview(changeButton)
     }
 
     required init?(coder: NSCoder) {
@@ -816,46 +808,88 @@ private final class ReviewPhotoBrowserCell: JXZoomImageCell {
     override func prepareForReuse() {
         loadTask?.cancel()
         loadTask = nil
-        head = nil
+        heads = []
         onChange = nil
         outline.path = nil
-        labelView.text = nil
+        labelViews.forEach { $0.isHidden = true }
+        changeButtons.forEach { $0.isHidden = true }
         super.prepareForReuse()
     }
 
-    func configure(head: HeadDetection?, label: String, onChange: @escaping () -> Void) {
-        self.head = head
+    func configure(
+        heads: [HeadDetection],
+        label: String,
+        onChange: @escaping () -> Void
+    ) {
+        self.heads = heads
         self.onChange = onChange
-        labelView.text = head == nil ? nil : label
-        labelView.backgroundColor = head?.characterID == nil
-            ? UIColor.systemOrange.withAlphaComponent(0.9)
-            : UIColor.systemGreen.withAlphaComponent(0.9)
-        labelView.isHidden = head == nil
-        changeButton.isHidden = head == nil
-        if head == nil {
-            outline.path = nil
+        ensureAnnotationViewCount(heads.count)
+        for index in labelViews.indices {
+            let isVisible = heads.indices.contains(index)
+            labelViews[index].isHidden = !isVisible
+            changeButtons[index].isHidden = !isVisible
+            guard isVisible else { continue }
+            labelViews[index].text = label
+            labelViews[index].backgroundColor = heads[index].characterID == nil
+                ? UIColor.systemOrange.withAlphaComponent(0.9)
+                : UIColor.systemGreen.withAlphaComponent(0.9)
         }
+        if heads.isEmpty { outline.path = nil }
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let head else { return }
+        guard !heads.isEmpty else { return }
         let bounds = imageView.bounds
-        let box = head.box
-        let rect = CGRect(
-            x: CGFloat(box.minX) * bounds.width,
-            y: CGFloat(box.minY) * bounds.height,
-            width: CGFloat(box.maxX - box.minX) * bounds.width,
-            height: CGFloat(box.maxY - box.minY) * bounds.height
-        ).intersection(bounds)
-        outline.path = UIBezierPath(roundedRect: rect, cornerRadius: 4).cgPath
-        changeButton.frame = rect
-        let labelSize = labelView.sizeThatFits(CGSize(width: 130, height: 24))
-        let width = min(max(labelSize.width + 16, 52), 130)
-        let x = min(max(rect.midX - width / 2, 0), max(0, bounds.width - width))
-        let y = min(rect.maxY + 5, max(0, bounds.height - 24))
-        labelView.frame = CGRect(x: x, y: y, width: width, height: 24)
+        let outlinePath = UIBezierPath()
+        for (index, head) in heads.enumerated() {
+            let box = head.box
+            let rect = CGRect(
+                x: CGFloat(box.minX) * bounds.width,
+                y: CGFloat(box.minY) * bounds.height,
+                width: CGFloat(box.maxX - box.minX) * bounds.width,
+                height: CGFloat(box.maxY - box.minY) * bounds.height
+            ).intersection(bounds)
+            outlinePath.append(
+                UIBezierPath(roundedRect: rect, cornerRadius: 4)
+            )
+            changeButtons[index].frame = rect
+            let labelView = labelViews[index]
+            let labelSize = labelView.sizeThatFits(
+                CGSize(width: 130, height: 24)
+            )
+            let width = min(max(labelSize.width + 16, 52), 130)
+            let x = min(
+                max(rect.midX - width / 2, 0),
+                max(0, bounds.width - width)
+            )
+            let y = min(rect.maxY + 5, max(0, bounds.height - 24))
+            labelView.frame = CGRect(x: x, y: y, width: width, height: 24)
+        }
+        outline.path = outlinePath.cgPath
+    }
+
+    private func ensureAnnotationViewCount(_ count: Int) {
+        while labelViews.count < count {
+            let labelView = UILabel()
+            labelView.font = .boldSystemFont(ofSize: 12)
+            labelView.textColor = .white
+            labelView.textAlignment = .center
+            labelView.layer.cornerRadius = 12
+            labelView.clipsToBounds = true
+            imageView.addSubview(labelView)
+            labelViews.append(labelView)
+
+            let changeButton = UIButton(type: .custom)
+            changeButton.addTarget(
+                self,
+                action: #selector(changeCharacter),
+                for: .touchUpInside
+            )
+            imageView.addSubview(changeButton)
+            changeButtons.append(changeButton)
+        }
     }
 
     @objc private func changeCharacter() {

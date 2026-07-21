@@ -330,7 +330,7 @@ private struct UnresolvedClusterDetailView: View {
                 assetIdentifier: head.assetIdentifier,
                 title: "미등록",
                 actionIDs: [head.id],
-                annotationHead: head,
+                annotationHeads: [head],
                 transitionCropRect: head.box.cgRect
             )
         }
