@@ -6,6 +6,7 @@ import SwiftUI
 final class AppStore: ObservableObject {
     @Published private(set) var access: PhotoLibraryAccess = .notDetermined
     @Published private(set) var isSyncing = false
+    @Published private(set) var isAnalyzingAssets = false
     @Published private(set) var syncProgress = AnalysisProgress()
     @Published private(set) var currentSyncHeads: [HeadDetection] = []
     @Published private(set) var currentSyncClassifications: [LiveHeadClassification] = []
@@ -59,6 +60,10 @@ final class AppStore: ObservableObject {
             || isUpdatingUnresolved
             || isBenchmarking
             || isLoadingComputePlan
+    }
+
+    var hasAnalysisReview: Bool {
+        syncProgress.total > 0 || !syncResults.isEmpty
     }
 
     func start() async {
@@ -589,10 +594,6 @@ final class AppStore: ObservableObject {
 
     private func processIncrementalAssets(_ assets: [PhotoAssetRecord]) async throws {
         let pending = try await pendingAssets(from: assets)
-        syncProgress = AnalysisProgress(total: pending.count)
-        currentSyncHeads = []
-        currentSyncClassifications = []
-        syncResults = []
         syncLogger.info("새 사진 동기화를 시작합니다. pendingCount=\(pending.count)")
         guard !pending.isEmpty else {
             await reloadPersistedData()
@@ -601,9 +602,21 @@ final class AppStore: ObservableObject {
             return
         }
 
+        isAnalyzingAssets = true
+        syncProgress = AnalysisProgress(total: pending.count)
+        currentSyncHeads = []
+        currentSyncClassifications = []
+        defer {
+            isAnalyzingAssets = false
+            syncProgress.currentAssetIdentifier = nil
+            currentSyncHeads = []
+            currentSyncClassifications = []
+        }
+
         var matchedHeadCount = 0
         var unresolvedHeadCount = 0
         var noHeadAssetCount = 0
+        var reviewResults: [LiveAssetClassificationResult] = []
         try await inference.prepareBenchmarkModels()
         try await analyzeAssetWindows(pending) { window in
             for result in window.assets {
@@ -615,7 +628,7 @@ final class AppStore: ObservableObject {
                 }
                 switch outcome.state {
                 case .processed:
-                    syncResults.append(
+                    reviewResults.append(
                         LiveAssetClassificationResult(
                             assetIdentifier: result.asset.id,
                             heads: currentSyncHeads,
@@ -632,33 +645,123 @@ final class AppStore: ObservableObject {
         }
         await reloadPersistedData()
         await refreshUnresolvedClusters()
+        if !reviewResults.isEmpty {
+            syncResults = reviewResults
+        }
         syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
     }
 
     func reassignHead(_ headID: UUID, to characterID: UInt64?) async {
+        _ = await reassignHeads([headID], to: characterID)
+    }
+
+    func reassignHeads(
+        _ headIDs: Set<UUID>,
+        to characterID: UInt64?
+    ) async -> Bool {
+        guard !isBusy, !headIDs.isEmpty else { return false }
+        if let characterID,
+           !characters.contains(where: { $0.id == characterID }) {
+            return false
+        }
+        let selectedHeads = heads.filter { headIDs.contains($0.id) }
+        guard !selectedHeads.isEmpty else { return false }
+        if selectedHeads.allSatisfy({ $0.characterID == characterID }) {
+            return true
+        }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+
         do {
-            guard let head = heads.first(where: { $0.id == headID }) else { return }
-            let previousID = head.characterID
-            try await repository.replaceCharacterAssignments([headID: characterID])
-            if let characterID,
-               let target = characters.first(where: { $0.id == characterID }),
-               let albumID = target.albumIdentifier {
-                try await photos.addAssets([head.assetIdentifier], toAlbum: albumID)
+            let previousCharacterIDs = Set(
+                selectedHeads.compactMap(\.characterID)
+            )
+            let assetIdentifiers = Set(
+                selectedHeads.map(\.assetIdentifier)
+            )
+
+            try await repository.replaceCharacterAssignments(
+                Dictionary(
+                    uniqueKeysWithValues: selectedHeads.map {
+                        ($0.id, characterID)
+                    }
+                )
+            )
+            heads = heads.map { head in
+                guard headIDs.contains(head.id) else { return head }
+                var updated = head
+                updated.characterID = characterID
+                return updated
             }
-            if let previousID, previousID != characterID,
-               let previous = characters.first(where: { $0.id == previousID }),
-               let albumID = previous.albumIdentifier {
-                let updatedHeads = try await repository.allHeads()
-                let stillBelongs = updatedHeads.contains {
-                    $0.assetIdentifier == head.assetIdentifier && $0.characterID == previousID
+            Task { [weak self] in
+                await self?.finishReassignment(
+                    assetIdentifiers: assetIdentifiers,
+                    previousCharacterIDs: previousCharacterIDs,
+                    characterID: characterID
+                )
+            }
+            return true
+        } catch {
+            isUpdatingUnresolved = false
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func finishReassignment(
+        assetIdentifiers: Set<String>,
+        previousCharacterIDs: Set<UInt64>,
+        characterID: UInt64?
+    ) async {
+        defer { isUpdatingUnresolved = false }
+        do {
+            if let characterID,
+               var target = characters.first(where: { $0.id == characterID }) {
+                let albumID = try await photos.createOrFetchAlbum(
+                    label: target.label,
+                    knownIdentifier: target.albumIdentifier
+                )
+                try await photos.addAssets(assetIdentifiers, toAlbum: albumID)
+                if target.albumIdentifier != albumID {
+                    target.albumIdentifier = albumID
+                    _ = try await repository.saveCharacters([target])
                 }
-                if !stillBelongs { try await photos.removeAssets([head.assetIdentifier], fromAlbum: albumID) }
+            }
+
+            let updatedHeads = try await repository.allHeads()
+            for previousID in previousCharacterIDs where previousID != characterID {
+                if let previous = characters.first(where: {
+                    $0.id == previousID
+                }), let albumID = previous.albumIdentifier {
+                    let removableAssets = Set(
+                        assetIdentifiers.filter { assetIdentifier in
+                            !updatedHeads.contains {
+                                $0.assetIdentifier == assetIdentifier
+                                    && $0.characterID == previousID
+                            }
+                        }
+                    )
+                    if !removableAssets.isEmpty {
+                        try await photos.removeAssets(
+                            removableAssets,
+                            fromAlbum: albumID
+                        )
+                    }
+                }
                 try await refreshCharacter(previousID)
             }
-            if let characterID { try await refreshCharacter(characterID) }
+
+            if let characterID {
+                try await refreshCharacter(characterID)
+            }
             await reloadPersistedData()
             await refreshUnresolvedClusters()
-        } catch { errorMessage = error.localizedDescription }
+        } catch {
+            errorMessage = error.localizedDescription
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+        }
     }
 
     func assignUnresolvedCluster(

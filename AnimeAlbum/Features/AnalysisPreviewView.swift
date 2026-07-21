@@ -5,6 +5,7 @@ struct AnalysisPreviewView: View {
     let assetIdentifier: String
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
+    let onSelectHead: ((HeadDetection) -> Void)?
     @State private var image: UIImage?
     @State private var isLoading = true
 
@@ -12,12 +13,14 @@ struct AnalysisPreviewView: View {
         photos: any PhotoLibraryService,
         assetIdentifier: String,
         heads: [HeadDetection],
-        classifications: [LiveHeadClassification] = []
+        classifications: [LiveHeadClassification] = [],
+        onSelectHead: ((HeadDetection) -> Void)? = nil
     ) {
         self.photos = photos
         self.assetIdentifier = assetIdentifier
         self.heads = heads
         self.classifications = classifications
+        self.onSelectHead = onSelectHead
     }
 
     private var classificationsByID: [UUID: LiveHeadClassification] {
@@ -27,7 +30,7 @@ struct AnalysisPreviewView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Rectangle().fill(.black)
+                Rectangle().fill(Color(uiColor: .systemBackground))
                 if let image {
                     Image(uiImage: image)
                         .resizable()
@@ -38,11 +41,21 @@ struct AnalysisPreviewView: View {
                             imageSize: image.size,
                             containerSize: proxy.size
                         )
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(.yellow, lineWidth: 3)
-                            .frame(width: boxRect.width, height: boxRect.height)
+                        if let onSelectHead {
+                            Button {
+                                onSelectHead(head)
+                            } label: {
+                                headOutline(size: boxRect.size)
+                            }
+                            .buttonStyle(.plain)
                             .position(x: boxRect.midX, y: boxRect.midY)
-                            .shadow(color: .black.opacity(0.9), radius: 2)
+                            .accessibilityLabel(
+                                "\(classificationsByID[head.id]?.matchedLabel ?? "미등록") 캐릭터 변경"
+                            )
+                        } else {
+                            headOutline(size: boxRect.size)
+                                .position(x: boxRect.midX, y: boxRect.midY)
+                        }
 
                         if let classification = classificationsByID[head.id] {
                             let labelX = min(max(boxRect.midX, 65), proxy.size.width - 65)
@@ -58,14 +71,15 @@ struct AnalysisPreviewView: View {
                                     in: Capsule()
                                 )
                                 .position(x: labelX, y: labelY)
+                                .allowsHitTesting(false)
                         }
                     }
                 } else if isLoading {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(.primary)
                 } else {
                     Label("미리보기를 불러올 수 없음", systemImage: "photo.badge.exclamationmark")
                         .font(.caption)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                 }
             }
         }
@@ -80,5 +94,13 @@ struct AnalysisPreviewView: View {
             image = loadedImage
             isLoading = false
         }
+    }
+
+    private func headOutline(size: CGSize) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .stroke(.yellow, lineWidth: 3)
+            .frame(width: size.width, height: size.height)
+            .contentShape(RoundedRectangle(cornerRadius: 4))
+            .shadow(color: .black.opacity(0.9), radius: 2)
     }
 }
