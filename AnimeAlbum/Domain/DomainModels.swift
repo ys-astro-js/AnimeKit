@@ -89,6 +89,7 @@ struct HeadDetection: Identifiable, Hashable, Sendable {
     let confidence: Float
     var embedding: [Float]
     var characterID: UInt64?
+    var unresolvedGroupID: UUID? = nil
 }
 
 struct CharacterRecord: Identifiable, Hashable, Sendable {

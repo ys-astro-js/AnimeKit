@@ -110,7 +110,7 @@
     },
     {
       "id": "3:7035356314660852480",
-      "lastPropertyId": "10:356222304180900608",
+      "lastPropertyId": "11:5970557006906478336",
       "name": "DetectedHeadEntity",
       "properties": [
         {
@@ -168,6 +168,11 @@
           "name": "characterID",
           "type": 6,
           "flags": 8192
+        },
+        {
+          "id": "11:5970557006906478336",
+          "name": "unresolvedGroupUUID",
+          "type": 9
         }
       ],
       "relations": []

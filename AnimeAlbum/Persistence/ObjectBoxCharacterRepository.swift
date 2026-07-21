@@ -58,6 +58,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             entity.confidence = head.confidence
             entity.embedding = head.embedding
             entity.characterID = head.characterID ?? 0
+            entity.unresolvedGroupUUID = head.unresolvedGroupID?.uuidString
             try headBox.put(entity)
         }
         return oldCharacterIDs
@@ -186,6 +187,21 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             let query = try headBox.query { DetectedHeadEntity.uuid == uuid.uuidString }.build()
             guard let entity = try query.findUnique() else { continue }
             entity.characterID = characterID ?? 0
+            entity.unresolvedGroupUUID = nil
+            try headBox.put(entity)
+        }
+    }
+
+    func replaceUnresolvedGroupAssignments(
+        _ assignments: [UUID: UUID?]
+    ) throws {
+        for (uuid, groupID) in assignments {
+            let query = try headBox.query {
+                DetectedHeadEntity.uuid == uuid.uuidString
+            }.build()
+            guard let entity = try query.findUnique(),
+                  entity.characterID == 0 else { continue }
+            entity.unresolvedGroupUUID = groupID?.uuidString
             try headBox.put(entity)
         }
     }
@@ -249,7 +265,10 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             box: NormalizedBox(minX: entity.minX, minY: entity.minY, maxX: entity.maxX, maxY: entity.maxY),
             confidence: entity.confidence,
             embedding: entity.embedding ?? [],
-            characterID: entity.characterID == 0 ? nil : entity.characterID
+            characterID: entity.characterID == 0 ? nil : entity.characterID,
+            unresolvedGroupID: entity.unresolvedGroupUUID.flatMap(
+                UUID.init(uuidString:)
+            )
         )
     }
 }

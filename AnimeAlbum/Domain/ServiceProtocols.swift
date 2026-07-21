@@ -116,6 +116,7 @@ protocol CharacterRepository: Sendable {
     func deleteCharacter(_ id: UInt64) async throws
     func nearestCharacters(to embedding: [Float], count: Int) async throws -> [(CharacterRecord, Float)]
     func replaceCharacterAssignments(_ assignments: [UUID: UInt64?]) async throws
+    func replaceUnresolvedGroupAssignments(_ assignments: [UUID: UUID?]) async throws
     func saveAnalysisRun(_ run: AnalysisRunRecord) async throws -> AnalysisRunRecord
     func latestAnalysisRun() async throws -> AnalysisRunRecord?
 }

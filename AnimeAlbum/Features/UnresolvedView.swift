@@ -240,25 +240,27 @@ private struct NoAnimationSelectionButtonStyle: ButtonStyle {
 }
 
 private struct UnresolvedClusterDetailView: View {
+    private static let registrationControlHeight: CGFloat = 50
+
     @ObservedObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
     let cluster: ClusterResult
     @State private var selectedHeadIDs: Set<UUID>
+    @State private var isSelecting = false
     @State private var label = ""
-    @State private var characterPickerRequest: CharacterPickerRequest?
+    @State private var characterPickerRequest: ClusterSelectionRequest?
+    @State private var isDeleteConfirmationPresented = false
+    private let members: [HeadDetection]
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 4)]
 
     init(store: AppStore, cluster: ClusterResult) {
         self.store = store
         self.cluster = cluster
-        _selectedHeadIDs = State(initialValue: Set(cluster.headIDs))
-    }
-
-    private var members: [HeadDetection] {
         let headsByID = Dictionary(
             uniqueKeysWithValues: store.heads.map { ($0.id, $0) }
         )
-        return cluster.headIDs.compactMap { headsByID[$0] }
+        members = cluster.headIDs.compactMap { headsByID[$0] }
+        _selectedHeadIDs = State(initialValue: [])
     }
 
     private var allHeadIDs: Set<UUID> {
@@ -271,7 +273,9 @@ private struct UnresolvedClusterDetailView: View {
                 ForEach(members) { head in
                     let isSelected = selectedHeadIDs.contains(head.id)
                     Button {
-                        toggleHeadSelection(head.id)
+                        if isSelecting {
+                            toggleHeadSelection(head.id)
+                        }
                     } label: {
                         SquareCroppedHeadThumbnailView(
                             photos: store.photos,
@@ -284,6 +288,7 @@ private struct UnresolvedClusterDetailView: View {
                         }
                     }
                     .buttonStyle(NoAnimationSelectionButtonStyle())
+                    .allowsHitTesting(isSelecting)
                     .transaction { transaction in
                         transaction.animation = nil
                         transaction.disablesAnimations = true
@@ -291,66 +296,71 @@ private struct UnresolvedClusterDetailView: View {
                     .accessibilityLabel(
                         isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
                     )
+                    .accessibilityHidden(!isSelecting)
                 }
             }
             .padding(4)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("미등록 캐릭터")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(
-                    selectedHeadIDs == allHeadIDs
-                        ? "전체 해제"
-                        : "전체 선택"
-                ) {
+                Button(isSelecting ? "해제" : "선택") {
                     performWithoutAnimation {
-                        if selectedHeadIDs == allHeadIDs {
-                            selectedHeadIDs.removeAll()
-                        } else {
-                            selectedHeadIDs = allHeadIDs
-                        }
+                        isSelecting.toggle()
+                        selectedHeadIDs.removeAll()
                     }
+                }
+            }
+
+            if isSelecting {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        presentCharacterPicker()
+                    } label: {
+                        Label("이동", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(
+                        selectedHeadIDs.isEmpty
+                            || store.characters.isEmpty
+                            || store.isBusy
+                    )
+
+                    Button {
+                        splitSelection()
+                    } label: {
+                        Label("분리", systemImage: "rectangle.split.2x1")
+                    }
+                    .disabled(
+                        selectedHeadIDs.isEmpty
+                            || selectedHeadIDs == allHeadIDs
+                            || store.isBusy
+                    )
+
+                    Spacer()
+
+                    Button(role: .destructive) {
+                        isDeleteConfirmationPresented = true
+                    } label: {
+                        Label("삭제", systemImage: "trash")
+                    }
+                    .disabled(selectedHeadIDs.isEmpty || store.isBusy)
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                HStack {
-                    Text("\(selectedHeadIDs.count)개 선택")
-                        .font(.headline)
-                    Spacer()
-                    if !store.characters.isEmpty {
-                        Button("기존 앨범에 추가") {
-                            characterPickerRequest = CharacterPickerRequest(
-                                clusterID: cluster.id,
-                                headIDs: selectedHeadIDs
-                            )
-                        }
-                        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    TextField("캐릭터 이름", text: $label)
-                        .textFieldStyle(.roundedBorder)
-                    Button("등록") {
-                        register()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        selectedHeadIDs.isEmpty
-                            || label.trimmingCharacters(
-                                in: .whitespacesAndNewlines
-                            ).isEmpty
-                            || store.isBusy
-                    )
-                }
+        .confirmationDialog(
+            "선택 항목 삭제",
+            isPresented: $isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("삭제", role: .destructive) {
+                deleteSelection()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(.regularMaterial)
-            .overlay(alignment: .top) { Divider() }
+            Button("취소", role: .cancel) {}
+        }
+        .unresolvedRegistrationBar(isPresented: !isSelecting) {
+            registrationEditor
         }
         .sheet(item: $characterPickerRequest) { request in
             ExistingCharacterPickerView(
@@ -372,9 +382,104 @@ private struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func register() {
+    private func presentCharacterPicker() {
+        characterPickerRequest = selectionRequest()
+    }
+
+    private func selectionRequest() -> ClusterSelectionRequest {
+        ClusterSelectionRequest(
+            clusterID: cluster.id,
+            headIDs: selectedHeadIDs
+        )
+    }
+
+    private func splitSelection() {
         let headIDs = selectedHeadIDs
+        Task {
+            if await store.splitUnresolvedCluster(
+                cluster.id,
+                headIDs: headIDs
+            ) {
+                dismiss()
+            }
+        }
+    }
+
+    private func deleteSelection() {
+        let headIDs = selectedHeadIDs
+        Task {
+            if await store.deleteUnresolvedHeads(headIDs) {
+                dismiss()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var registrationEditor: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 12) {
+                    registrationTextField
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 18)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: Self.registrationControlHeight,
+                            maxHeight: Self.registrationControlHeight
+                        )
+                        .glassEffect(
+                            .regular.interactive(),
+                            in: .capsule
+                        )
+
+                    registrationButton
+                        .buttonStyle(.glassProminent)
+                }
+                .controlSize(.large)
+            }
+        } else {
+            HStack(spacing: 8) {
+                registrationTextField
+                    .textFieldStyle(.roundedBorder)
+                    .frame(height: Self.registrationControlHeight)
+
+                registrationButton
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+        }
+    }
+
+    private var registrationTextField: some View {
+        TextField("캐릭터 이름", text: $label)
+            .submitLabel(.done)
+            .onSubmit {
+                if !isRegistrationDisabled {
+                    registerCluster()
+                }
+            }
+    }
+
+    private var registrationButton: some View {
+        Button {
+            registerCluster()
+        } label: {
+            Image(systemName: "checkmark")
+                .font(.body.weight(.semibold))
+        }
+        .buttonBorderShape(.circle)
+        .disabled(isRegistrationDisabled)
+        .accessibilityLabel("등록")
+    }
+
+    private var isRegistrationDisabled: Bool {
+        label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || store.isBusy
+    }
+
+    private func registerCluster() {
         let label = label
+        let headIDs = allHeadIDs
         Task {
             if await store.registerUnresolvedCluster(
                 cluster.id,
@@ -387,13 +492,29 @@ private struct UnresolvedClusterDetailView: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func unresolvedRegistrationBar<BarContent: View>(
+        isPresented: Bool,
+        @ViewBuilder content: () -> BarContent
+    ) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 8) {
+            if isPresented {
+                content()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
 private func performWithoutAnimation(_ changes: () -> Void) {
     var transaction = Transaction(animation: nil)
     transaction.disablesAnimations = true
     withTransaction(transaction, changes)
 }
 
-private struct CharacterPickerRequest: Identifiable {
+private struct ClusterSelectionRequest: Identifiable {
     let id = UUID()
     let clusterID: Int
     let headIDs: Set<UUID>
@@ -402,7 +523,7 @@ private struct CharacterPickerRequest: Identifiable {
 private struct ExistingCharacterPickerView: View {
     @ObservedObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
-    let request: CharacterPickerRequest
+    let request: ClusterSelectionRequest
     let onAssigned: () -> Void
     @State private var assigningCharacterID: UInt64?
 

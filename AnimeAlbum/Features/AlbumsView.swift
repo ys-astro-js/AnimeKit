@@ -386,10 +386,17 @@ struct CroppedHeadThumbnailView: View {
                 isLoading = false
                 return
             }
-            image = try? ImageTensorFactory.croppedImage(
-                image: source,
-                normalizedBox: head.box
-            )
+            let box = head.box
+            let croppedImage = await Task.detached(priority: .userInitiated) {
+                autoreleasepool {
+                    try? ImageTensorFactory.croppedImage(
+                        image: source,
+                        normalizedBox: box
+                    )
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            image = croppedImage
             isLoading = false
         }
         .accessibilityLabel("캐릭터 크롭")

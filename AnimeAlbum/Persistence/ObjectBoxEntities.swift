@@ -28,6 +28,7 @@ final class DetectedHeadEntity {
     var confidence: Float = 0
     var embedding: [Float]?
     var characterID: UInt64 = 0
+    var unresolvedGroupUUID: String?
 
     required init() {}
 }
@@ -61,4 +62,3 @@ final class AnalysisRunEntity {
 
     required init() {}
 }
-

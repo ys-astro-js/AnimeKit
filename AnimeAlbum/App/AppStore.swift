@@ -712,49 +712,27 @@ final class AppStore: ObservableObject {
         let selectedClusters = unresolvedClusters.filter {
             clusterIDs.contains($0.id)
         }
-        guard selectedClusters.count > 1,
-              let insertionIndex = unresolvedClusters.firstIndex(where: {
-                  clusterIDs.contains($0.id)
-              }) else { return false }
+        guard selectedClusters.count > 1 else { return false }
 
-        var seenHeadIDs = Set<UUID>()
-        let headIDs = selectedClusters.flatMap(\.headIDs).filter {
-            seenHeadIDs.insert($0).inserted
-        }
-        let headIDSet = Set(headIDs)
-        let members = heads.filter {
-            headIDSet.contains($0.id)
-                && $0.characterID == nil
-                && $0.embedding.count == AppConstants.embeddingDimensions
-        }
-        guard !members.isEmpty else { return false }
+        let unresolvedHeadIDs = Set(unresolvedHeads.map(\.id))
+        let headIDs = Set(selectedClusters.flatMap(\.headIDs))
+            .intersection(unresolvedHeadIDs)
+        guard !headIDs.isEmpty else { return false }
 
         isUpdatingUnresolved = true
         errorMessage = nil
         defer { isUpdatingUnresolved = false }
         do {
-            let distances = try await inference.pairwiseDistances(
-                for: members.map(\.embedding)
-            )
-            guard !Task.isCancelled else { return false }
-            let medoid = VectorMath.medoidIndex(
-                in: Array(members.indices),
-                distances: distances
-            )
-            let mergedCluster = ClusterResult(
-                id: selectedClusters.map(\.id).min() ?? 0,
-                label: "",
-                headIDs: headIDs,
-                representativeHeadID: members[medoid].id,
-                mergedEmbedding: VectorMath.mergeCCIP(
-                    members.map(\.embedding)
+            let groupID = UUID()
+            try await repository.replaceUnresolvedGroupAssignments(
+                Dictionary(
+                    uniqueKeysWithValues: headIDs.map {
+                        ($0, Optional(groupID))
+                    }
                 )
             )
-            unresolvedClusters.removeAll { clusterIDs.contains($0.id) }
-            unresolvedClusters.insert(
-                mergedCluster,
-                at: min(insertionIndex, unresolvedClusters.count)
-            )
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -769,6 +747,13 @@ final class AppStore: ObservableObject {
                 .filter { clusterIDs.contains($0.id) }
                 .flatMap(\.headIDs)
         )
+        return await deleteUnresolvedHeads(headIDs)
+    }
+
+    func deleteUnresolvedHeads(_ selectedHeadIDs: Set<UUID>) async -> Bool {
+        guard !isBusy, !selectedHeadIDs.isEmpty else { return false }
+        let unresolvedHeadIDs = Set(unresolvedHeads.map(\.id))
+        let headIDs = selectedHeadIDs.intersection(unresolvedHeadIDs)
         guard !headIDs.isEmpty else { return false }
 
         isUpdatingUnresolved = true
@@ -776,6 +761,48 @@ final class AppStore: ObservableObject {
         defer { isUpdatingUnresolved = false }
         do {
             try await repository.deleteUnassignedHeads(headIDs)
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func splitUnresolvedCluster(
+        _ clusterID: Int,
+        headIDs selectedHeadIDs: Set<UUID>
+    ) async -> Bool {
+        guard !isBusy,
+              let clusterIndex = unresolvedClusters.firstIndex(where: {
+                  $0.id == clusterID
+              }) else { return false }
+
+        let cluster = unresolvedClusters[clusterIndex]
+        let clusterHeadIDs = Set(cluster.headIDs)
+        let separatedHeadIDs = clusterHeadIDs.intersection(selectedHeadIDs)
+        let remainingHeadIDs = clusterHeadIDs.subtracting(separatedHeadIDs)
+        guard !separatedHeadIDs.isEmpty, !remainingHeadIDs.isEmpty else {
+            return false
+        }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer { isUpdatingUnresolved = false }
+        do {
+            let separatedGroupID = UUID()
+            let remainingGroupID = UUID()
+            let assignments = Dictionary(
+                uniqueKeysWithValues:
+                    separatedHeadIDs.map {
+                        ($0, Optional(separatedGroupID))
+                    }
+                    + remainingHeadIDs.map {
+                        ($0, Optional(remainingGroupID))
+                    }
+            )
+            try await repository.replaceUnresolvedGroupAssignments(assignments)
             await reloadPersistedData()
             await refreshUnresolvedClusters()
             return true
@@ -857,6 +884,32 @@ final class AppStore: ObservableObject {
             errorMessage = error.localizedDescription
             return false
         }
+    }
+
+    private func makeUnresolvedCluster(
+        id: Int,
+        members: [HeadDetection]
+    ) async throws -> ClusterResult {
+        let representative: HeadDetection
+        if members.count == 1 {
+            representative = members[0]
+        } else {
+            let distances = try await inference.pairwiseDistances(
+                for: members.map(\.embedding)
+            )
+            let medoid = VectorMath.medoidIndex(
+                in: Array(members.indices),
+                distances: distances
+            )
+            representative = members[medoid]
+        }
+        return ClusterResult(
+            id: id,
+            label: "",
+            headIDs: members.map(\.id),
+            representativeHeadID: representative.id,
+            mergedEmbedding: VectorMath.mergeCCIP(members.map(\.embedding))
+        )
     }
 
     private func processIncrementalAnalyzedAsset(
@@ -1070,14 +1123,41 @@ final class AppStore: ObservableObject {
         isClusteringUnresolved = true
         defer { isClusteringUnresolved = false }
         do {
-            let distances = try await inference.pairwiseDistances(
-                for: candidates.map(\.embedding)
+            let automaticCandidates = candidates.filter {
+                $0.unresolvedGroupID == nil
+            }
+            var clusters: [ClusterResult] = []
+            if !automaticCandidates.isEmpty {
+                let distances = try await inference.pairwiseDistances(
+                    for: automaticCandidates.map(\.embedding)
+                )
+                clusters = try clustering.cluster(
+                    heads: automaticCandidates,
+                    distances: distances
+                )
+            }
+
+            let manualGroups = Dictionary(
+                grouping: candidates.compactMap { head in
+                    head.unresolvedGroupID.map { ($0, head) }
+                },
+                by: { $0.0 }
             )
+            var nextClusterID = (clusters.map(\.id).max() ?? -1) + 1
+            for groupID in manualGroups.keys.sorted(by: {
+                $0.uuidString < $1.uuidString
+            }) {
+                guard let entries = manualGroups[groupID] else { continue }
+                clusters.append(
+                    try await makeUnresolvedCluster(
+                        id: nextClusterID,
+                        members: entries.map { $0.1 }
+                    )
+                )
+                nextClusterID += 1
+            }
             guard !Task.isCancelled else { return }
-            unresolvedClusters = try clustering.cluster(
-                heads: candidates,
-                distances: distances
-            )
+            unresolvedClusters = clusters
         } catch {
             unresolvedClusters = []
             errorMessage = "미등록 캐릭터 클러스터링 실패: \(error.localizedDescription)"

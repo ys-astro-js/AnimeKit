@@ -7,12 +7,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if store.access == .full {
-                TabView {
-                    AlbumsView(store: store)
-                        .tabItem { Label("앨범", systemImage: "photo.on.rectangle.angled") }
-                    DiagnosticsView(store: store)
-                        .tabItem { Label("진단", systemImage: "gauge.with.dots.needle.67percent") }
-                }
+                AlbumsView(store: store)
             } else {
                 PermissionView(store: store)
             }

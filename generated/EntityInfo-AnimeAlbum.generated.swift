@@ -471,8 +471,9 @@ extension DetectedHeadEntity: ObjectBox.EntityInspectable {
         try entityBuilder.addProperty(name: "confidence", type: PropertyType.float, id: 8, uid: 7704096539642421760)
         try entityBuilder.addProperty(name: "embedding", type: PropertyType.floatVector, id: 9, uid: 5815177274545485568)
         try entityBuilder.addProperty(name: "characterID", type: PropertyType.long, flags: [.unsigned], id: 10, uid: 356222304180900608)
+        try entityBuilder.addProperty(name: "unresolvedGroupUUID", type: PropertyType.string, id: 11, uid: 5970557006906478336)
 
-        try entityBuilder.lastProperty(id: 10, uid: 356222304180900608)
+        try entityBuilder.lastProperty(id: 11, uid: 5970557006906478336)
     }
 }
 
@@ -537,6 +538,12 @@ extension DetectedHeadEntity {
     ///
     ///     box.query { DetectedHeadEntity.characterID > 1234 }
     internal static var characterID: Property<DetectedHeadEntity, UInt64, Void> { return Property<DetectedHeadEntity, UInt64, Void>(propertyId: 10, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DetectedHeadEntity.unresolvedGroupUUID.startsWith("X") }
+    internal static var unresolvedGroupUUID: Property<DetectedHeadEntity, String?, Void> { return Property<DetectedHeadEntity, String?, Void>(propertyId: 11, isPrimaryKey: false) }
 
     fileprivate func __setId(identifier: ObjectBox.Id) {
         self.id = Id(identifier)
@@ -624,6 +631,14 @@ extension ObjectBox.Property where E == DetectedHeadEntity {
 
     internal static var characterID: Property<DetectedHeadEntity, UInt64, Void> { return Property<DetectedHeadEntity, UInt64, Void>(propertyId: 10, isPrimaryKey: false) }
 
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .unresolvedGroupUUID.startsWith("X") }
+
+    internal static var unresolvedGroupUUID: Property<DetectedHeadEntity, String?, Void> { return Property<DetectedHeadEntity, String?, Void>(propertyId: 11, isPrimaryKey: false) }
+
 }
 
 
@@ -649,6 +664,7 @@ internal final class DetectedHeadEntityBinding: ObjectBox.EntityBinding, Sendabl
         let propertyOffset_uuid = propertyCollector.prepare(string: entity.uuid)
         let propertyOffset_assetIdentifier = propertyCollector.prepare(string: entity.assetIdentifier)
         let propertyOffset_embedding = propertyCollector.prepare(values: entity.embedding)
+        let propertyOffset_unresolvedGroupUUID = propertyCollector.prepare(string: entity.unresolvedGroupUUID)
 
         propertyCollector.collect(id, at: 2 + 2 * 1)
         propertyCollector.collect(entity.minX, at: 2 + 2 * 4)
@@ -660,6 +676,7 @@ internal final class DetectedHeadEntityBinding: ObjectBox.EntityBinding, Sendabl
         propertyCollector.collect(dataOffset: propertyOffset_uuid, at: 2 + 2 * 2)
         propertyCollector.collect(dataOffset: propertyOffset_assetIdentifier, at: 2 + 2 * 3)
         propertyCollector.collect(dataOffset: propertyOffset_embedding, at: 2 + 2 * 9)
+        propertyCollector.collect(dataOffset: propertyOffset_unresolvedGroupUUID, at: 2 + 2 * 11)
     }
 
     internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
@@ -675,6 +692,7 @@ internal final class DetectedHeadEntityBinding: ObjectBox.EntityBinding, Sendabl
         entity.confidence = entityReader.read(at: 2 + 2 * 8)
         entity.embedding = entityReader.read(at: 2 + 2 * 9)
         entity.characterID = entityReader.read(at: 2 + 2 * 10)
+        entity.unresolvedGroupUUID = entityReader.read(at: 2 + 2 * 11)
 
         return entity
     }
