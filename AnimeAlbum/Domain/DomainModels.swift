@@ -136,6 +136,15 @@ struct ClusterResult: Identifiable, Hashable, Sendable {
     var mergedEmbedding: [Float]
 }
 
+enum UnresolvedClustering {
+    static func candidates(in heads: [HeadDetection]) -> [HeadDetection] {
+        heads.filter {
+            $0.characterID == nil
+                && $0.embedding.count == AppConstants.embeddingDimensions
+        }
+    }
+}
+
 enum PhotoLibraryAccess: Equatable, Sendable {
     case notDetermined
     case full

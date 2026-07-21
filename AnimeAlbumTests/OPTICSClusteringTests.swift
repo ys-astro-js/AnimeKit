@@ -18,7 +18,7 @@ final class OPTICSClusteringTests: XCTestCase {
         XCTAssertEqual(labels[4], -1)
     }
 
-    func testNoiseBecomesSingletonReviewCluster() throws {
+    func testNoiseBecomesSingletonUnresolvedCluster() throws {
         let service = OPTICSClusteringService(maxEpsilon: 0.2, minimumSamples: 2)
         let heads = (0..<2).map { index in
             HeadDetection(
@@ -32,4 +32,3 @@ final class OPTICSClusteringTests: XCTestCase {
         XCTAssertTrue(result.allSatisfy { $0.headIDs.count == 1 })
     }
 }
-

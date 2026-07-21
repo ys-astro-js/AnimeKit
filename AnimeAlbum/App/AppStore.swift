@@ -11,8 +11,11 @@ final class AppStore: ObservableObject {
     @Published private(set) var currentSyncClassifications: [LiveHeadClassification] = []
     @Published private(set) var syncResults: [LiveAssetClassificationResult] = []
     @Published private(set) var heads: [HeadDetection] = []
+    @Published private(set) var unresolvedClusters: [ClusterResult] = []
     @Published private(set) var characters: [CharacterRecord] = []
     @Published private(set) var photoRecords: [PhotoAssetRecord] = []
+    @Published private(set) var isClusteringUnresolved = false
+    @Published private(set) var isUpdatingUnresolved = false
     @Published var errorMessage: String?
     @Published private(set) var latestRun: AnalysisRunRecord?
     @Published private(set) var runtimeReport: InferenceRuntimeReport?
@@ -47,21 +50,26 @@ final class AppStore: ObservableObject {
     }
 
     var unresolvedHeads: [HeadDetection] {
-        characters.isEmpty ? [] : heads.filter { $0.characterID == nil }
+        heads.filter { $0.characterID == nil }
     }
 
     var isBusy: Bool {
-        isSyncing || isBenchmarking || isLoadingComputePlan
+        isSyncing
+            || isClusteringUnresolved
+            || isUpdatingUnresolved
+            || isBenchmarking
+            || isLoadingComputePlan
     }
 
     func start() async {
         access = await photos.authorizationStatus()
         runtimeReport = await inference.runtimeReport()
         await reloadPersistedData()
+        await refreshUnresolvedClusters()
         await photos.startObservingChanges { [weak self] in
             Task { @MainActor in await self?.syncNewAssets() }
         }
-        if access == .full, !characters.isEmpty { await syncNewAssets() }
+        if access == .full { await syncNewAssets() }
     }
 
     func requestAccess() async {
@@ -539,7 +547,6 @@ final class AppStore: ObservableObject {
 
     func syncNewAssets() async {
         guard access == .full else { return }
-        guard !characters.isEmpty else { return }
         guard !isBusy else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -548,17 +555,11 @@ final class AppStore: ObservableObject {
             let creationCutoff = latestRun?.startedAt
                 ?? photoRecords.compactMap(\.modificationDate).max()
                 ?? Date()
-            let removedStaleHeadCount = try await removeStaleUnassignedHeads(
-                createdAfter: creationCutoff
-            )
             let assets = try await photos.newestAssets(
                 limit: AppConstants.maximumInitialAssets,
                 createdAfter: creationCutoff
             )
-            try await processIncrementalAssets(
-                assets,
-                removedStaleHeadCount: removedStaleHeadCount
-            )
+            try await processIncrementalAssets(assets)
         } catch {
             syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
             errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
@@ -572,24 +573,21 @@ final class AppStore: ObservableObject {
             }
             return
         }
-        guard !characters.isEmpty, !isBusy else { return }
+        guard !isBusy else { return }
 
         isSyncing = true
         defer { isSyncing = false }
         do {
             try await reconcileDeletedAssets()
             let assets = try await photos.assets(identifiers: assetIdentifiers)
-            try await processIncrementalAssets(assets, removedStaleHeadCount: 0)
+            try await processIncrementalAssets(assets)
         } catch {
             syncLogger.error("선택한 사진 추가에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
             errorMessage = "사진 추가 실패: \(error.localizedDescription)"
         }
     }
 
-    private func processIncrementalAssets(
-        _ assets: [PhotoAssetRecord],
-        removedStaleHeadCount: Int
-    ) async throws {
+    private func processIncrementalAssets(_ assets: [PhotoAssetRecord]) async throws {
         let pending = try await pendingAssets(from: assets)
         syncProgress = AnalysisProgress(total: pending.count)
         currentSyncHeads = []
@@ -597,7 +595,9 @@ final class AppStore: ObservableObject {
         syncResults = []
         syncLogger.info("새 사진 동기화를 시작합니다. pendingCount=\(pending.count)")
         guard !pending.isEmpty else {
-            syncLogger.info("새 사진이 없습니다. staleHeadsRemoved=\(removedStaleHeadCount)")
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            syncLogger.info("새 사진이 없습니다.")
             return
         }
 
@@ -631,7 +631,8 @@ final class AppStore: ObservableObject {
             }
         }
         await reloadPersistedData()
-        syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed), staleHeadsRemoved=\(removedStaleHeadCount)")
+        await refreshUnresolvedClusters()
+        syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
     }
 
     func reassignHead(_ headID: UUID, to characterID: UInt64?) async {
@@ -656,29 +657,206 @@ final class AppStore: ObservableObject {
             }
             if let characterID { try await refreshCharacter(characterID) }
             await reloadPersistedData()
+            await refreshUnresolvedClusters()
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func assignUnresolved(_ headID: UUID, to characterID: UInt64) async {
-        await reassignHead(headID, to: characterID)
+    func assignUnresolvedCluster(
+        _ clusterID: Int,
+        headIDs selectedHeadIDs: Set<UUID>,
+        to characterID: UInt64
+    ) async -> Bool {
+        guard !isBusy,
+              let cluster = unresolvedClusters.first(where: { $0.id == clusterID }),
+              var character = characters.first(where: { $0.id == characterID }) else { return false }
+        let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
+        let members = heads.filter {
+            headIDs.contains($0.id) && $0.characterID == nil
+        }
+        guard !members.isEmpty else { return false }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer { isUpdatingUnresolved = false }
+        do {
+            let albumID = try await photos.createOrFetchAlbum(
+                label: character.label,
+                knownIdentifier: character.albumIdentifier
+            )
+            try await photos.addAssets(
+                Set(members.map(\.assetIdentifier)),
+                toAlbum: albumID
+            )
+            if character.albumIdentifier != albumID {
+                character.albumIdentifier = albumID
+                _ = try await repository.saveCharacters([character])
+            }
+            let assignments = Dictionary(
+                uniqueKeysWithValues: members.map {
+                    ($0.id, Optional(characterID))
+                }
+            )
+            try await repository.replaceCharacterAssignments(assignments)
+            try await refreshCharacter(characterID)
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
-    func registerUnresolved(_ headID: UUID, label: String) async {
-        guard let head = heads.first(where: { $0.id == headID }), !label.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    func mergeUnresolvedClusters(_ clusterIDs: Set<Int>) async -> Bool {
+        guard !isBusy, clusterIDs.count > 1 else { return false }
+        let selectedClusters = unresolvedClusters.filter {
+            clusterIDs.contains($0.id)
+        }
+        guard selectedClusters.count > 1,
+              let insertionIndex = unresolvedClusters.firstIndex(where: {
+                  clusterIDs.contains($0.id)
+              }) else { return false }
+
+        var seenHeadIDs = Set<UUID>()
+        let headIDs = selectedClusters.flatMap(\.headIDs).filter {
+            seenHeadIDs.insert($0).inserted
+        }
+        let headIDSet = Set(headIDs)
+        let members = heads.filter {
+            headIDSet.contains($0.id)
+                && $0.characterID == nil
+                && $0.embedding.count == AppConstants.embeddingDimensions
+        }
+        guard !members.isEmpty else { return false }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer { isUpdatingUnresolved = false }
         do {
+            let distances = try await inference.pairwiseDistances(
+                for: members.map(\.embedding)
+            )
+            guard !Task.isCancelled else { return false }
+            let medoid = VectorMath.medoidIndex(
+                in: Array(members.indices),
+                distances: distances
+            )
+            let mergedCluster = ClusterResult(
+                id: selectedClusters.map(\.id).min() ?? 0,
+                label: "",
+                headIDs: headIDs,
+                representativeHeadID: members[medoid].id,
+                mergedEmbedding: VectorMath.mergeCCIP(
+                    members.map(\.embedding)
+                )
+            )
+            unresolvedClusters.removeAll { clusterIDs.contains($0.id) }
+            unresolvedClusters.insert(
+                mergedCluster,
+                at: min(insertionIndex, unresolvedClusters.count)
+            )
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteUnresolvedClusters(_ clusterIDs: Set<Int>) async -> Bool {
+        guard !isBusy, !clusterIDs.isEmpty else { return false }
+        let headIDs = Set(
+            unresolvedClusters
+                .filter { clusterIDs.contains($0.id) }
+                .flatMap(\.headIDs)
+        )
+        guard !headIDs.isEmpty else { return false }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer { isUpdatingUnresolved = false }
+        do {
+            try await repository.deleteUnassignedHeads(headIDs)
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func registerUnresolvedCluster(
+        _ clusterID: Int,
+        headIDs selectedHeadIDs: Set<UUID>,
+        label: String
+    ) async -> Bool {
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isBusy, !label.isEmpty,
+              !characters.contains(where: {
+                  $0.label.compare(label, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+              }),
+              let cluster = unresolvedClusters.first(where: { $0.id == clusterID }) else {
+            if !label.isEmpty,
+               characters.contains(where: {
+                   $0.label.compare(label, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+               }) {
+                errorMessage = "이미 등록된 이름입니다."
+            }
+            return false
+        }
+        let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
+        let members = heads.filter {
+            headIDs.contains($0.id)
+                && $0.characterID == nil
+                && $0.embedding.count == AppConstants.embeddingDimensions
+        }
+        guard !members.isEmpty else { return false }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer { isUpdatingUnresolved = false }
+        do {
+            let distances = try await inference.pairwiseDistances(
+                for: members.map(\.embedding)
+            )
+            let medoid = VectorMath.medoidIndex(
+                in: Array(members.indices),
+                distances: distances
+            )
+            let representative = members[medoid]
+            let albumID = try await photos.createOrFetchAlbum(
+                label: label,
+                knownIdentifier: nil
+            )
+            try await photos.addAssets(
+                Set(members.map(\.assetIdentifier)),
+                toAlbum: albumID
+            )
             var character = CharacterRecord(
-                id: 0, label: label.trimmingCharacters(in: .whitespacesAndNewlines),
-                representativeAssetIdentifier: head.assetIdentifier, representativeHeadID: head.id,
-                mergedEmbedding: head.embedding, memberHeadIDs: [head.id]
+                id: 0,
+                label: label,
+                representativeAssetIdentifier: representative.assetIdentifier,
+                representativeHeadID: representative.id,
+                mergedEmbedding: VectorMath.mergeCCIP(
+                    members.map(\.embedding)
+                ),
+                albumIdentifier: albumID,
+                memberHeadIDs: members.map(\.id)
             )
             character = try await repository.saveCharacters([character])[0]
-            let album = try await photos.createOrFetchAlbum(label: character.label, knownIdentifier: nil)
-            try await photos.addAssets([head.assetIdentifier], toAlbum: album)
-            character.albumIdentifier = album
-            _ = try await repository.saveCharacters([character])
-            try await repository.replaceCharacterAssignments([headID: character.id])
+            let assignments = Dictionary(
+                uniqueKeysWithValues: members.map {
+                    ($0.id, Optional(character.id))
+                }
+            )
+            try await repository.replaceCharacterAssignments(assignments)
             await reloadPersistedData()
-        } catch { errorMessage = error.localizedDescription }
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     private func processIncrementalAnalyzedAsset(
@@ -882,31 +1060,36 @@ final class AppStore: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    private func refreshUnresolvedClusters() async {
+        let candidates = UnresolvedClustering.candidates(in: heads)
+        guard !candidates.isEmpty else {
+            unresolvedClusters = []
+            return
+        }
+
+        isClusteringUnresolved = true
+        defer { isClusteringUnresolved = false }
+        do {
+            let distances = try await inference.pairwiseDistances(
+                for: candidates.map(\.embedding)
+            )
+            guard !Task.isCancelled else { return }
+            unresolvedClusters = try clustering.cluster(
+                heads: candidates,
+                distances: distances
+            )
+        } catch {
+            unresolvedClusters = []
+            errorMessage = "미등록 캐릭터 클러스터링 실패: \(error.localizedDescription)"
+        }
+    }
+
     private func pendingAssets(from assets: [PhotoAssetRecord]) async throws -> [PhotoAssetRecord] {
         var pending: [PhotoAssetRecord] = []
         for asset in assets {
             if try await repository.needsProcessing(asset) { pending.append(asset) }
         }
         return pending
-    }
-
-    private func removeStaleUnassignedHeads(createdAfter cutoff: Date) async throws -> Int {
-        let candidates = heads.filter { $0.characterID == nil }
-        let candidateAssetIdentifiers = Set(candidates.map(\.assetIdentifier))
-        guard !candidateAssetIdentifiers.isEmpty else { return 0 }
-        let recentAssetIdentifiers = await photos.assetIdentifiers(
-            candidateAssetIdentifiers,
-            createdAfter: cutoff
-        )
-        let staleHeadIDs = Set(
-            candidates.lazy
-                .filter { !recentAssetIdentifiers.contains($0.assetIdentifier) }
-                .map(\.id)
-        )
-        guard !staleHeadIDs.isEmpty else { return 0 }
-        try await repository.deleteUnassignedHeads(staleHeadIDs)
-        heads.removeAll { staleHeadIDs.contains($0.id) }
-        return staleHeadIDs.count
     }
 
     private func reconcileDeletedAssets() async throws {

@@ -10,6 +10,21 @@ struct AlbumsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if !store.unresolvedHeads.isEmpty {
+                        NavigationLink {
+                            UnresolvedView(store: store)
+                        } label: {
+                            UnresolvedBannerView(
+                                count: store.unresolvedClusters.isEmpty
+                                    ? nil
+                                    : store.unresolvedClusters.count,
+                                isLoading: store.isClusteringUnresolved
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal)
+                    }
+
                     if !store.syncResults.isEmpty
                         || (store.isSyncing && store.syncProgress.currentAssetIdentifier != nil) {
                         SyncResultCarouselView(store: store)
@@ -71,6 +86,41 @@ struct AlbumsView: View {
                 }
             }
         }
+    }
+}
+
+private struct UnresolvedBannerView: View {
+    let count: Int?
+    let isLoading: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.badge.questionmark")
+                .font(.title2)
+                .foregroundStyle(.orange)
+            if let count {
+                Text("미등록 캐릭터 \(count)명")
+                    .font(.headline)
+            } else {
+                Text("미등록 캐릭터")
+                    .font(.headline)
+            }
+            Spacer()
+            if isLoading {
+                ProgressView()
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(.orange.opacity(0.35), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -302,6 +352,47 @@ struct PhotoThumbnailView: View {
         }
         .clipped()
         .task(id: assetIdentifier) { image = await photos.thumbnail(for: assetIdentifier, size: CGSize(width: 500, height: 500)) }
+    }
+}
+
+struct CroppedHeadThumbnailView: View {
+    let photos: any PhotoLibraryService
+    let head: HeadDetection
+    @State private var image: UIImage?
+    @State private var isLoading = true
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if isLoading {
+                ProgressView()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .clipped()
+        .task(id: head.id) {
+            image = nil
+            isLoading = true
+            guard let source = await photos.thumbnail(
+                for: head.assetIdentifier,
+                size: CGSize(width: 900, height: 900)
+            ), !Task.isCancelled else {
+                isLoading = false
+                return
+            }
+            image = try? ImageTensorFactory.croppedImage(
+                image: source,
+                normalizedBox: head.box
+            )
+            isLoading = false
+        }
+        .accessibilityLabel("캐릭터 크롭")
     }
 }
 

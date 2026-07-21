@@ -20,6 +20,46 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
     }
 
+    func testUnresolvedClusteringOnlyUsesUnassignedCompleteEmbeddings() {
+        let unresolvedID = UUID()
+        let heads = [
+            HeadDetection(
+                id: unresolvedID,
+                assetIdentifier: "unresolved",
+                box: NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1),
+                confidence: 1,
+                embedding: [Float](
+                    repeating: 0,
+                    count: AppConstants.embeddingDimensions
+                ),
+                characterID: nil
+            ),
+            HeadDetection(
+                id: UUID(),
+                assetIdentifier: "registered",
+                box: NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1),
+                confidence: 1,
+                embedding: [Float](
+                    repeating: 0,
+                    count: AppConstants.embeddingDimensions
+                ),
+                characterID: 1
+            ),
+            HeadDetection(
+                id: UUID(),
+                assetIdentifier: "incomplete",
+                box: NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1),
+                confidence: 1,
+                embedding: [],
+                characterID: nil
+            ),
+        ]
+
+        let candidates = UnresolvedClustering.candidates(in: heads)
+
+        XCTAssertEqual(candidates.map(\.id), [unresolvedID])
+    }
+
     func testBoundingBoxMappingAccountsForAspectFitLetterboxing() {
         let box = NormalizedBox(minX: 0.25, minY: 0.2, maxX: 0.75, maxY: 0.8)
         let rect = ImageGeometry.displayedRect(
