@@ -36,6 +36,7 @@
 		CA1B9FAC487DA1030EE6D49F /* VectorMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B21F4A50630A38C7182B9C6 /* VectorMath.swift */; };
 		D4A640AAF8EDB3C83BC53042 /* DomainModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 789C8F10C2C0D17508562C58 /* DomainModelTests.swift */; };
 		E315FCBA4E27DEF1CF152813 /* AnalysisPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBAA34B287BAB9E560FFCA4 /* AnalysisPreviewView.swift */; };
+		F10000000000000000000001 /* PhotoBrowserPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* PhotoBrowserPresentation.swift */; };
 		E3A6B7B815CB28D5AD0B27E7 /* DomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 277E1B831F6B8E544D7850CA /* DomainModels.swift */; };
 		E7DC4B21BD25CA8F44D5BA34 /* PhotosLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */; };
 		EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */; };
@@ -91,6 +92,7 @@
 		DEBAA34B287BAB9E560FFCA4 /* AnalysisPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisPreviewView.swift; sourceTree = "<group>"; };
 		E6290BF86429B6DBAA828F21 /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
 		F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOPostprocessor.swift; sourceTree = "<group>"; };
+		F10000000000000000000002 /* PhotoBrowserPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBrowserPresentation.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -232,6 +234,7 @@
 				5384687AB76ED9C328D0CFF8 /* AlbumsView.swift */,
 				C77D8135254E92AC5B8CBD02 /* DiagnosticsView.swift */,
 				DEBAA34B287BAB9E560FFCA4 /* AnalysisPreviewView.swift */,
+				F10000000000000000000002 /* PhotoBrowserPresentation.swift */,
 				6CCA3C2D7E456F04A36B8AF2 /* RootView.swift */,
 				A9C3EE6ED64E4A362C7700BB /* UnresolvedView.swift */,
 			);
@@ -457,6 +460,7 @@
 			files = (
 				1AA111111111111111111111 /* BenchmarkResourceSampler.swift in Sources */,
 				3DBB5BAAF1FD6E90F9755A42 /* AlbumsView.swift in Sources */,
+				F10000000000000000000001 /* PhotoBrowserPresentation.swift in Sources */,
 				81E0DD6C53F21728F5F9A8BE /* AnimeAlbumApp.swift in Sources */,
 				48C7E4EE0E4BE58EDD30887E /* AppStore.swift in Sources */,
 				540F0FD557CF315B411C4D27 /* DiagnosticsView.swift in Sources */,
