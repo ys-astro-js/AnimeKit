@@ -29,7 +29,7 @@ private struct PermissionView: View {
         VStack(spacing: 20) {
             Image(systemName: "photo.stack").font(.system(size: 58)).foregroundStyle(.purple)
             Text("사진을 캐릭터별 앨범으로 정리합니다").font(.title2.bold()).multilineTextAlignment(.center)
-            Text("이미지와 임베딩은 기기 밖으로 전송되지 않습니다. 전체 라이브러리 접근이 있어야 신규 사진 감지와 시스템 앨범 구성이 가능합니다.")
+            Text("사진과 정리 정보는 기기 밖으로 전송되지 않습니다. 전체 라이브러리 접근이 있어야 새 사진을 찾아 앨범을 구성할 수 있습니다.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if store.access == .denied || store.access == .limited {
                 Button("설정에서 전체 접근 허용") {

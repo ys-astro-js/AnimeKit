@@ -180,7 +180,7 @@ final class AppStore: ObservableObject {
             var embeddedHeads: [HeadDetection] = []
             benchmarkProgress = BenchmarkProgress(
                 stage: .detection,
-                label: "검출·임베딩 파이프라인 처리 중",
+                label: "사진에서 캐릭터를 찾는 중",
                 completed: 0,
                 total: assets.count
             )
@@ -331,7 +331,7 @@ final class AppStore: ObservableObject {
                             asset: asset,
                             heads: [],
                             failure: AssetAnalysisFailure(
-                                AnalysisError.invalidModelOutput("검출 결과 누락")
+                                AnalysisError.invalidModelOutput("캐릭터 찾기 결과 누락")
                             )
                         ))
                         continue
@@ -425,7 +425,7 @@ final class AppStore: ObservableObject {
                     in: loaded.map(\.image)
                 )
                 guard result.detectionsByImage.count == loaded.count else {
-                    throw AnalysisError.invalidModelOutput("검출 결과 이미지 수")
+                    throw AnalysisError.invalidModelOutput("캐릭터 찾기 결과 이미지 수")
                 }
                 measurements = result.measurements
                 for (loadedAsset, heads) in zip(loaded, result.detectionsByImage) {
@@ -474,7 +474,7 @@ final class AppStore: ObservableObject {
                 }
             )
             guard result.embeddings.count == work.count else {
-                throw AnalysisError.invalidModelOutput("임베딩 결과 수")
+                throw AnalysisError.invalidModelOutput("특징 비교 결과 수")
             }
             return PendingEmbeddingOutcome(
                 work: work,

@@ -25,11 +25,6 @@ struct AlbumsView: View {
                         .padding(.horizontal)
                     }
 
-                    if !store.syncResults.isEmpty
-                        || (store.isSyncing && store.syncProgress.currentAssetIdentifier != nil) {
-                        SyncResultCarouselView(store: store)
-                    }
-
                     if store.characters.isEmpty {
                         ContentUnavailableView("아직 앨범이 없습니다", systemImage: "photo.stack")
                             .padding(.top, 80)
@@ -60,6 +55,13 @@ struct AlbumsView: View {
             }
             .refreshable {
                 await store.syncNewAssets()
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.isSyncing || !store.syncResults.isEmpty {
+                    AnalysisStatusFloatingBar(store: store)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
             }
             .navigationTitle("캐릭터 앨범")
             .toolbar {
@@ -124,9 +126,103 @@ private struct UnresolvedBannerView: View {
     }
 }
 
-private struct SyncResultCarouselView: View {
+private struct AnalysisStatusFloatingBar: View {
     @ObservedObject var store: AppStore
-    @State private var visibleAssetIdentifier: String?
+
+    private var completedCount: Int {
+        store.syncProgress.processed
+            + store.syncProgress.skipped
+            + store.syncProgress.failed
+    }
+
+    private var progressText: String {
+        guard store.syncProgress.total > 0 else { return "준비 중" }
+        return "\(completedCount)/\(store.syncProgress.total)"
+    }
+
+    var body: some View {
+        NavigationLink {
+            AnalysisStatusView(store: store)
+        } label: {
+            floatingBarLabel
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("사진 정리 현황")
+        .accessibilityValue(progressText)
+    }
+
+    @ViewBuilder
+    private var floatingBarLabel: some View {
+        let content = HStack(spacing: 12) {
+            CircularAnalysisProgressView(progress: store.syncProgress)
+
+            Text(store.isSyncing ? "사진 정리 중" : "사진 정리 완료")
+                .font(.headline)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            Text(progressText)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 56)
+        .contentShape(Capsule())
+
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            content
+                .background(.background, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .stroke(Color.secondary.opacity(0.2), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+    }
+}
+
+private struct CircularAnalysisProgressView: View {
+    let progress: AnalysisProgress
+
+    private var fraction: Double {
+        min(max(progress.fraction, 0), 1)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(.secondary.opacity(0.25), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(
+                    Color.accentColor,
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.easeInOut(duration: 0.25), value: fraction)
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AnalysisStatusView: View {
+    @ObservedObject var store: AppStore
+
+    private var completedCount: Int {
+        store.syncProgress.processed
+            + store.syncProgress.skipped
+            + store.syncProgress.failed
+    }
 
     private var currentAssetIdentifier: String? {
         store.isSyncing ? store.syncProgress.currentAssetIdentifier : nil
@@ -148,69 +244,89 @@ private struct SyncResultCarouselView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                if store.isSyncing {
-                    ProgressView()
-                } else {
-                    Image(systemName: "checkmark.circle.fill")
-                }
-                Text(store.isSyncing ? "분류 중" : "분류 결과")
-            }
-                .font(.headline)
-                .padding(.horizontal)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                statusSummary
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(results) { result in
-                        SyncResultCard(
-                            photos: store.photos,
-                            result: result,
-                            isLive: result.assetIdentifier == currentAssetIdentifier,
-                            progress: store.syncProgress
-                        )
-                            .containerRelativeFrame(
-                                .horizontal,
-                                count: 1,
-                                span: 1,
-                                spacing: 12
-                            )
-                            .id(result.id)
+                if results.isEmpty {
+                    ContentUnavailableView(
+                        store.isSyncing ? "사진 준비 중" : "검토할 사진 없음",
+                        systemImage: store.isSyncing ? "photo.badge.clock" : "checkmark.circle"
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 48)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("검토")
+                            .font(.title2.bold())
+
+                        LazyVStack(spacing: 16) {
+                            ForEach(results.indices, id: \.self) { index in
+                                let result = results[index]
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("사진 \(index + 1)")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+
+                                    AnalysisPreviewView(
+                                        photos: store.photos,
+                                        assetIdentifier: result.assetIdentifier,
+                                        heads: result.heads,
+                                        classifications: result.classifications
+                                    )
+                                    .frame(height: 240)
+                                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                                }
+                            }
+                        }
                     }
                 }
-                .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 16, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-            .scrollPosition(id: $visibleAssetIdentifier)
+            .padding(16)
         }
-        .onAppear {
-            visibleAssetIdentifier = currentAssetIdentifier ?? results.last?.id
-        }
-        .onChange(of: currentAssetIdentifier) { _, assetIdentifier in
-            guard let assetIdentifier else { return }
-            withAnimation(.easeInOut(duration: 0.25)) {
-                visibleAssetIdentifier = assetIdentifier
+        .navigationTitle("사진 정리")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var statusSummary: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(store.isSyncing ? "정리 중" : "정리 완료")
+                    .font(.title2.bold())
+                Spacer()
+                if store.syncProgress.total > 0 {
+                    Text("\(completedCount)/\(store.syncProgress.total)")
+                        .font(.headline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            ProgressView(value: store.syncProgress.fraction)
+                .tint(.accentColor)
+
+            HStack(spacing: 20) {
+                StatusCount(title: "완료", value: store.syncProgress.processed)
+                StatusCount(title: "건너뜀", value: store.syncProgress.skipped)
+                StatusCount(title: "실패", value: store.syncProgress.failed)
             }
         }
+        .padding(18)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
-private struct SyncResultCard: View {
-    let photos: any PhotoLibraryService
-    let result: LiveAssetClassificationResult
-    let isLive: Bool
-    let progress: AnalysisProgress
+private struct StatusCount: View {
+    let title: String
+    let value: Int
 
     var body: some View {
-        AnalysisPreviewView(
-            photos: photos,
-            assetIdentifier: result.assetIdentifier,
-            heads: result.heads,
-            classifications: result.classifications,
-            analysisProgress: isLive ? progress : nil
-        )
-        .frame(height: 210)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value, format: .number)
+                .font(.headline.monospacedDigit())
+        }
     }
 }
 

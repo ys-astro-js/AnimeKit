@@ -29,14 +29,14 @@ enum CoreMLComputePlanAnalyzer {
                 modelName: "head_detect_v2_0_n_ane",
                 executionPath: "네이티브 Core ML 참고 모델 · CPU+ANE",
                 computeUnits: .cpuAndNeuralEngine,
-                note: "현재 운영 검출은 ONNX Runtime Core ML EP를 사용하므로 실제 ORT 변환 graph와 다를 수 있습니다."
+                note: "현재 운영 경로는 ONNX Runtime Core ML EP를 사용하므로 실제 ORT 변환 graph와 다를 수 있습니다."
             ),
             ModelSpec(
                 title: "CCIP B1",
                 modelName: "ccip_caformer_24_feat_gpu",
                 executionPath: "네이티브 Core ML 참고 모델 · CPU+GPU",
                 computeUnits: .cpuAndGPU,
-                note: "현재 운영 임베딩은 ONNX Runtime Core ML EP를 사용하므로 실제 ORT 변환 graph와 다를 수 있습니다."
+                note: "현재 운영 특징 비교는 ONNX Runtime Core ML EP를 사용하므로 실제 ORT 변환 graph와 다를 수 있습니다."
             ),
         ]
         var reports: [ComputePlanReport] = []

@@ -5,7 +5,6 @@ struct AnalysisPreviewView: View {
     let assetIdentifier: String
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
-    let analysisProgress: AnalysisProgress?
     @State private var image: UIImage?
     @State private var isLoading = true
 
@@ -13,14 +12,12 @@ struct AnalysisPreviewView: View {
         photos: any PhotoLibraryService,
         assetIdentifier: String,
         heads: [HeadDetection],
-        classifications: [LiveHeadClassification] = [],
-        analysisProgress: AnalysisProgress? = nil
+        classifications: [LiveHeadClassification] = []
     ) {
         self.photos = photos
         self.assetIdentifier = assetIdentifier
         self.heads = heads
         self.classifications = classifications
-        self.analysisProgress = analysisProgress
     }
 
     private var classificationsByID: [UUID: LiveHeadClassification] {
@@ -41,17 +38,11 @@ struct AnalysisPreviewView: View {
                             imageSize: image.size,
                             containerSize: proxy.size
                         )
-                        let isEmbeddingComplete = analysisProgress != nil
-                            && head.embedding.count == AppConstants.embeddingDimensions
                         RoundedRectangle(cornerRadius: 4)
-                            .stroke(
-                                isEmbeddingComplete ? .green : .yellow,
-                                lineWidth: 3
-                            )
+                            .stroke(.yellow, lineWidth: 3)
                             .frame(width: boxRect.width, height: boxRect.height)
                             .position(x: boxRect.midX, y: boxRect.midY)
                             .shadow(color: .black.opacity(0.9), radius: 2)
-                            .animation(.easeInOut(duration: 0.2), value: head.embedding.count)
 
                         if let classification = classificationsByID[head.id] {
                             let labelX = min(max(boxRect.midX, 65), proxy.size.width - 65)
@@ -76,12 +67,6 @@ struct AnalysisPreviewView: View {
                         .font(.caption)
                         .foregroundStyle(.white)
                 }
-
-                if let analysisProgress {
-                    AnalysisProgressOverlay(progress: analysisProgress)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                }
             }
         }
         .task(id: assetIdentifier) {
@@ -95,42 +80,5 @@ struct AnalysisPreviewView: View {
             image = loadedImage
             isLoading = false
         }
-    }
-}
-
-private struct AnalysisProgressOverlay: View {
-    let progress: AnalysisProgress
-
-    private var completedCount: Int {
-        progress.processed + progress.skipped + progress.failed
-    }
-
-    private var fraction: Double {
-        guard progress.total > 0 else { return 0 }
-        return min(1, Double(completedCount) / Double(progress.total))
-    }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .stroke(.white.opacity(0.3), lineWidth: 2.5)
-                Circle()
-                    .trim(from: 0, to: fraction)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            .frame(width: 16, height: 16)
-
-            Text("\(completedCount)/\(progress.total)")
-                .font(.caption.monospacedDigit().weight(.semibold))
-                .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(.black.opacity(0.65), in: Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("분류 상태")
-        .accessibilityValue("\(completedCount)/\(progress.total)")
     }
 }

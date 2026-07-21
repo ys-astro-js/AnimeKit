@@ -224,11 +224,11 @@ enum BenchmarkStage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .setup: "모델 및 데이터 준비"
         case .imageLoading: "원본 이미지 로딩"
-        case .detectionPreprocessing: "바운딩 박스 전처리"
-        case .detection: "바운딩 박스 추론"
-        case .detectionPostprocessing: "바운딩 박스 후처리"
-        case .embeddingPreprocessing: "임베딩 전처리"
-        case .embedding: "임베딩 추출"
+        case .detectionPreprocessing: "캐릭터 찾기 준비"
+        case .detection: "캐릭터 찾기"
+        case .detectionPostprocessing: "찾은 캐릭터 정리"
+        case .embeddingPreprocessing: "특징 비교 준비"
+        case .embedding: "특징 비교"
         case .clustering: "클러스터링"
         case .pipelineOverhead: "파이프라인 오버헤드"
         }
@@ -324,7 +324,7 @@ enum AnalysisError: LocalizedError {
             "\(name)을 Neural Engine용 단일 Core ML MLProgram으로 로드하지 못했습니다. CPU fallback은 비활성화되어 있습니다: \(reason)"
         case .modelResourceMissing(let name): "번들 모델을 찾을 수 없습니다: \(name)"
         case .invalidModelOutput(let message): "모델 출력이 올바르지 않습니다: \(message)"
-        case .invalidEmbeddingDimension(let count): "임베딩 차원이 올바르지 않습니다: \(count)"
+        case .invalidEmbeddingDimension(let count): "사진 특징 정보를 읽을 수 없습니다: \(count)"
         case .imageUnavailable: "기기에 저장된 원본 이미지를 가져올 수 없습니다."
         case .noHeadsDetected: "캐릭터가 감지되지 않았습니다."
         }

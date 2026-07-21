@@ -144,10 +144,10 @@ struct DiagnosticsView: View {
 
                     if let report = store.benchmarkReport {
                         LabeledContent("대상 이미지", value: "\(report.imageCount)장")
-                        LabeledContent("바운딩 박스", value: "\(report.detectionCount)개")
+                        LabeledContent("찾은 캐릭터", value: "\(report.detectionCount)개")
                         LabeledContent("클러스터", value: "\(report.clusterCount)개")
                         LabeledContent("검출 실행", value: report.computeUnits.detector)
-                        LabeledContent("임베딩 실행", value: report.computeUnits.embedding)
+                        LabeledContent("특징 비교 실행", value: report.computeUnits.embedding)
                         LabeledContent(
                             "처리 소요 시간",
                             value: report.totalElapsedSeconds.formatted(
