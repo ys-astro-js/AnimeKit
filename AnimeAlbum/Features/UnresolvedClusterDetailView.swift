@@ -197,26 +197,15 @@ struct UnresolvedClusterDetailView: View {
     @ViewBuilder
     private var registrationEditor: some View {
         if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 12) {
-                    registrationTextField
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 18)
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: Self.registrationControlHeight,
-                            maxHeight: Self.registrationControlHeight
-                        )
-                        .glassEffect(
-                            .regular.interactive(),
-                            in: .capsule
-                        )
+            HStack(spacing: 8) {
+                registrationTextField
+                    .textFieldStyle(.roundedBorder)
+                    .frame(height: Self.registrationControlHeight)
 
-                    registrationButton
-                        .buttonStyle(.glassProminent)
-                }
-                .controlSize(.large)
+                registrationButton
+                    .buttonStyle(.glassProminent)
             }
+            .controlSize(.large)
         } else {
             HStack(spacing: 8) {
                 registrationTextField
@@ -293,4 +282,3 @@ func performWithoutAnimation(_ changes: () -> Void) {
     transaction.disablesAnimations = true
     withTransaction(transaction, changes)
 }
-

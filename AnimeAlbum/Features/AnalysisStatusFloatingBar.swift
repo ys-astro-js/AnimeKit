@@ -41,13 +41,23 @@ struct AnalysisStatusFloatingBar: View {
         }
     }
 
+    @ViewBuilder
     private var floatingBarLink: some View {
+        if #available(iOS 26.0, *) {
+            statusNavigationLink
+                .buttonStyle(.glass)
+        } else {
+            statusNavigationLink
+                .buttonStyle(.plain)
+        }
+    }
+
+    private var statusNavigationLink: some View {
         NavigationLink {
             AnalysisStatusView(store: store)
         } label: {
             floatingBarLabel
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("사진 정리 현황")
         .accessibilityValue(progressText)
     }
@@ -104,7 +114,6 @@ struct AnalysisStatusFloatingBar: View {
 
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular.interactive(), in: .capsule)
         } else {
             content
                 .background(.background, in: Capsule())
