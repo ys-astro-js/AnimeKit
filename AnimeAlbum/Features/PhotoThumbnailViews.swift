@@ -115,8 +115,17 @@ struct DetectedHeadThumbnailView: View {
                         path.addRect(boxRect)
                     }
                     .fill(.black.opacity(0.48), style: FillStyle(eoFill: true))
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(.yellow, lineWidth: 3)
+                    RoundedBoundingBoxCorners()
+                        .stroke(
+                            CharacterAnnotationStyle.color(
+                                isRegistered: head.characterID != nil
+                            ),
+                            style: StrokeStyle(
+                                lineWidth: CharacterAnnotationStyle.lineWidth,
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
                         .frame(width: boxRect.width, height: boxRect.height)
                         .position(x: boxRect.midX, y: boxRect.midY)
                         .shadow(color: .black.opacity(0.8), radius: 1)
@@ -133,4 +142,3 @@ struct DetectedHeadThumbnailView: View {
     }
 
 }
-

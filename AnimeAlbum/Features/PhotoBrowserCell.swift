@@ -2,12 +2,72 @@
 import SwiftUI
 import UIKit
 
+enum CharacterAnnotationStyle {
+    static let cornerRadius: CGFloat = 4
+    static let lineWidth: CGFloat = 3
+
+    static func uiColor(isRegistered: Bool) -> UIColor {
+        isRegistered ? .systemYellow : .white
+    }
+
+    static func color(isRegistered: Bool) -> Color {
+        Color(uiColor: uiColor(isRegistered: isRegistered))
+    }
+
+    static func cornerPath(in rect: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        let cornerLength = min(20, min(rect.width, rect.height) / 2)
+        let radius = min(cornerRadius, cornerLength / 2)
+
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + cornerLength))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + radius, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + cornerLength, y: rect.minY))
+
+        path.move(to: CGPoint(x: rect.maxX - cornerLength, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + radius),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + cornerLength))
+
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - cornerLength))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - radius, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - cornerLength, y: rect.maxY))
+
+        path.move(to: CGPoint(x: rect.minX + cornerLength, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - radius),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - cornerLength))
+
+        return path
+    }
+}
+
+struct RoundedBoundingBoxCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CharacterAnnotationStyle.cornerPath(in: rect))
+    }
+}
+
 @MainActor
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
     var loadTask: Task<Void, Never>?
 
-    private let outline = CAShapeLayer()
+    private let registeredOutline = CAShapeLayer()
+    private let unregisteredOutline = CAShapeLayer()
     private var labelViews: [UILabel] = []
     private var changeButtons: [UIButton] = []
     private var heads: [HeadDetection] = []
@@ -17,10 +77,14 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         super.init(frame: frame)
         imageView.isUserInteractionEnabled = true
         singleTapGesture.isEnabled = false
-        outline.fillColor = UIColor.clear.cgColor
-        outline.strokeColor = UIColor.systemYellow.cgColor
-        outline.lineWidth = 3
-        imageView.layer.addSublayer(outline)
+        configureOutlineLayer(
+            registeredOutline,
+            color: CharacterAnnotationStyle.uiColor(isRegistered: true)
+        )
+        configureOutlineLayer(
+            unregisteredOutline,
+            color: CharacterAnnotationStyle.uiColor(isRegistered: false)
+        )
     }
 
     required init?(coder: NSCoder) {
@@ -32,7 +96,8 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         loadTask = nil
         heads = []
         onChange = nil
-        outline.path = nil
+        registeredOutline.path = nil
+        unregisteredOutline.path = nil
         labelViews.forEach { $0.isHidden = true }
         changeButtons.forEach { $0.isHidden = true }
         super.prepareForReuse()
@@ -48,15 +113,22 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         ensureAnnotationViewCount(heads.count)
         for index in labelViews.indices {
             let isVisible = heads.indices.contains(index)
-            labelViews[index].isHidden = !isVisible
             changeButtons[index].isHidden = !isVisible
-            guard isVisible else { continue }
+            guard isVisible else {
+                labelViews[index].isHidden = true
+                continue
+            }
+            let isRegistered = heads[index].characterID != nil
+            labelViews[index].isHidden = !isRegistered
             labelViews[index].text = label
-            labelViews[index].backgroundColor = heads[index].characterID == nil
-                ? UIColor.systemOrange.withAlphaComponent(0.9)
-                : UIColor.systemGreen.withAlphaComponent(0.9)
+            labelViews[index].backgroundColor = CharacterAnnotationStyle.uiColor(
+                isRegistered: isRegistered
+            )
         }
-        if heads.isEmpty { outline.path = nil }
+        if heads.isEmpty {
+            registeredOutline.path = nil
+            unregisteredOutline.path = nil
+        }
         setNeedsLayout()
     }
 
@@ -64,7 +136,8 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         super.layoutSubviews()
         guard !heads.isEmpty else { return }
         let bounds = imageView.bounds
-        let outlinePath = UIBezierPath()
+        let registeredPath = CGMutablePath()
+        let unregisteredPath = CGMutablePath()
         for (index, head) in heads.enumerated() {
             let box = head.box
             let rect = CGRect(
@@ -73,9 +146,12 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
                 width: CGFloat(box.maxX - box.minX) * bounds.width,
                 height: CGFloat(box.maxY - box.minY) * bounds.height
             ).intersection(bounds)
-            outlinePath.append(
-                UIBezierPath(roundedRect: rect, cornerRadius: 4)
-            )
+            let path = CharacterAnnotationStyle.cornerPath(in: rect)
+            if head.characterID == nil {
+                unregisteredPath.addPath(path)
+            } else {
+                registeredPath.addPath(path)
+            }
             changeButtons[index].frame = rect
             let labelView = labelViews[index]
             let labelSize = labelView.sizeThatFits(
@@ -89,16 +165,29 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             let y = min(rect.maxY + 5, max(0, bounds.height - 24))
             labelView.frame = CGRect(x: x, y: y, width: width, height: 24)
         }
-        outline.path = outlinePath.cgPath
+        registeredOutline.path = registeredPath
+        unregisteredOutline.path = unregisteredPath
+    }
+
+    private func configureOutlineLayer(
+        _ layer: CAShapeLayer,
+        color: UIColor
+    ) {
+        layer.fillColor = UIColor.clear.cgColor
+        layer.strokeColor = color.cgColor
+        layer.lineWidth = CharacterAnnotationStyle.lineWidth
+        layer.lineCap = .round
+        layer.lineJoin = .round
+        imageView.layer.addSublayer(layer)
     }
 
     private func ensureAnnotationViewCount(_ count: Int) {
         while labelViews.count < count {
             let labelView = UILabel()
             labelView.font = .boldSystemFont(ofSize: 12)
-            labelView.textColor = .white
+            labelView.textColor = .black
             labelView.textAlignment = .center
-            labelView.layer.cornerRadius = 12
+            labelView.layer.cornerRadius = CharacterAnnotationStyle.cornerRadius
             labelView.clipsToBounds = true
             imageView.addSubview(labelView)
             labelViews.append(labelView)

@@ -36,6 +36,12 @@ struct AnalysisPreviewView: View {
                         .resizable()
                         .scaledToFit()
                     ForEach(heads) { head in
+                        let classification = classificationsByID[head.id]
+                        let isRegistered = classification?.isMatched
+                            ?? (head.characterID != nil)
+                        let annotationColor = CharacterAnnotationStyle.color(
+                            isRegistered: isRegistered
+                        )
                         let boxRect = ImageGeometry.displayedRect(
                             for: head.box,
                             imageSize: image.size,
@@ -45,7 +51,10 @@ struct AnalysisPreviewView: View {
                             Button {
                                 onSelectHead(head)
                             } label: {
-                                headOutline(size: boxRect.size)
+                                headOutline(
+                                    size: boxRect.size,
+                                    color: annotationColor
+                                )
                             }
                             .buttonStyle(.plain)
                             .position(x: boxRect.midX, y: boxRect.midY)
@@ -53,22 +62,27 @@ struct AnalysisPreviewView: View {
                                 "\(classificationsByID[head.id]?.matchedLabel ?? "미등록") 캐릭터 변경"
                             )
                         } else {
-                            headOutline(size: boxRect.size)
+                            headOutline(
+                                size: boxRect.size,
+                                color: annotationColor
+                            )
                                 .position(x: boxRect.midX, y: boxRect.midY)
                         }
 
-                        if let classification = classificationsByID[head.id] {
+                        if let matchedLabel = classification?.matchedLabel {
                             let labelX = min(max(boxRect.midX, 65), proxy.size.width - 65)
                             let labelY = min(boxRect.maxY + 15, proxy.size.height - 15)
-                            Text(classification.matchedLabel ?? "미등록")
+                            Text(matchedLabel)
                                 .font(.caption.bold())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.black)
                                 .lineLimit(1)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(
-                                    classification.isMatched ? Color.green.opacity(0.9) : Color.orange.opacity(0.9),
-                                    in: Capsule()
+                                    annotationColor,
+                                    in: RoundedRectangle(
+                                        cornerRadius: CharacterAnnotationStyle.cornerRadius
+                                    )
                                 )
                                 .position(x: labelX, y: labelY)
                                 .allowsHitTesting(false)
@@ -96,11 +110,22 @@ struct AnalysisPreviewView: View {
         }
     }
 
-    private func headOutline(size: CGSize) -> some View {
-        RoundedRectangle(cornerRadius: 4)
-            .stroke(.yellow, lineWidth: 3)
+    private func headOutline(size: CGSize, color: Color) -> some View {
+        RoundedBoundingBoxCorners()
+            .stroke(
+                color,
+                style: StrokeStyle(
+                    lineWidth: CharacterAnnotationStyle.lineWidth,
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+            )
             .frame(width: size.width, height: size.height)
-            .contentShape(RoundedRectangle(cornerRadius: 4))
+            .contentShape(
+                RoundedRectangle(
+                    cornerRadius: CharacterAnnotationStyle.cornerRadius
+                )
+            )
             .shadow(color: .black.opacity(0.9), radius: 2)
     }
 }
