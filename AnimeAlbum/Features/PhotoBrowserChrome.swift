@@ -138,7 +138,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         navigationItem.titleView = titleContainer
 
         let changeItem = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.triangle.2.circlepath"),
+            image: UIImage(systemName: "person.crop.circle"),
             style: .plain,
             target: self,
             action: #selector(changeTapped)
