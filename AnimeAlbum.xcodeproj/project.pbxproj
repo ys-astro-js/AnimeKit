@@ -35,6 +35,32 @@
 		E3A6B7B815CB28D5AD0B27E7 /* DomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 277E1B831F6B8E544D7850CA /* DomainModels.swift */; };
 		E7DC4B21BD25CA8F44D5BA34 /* PhotosLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */; };
 		EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */; };
+		B10000000000000000000001 /* AppStore+AnalysisPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* AppStore+AnalysisPipeline.swift */; };
+		B10000000000000000000002 /* AppStore+HeadAssignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* AppStore+HeadAssignment.swift */; };
+		B10000000000000000000003 /* AppStore+IncrementalAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* AppStore+IncrementalAnalysis.swift */; };
+		B10000000000000000000004 /* AppStore+Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* AppStore+Persistence.swift */; };
+		B10000000000000000000005 /* AppStore+PhotoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* AppStore+PhotoSync.swift */; };
+		B10000000000000000000006 /* AppStoreModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* AppStoreModels.swift */; };
+		B10000000000000000000007 /* AnalysisReviewComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* AnalysisReviewComponents.swift */; };
+		B10000000000000000000008 /* AnalysisStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* AnalysisStatusView.swift */; };
+		B10000000000000000000009 /* CharacterDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* CharacterDetailView.swift */; };
+		B10000000000000000000010 /* CharacterPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* CharacterPickerView.swift */; };
+		B10000000000000000000011 /* PhotoBrowserCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* PhotoBrowserCell.swift */; };
+		B10000000000000000000012 /* PhotoBrowserChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* PhotoBrowserChrome.swift */; };
+		B10000000000000000000013 /* PhotoBrowserController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* PhotoBrowserController.swift */; };
+		B10000000000000000000014 /* PhotoBrowserModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* PhotoBrowserModels.swift */; };
+		B10000000000000000000015 /* PhotoBrowserTransitions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* PhotoBrowserTransitions.swift */; };
+		B10000000000000000000016 /* PhotoThumbnailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* PhotoThumbnailViews.swift */; };
+		B10000000000000000000017 /* UnresolvedClusterDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* UnresolvedClusterDetailView.swift */; };
+		B10000000000000000000018 /* UnresolvedTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* UnresolvedTiles.swift */; };
+		B10000000000000000000019 /* ImageTensorFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000019 /* ImageTensorFactory.swift */; };
+		B10000000000000000000020 /* ONNXRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* ONNXRuntime.swift */; };
+		B10000000000000000000021 /* AppStore+UnresolvedClusters.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* AppStore+UnresolvedClusters.swift */; };
+		B10000000000000000000022 /* AnalysisReviewHeadComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */; };
+		B10000000000000000000023 /* AnalysisStatusFloatingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */; };
+		B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */; };
+		B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* HeadAssignmentSheet.swift */; };
+		B10000000000000000000026 /* StatusCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* StatusCount.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +109,32 @@
 		E6290BF86429B6DBAA828F21 /* ServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceProtocols.swift; sourceTree = "<group>"; };
 		F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOPostprocessor.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* PhotoBrowserPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBrowserPresentation.swift; sourceTree = "<group>"; };
+		A10000000000000000000001 /* AppStore+AnalysisPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+AnalysisPipeline.swift"; sourceTree = "<group>"; };
+		A10000000000000000000002 /* AppStore+HeadAssignment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+HeadAssignment.swift"; sourceTree = "<group>"; };
+		A10000000000000000000003 /* AppStore+IncrementalAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+IncrementalAnalysis.swift"; sourceTree = "<group>"; };
+		A10000000000000000000004 /* AppStore+Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+Persistence.swift"; sourceTree = "<group>"; };
+		A10000000000000000000005 /* AppStore+PhotoSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+PhotoSync.swift"; sourceTree = "<group>"; };
+		A10000000000000000000006 /* AppStoreModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStoreModels.swift"; sourceTree = "<group>"; };
+		A10000000000000000000007 /* AnalysisReviewComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisReviewComponents.swift"; sourceTree = "<group>"; };
+		A10000000000000000000008 /* AnalysisStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisStatusView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000009 /* CharacterDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CharacterDetailView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000010 /* CharacterPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CharacterPickerView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000011 /* PhotoBrowserCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoBrowserCell.swift"; sourceTree = "<group>"; };
+		A10000000000000000000012 /* PhotoBrowserChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoBrowserChrome.swift"; sourceTree = "<group>"; };
+		A10000000000000000000013 /* PhotoBrowserController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoBrowserController.swift"; sourceTree = "<group>"; };
+		A10000000000000000000014 /* PhotoBrowserModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoBrowserModels.swift"; sourceTree = "<group>"; };
+		A10000000000000000000015 /* PhotoBrowserTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoBrowserTransitions.swift"; sourceTree = "<group>"; };
+		A10000000000000000000016 /* PhotoThumbnailViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoThumbnailViews.swift"; sourceTree = "<group>"; };
+		A10000000000000000000017 /* UnresolvedClusterDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UnresolvedClusterDetailView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000018 /* UnresolvedTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UnresolvedTiles.swift"; sourceTree = "<group>"; };
+		A10000000000000000000019 /* ImageTensorFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageTensorFactory.swift"; sourceTree = "<group>"; };
+		A10000000000000000000020 /* ONNXRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ONNXRuntime.swift"; sourceTree = "<group>"; };
+		A10000000000000000000021 /* AppStore+UnresolvedClusters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+UnresolvedClusters.swift"; sourceTree = "<group>"; };
+		A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisReviewHeadComponents.swift"; sourceTree = "<group>"; };
+		A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisStatusFloatingBar.swift"; sourceTree = "<group>"; };
+		A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisUnresolvedClusterDetailView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000025 /* HeadAssignmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeadAssignmentSheet.swift"; sourceTree = "<group>"; };
+		A10000000000000000000026 /* StatusCount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatusCount.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -165,6 +217,13 @@
 			children = (
 				164F97D4B74AA5ACC5E06ACF /* AnimeAlbumApp.swift */,
 				5A0D73FB9A13AD4EB5E46542 /* AppStore.swift */,
+				A10000000000000000000001 /* AppStore+AnalysisPipeline.swift */,
+				A10000000000000000000002 /* AppStore+HeadAssignment.swift */,
+				A10000000000000000000003 /* AppStore+IncrementalAnalysis.swift */,
+				A10000000000000000000004 /* AppStore+Persistence.swift */,
+				A10000000000000000000005 /* AppStore+PhotoSync.swift */,
+				A10000000000000000000006 /* AppStoreModels.swift */,
+				A10000000000000000000021 /* AppStore+UnresolvedClusters.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -220,6 +279,23 @@
 			isa = PBXGroup;
 			children = (
 				5384687AB76ED9C328D0CFF8 /* AlbumsView.swift */,
+				A10000000000000000000007 /* AnalysisReviewComponents.swift */,
+				A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */,
+				A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */,
+				A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */,
+				A10000000000000000000025 /* HeadAssignmentSheet.swift */,
+				A10000000000000000000026 /* StatusCount.swift */,
+				A10000000000000000000008 /* AnalysisStatusView.swift */,
+				A10000000000000000000009 /* CharacterDetailView.swift */,
+				A10000000000000000000010 /* CharacterPickerView.swift */,
+				A10000000000000000000011 /* PhotoBrowserCell.swift */,
+				A10000000000000000000012 /* PhotoBrowserChrome.swift */,
+				A10000000000000000000013 /* PhotoBrowserController.swift */,
+				A10000000000000000000014 /* PhotoBrowserModels.swift */,
+				A10000000000000000000015 /* PhotoBrowserTransitions.swift */,
+				A10000000000000000000016 /* PhotoThumbnailViews.swift */,
+				A10000000000000000000017 /* UnresolvedClusterDetailView.swift */,
+				A10000000000000000000018 /* UnresolvedTiles.swift */,
 				DEBAA34B287BAB9E560FFCA4 /* AnalysisPreviewView.swift */,
 				F10000000000000000000002 /* PhotoBrowserPresentation.swift */,
 				6CCA3C2D7E456F04A36B8AF2 /* RootView.swift */,
@@ -242,6 +318,8 @@
 			isa = PBXGroup;
 			children = (
 				3E8FC70F68FFBFBF28E75293 /* ONNXInferenceEngine.swift */,
+				A10000000000000000000019 /* ImageTensorFactory.swift */,
+				A10000000000000000000020 /* ONNXRuntime.swift */,
 				4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */,
 				2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */,
 				8A4C2D6E1F304B5A9C7D8E02 /* UIImage+PixelCoordinates.swift */,
@@ -445,6 +523,32 @@
 				F10000000000000000000001 /* PhotoBrowserPresentation.swift in Sources */,
 				81E0DD6C53F21728F5F9A8BE /* AnimeAlbumApp.swift in Sources */,
 				48C7E4EE0E4BE58EDD30887E /* AppStore.swift in Sources */,
+				B10000000000000000000001 /* AppStore+AnalysisPipeline.swift in Sources */,
+				B10000000000000000000002 /* AppStore+HeadAssignment.swift in Sources */,
+				B10000000000000000000003 /* AppStore+IncrementalAnalysis.swift in Sources */,
+				B10000000000000000000004 /* AppStore+Persistence.swift in Sources */,
+				B10000000000000000000005 /* AppStore+PhotoSync.swift in Sources */,
+				B10000000000000000000006 /* AppStoreModels.swift in Sources */,
+				B10000000000000000000021 /* AppStore+UnresolvedClusters.swift in Sources */,
+				B10000000000000000000022 /* AnalysisReviewHeadComponents.swift in Sources */,
+				B10000000000000000000023 /* AnalysisStatusFloatingBar.swift in Sources */,
+				B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */,
+				B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */,
+				B10000000000000000000026 /* StatusCount.swift in Sources */,
+				B10000000000000000000007 /* AnalysisReviewComponents.swift in Sources */,
+				B10000000000000000000008 /* AnalysisStatusView.swift in Sources */,
+				B10000000000000000000009 /* CharacterDetailView.swift in Sources */,
+				B10000000000000000000010 /* CharacterPickerView.swift in Sources */,
+				B10000000000000000000011 /* PhotoBrowserCell.swift in Sources */,
+				B10000000000000000000012 /* PhotoBrowserChrome.swift in Sources */,
+				B10000000000000000000013 /* PhotoBrowserController.swift in Sources */,
+				B10000000000000000000014 /* PhotoBrowserModels.swift in Sources */,
+				B10000000000000000000015 /* PhotoBrowserTransitions.swift in Sources */,
+				B10000000000000000000016 /* PhotoThumbnailViews.swift in Sources */,
+				B10000000000000000000017 /* UnresolvedClusterDetailView.swift in Sources */,
+				B10000000000000000000018 /* UnresolvedTiles.swift in Sources */,
+				B10000000000000000000019 /* ImageTensorFactory.swift in Sources */,
+				B10000000000000000000020 /* ONNXRuntime.swift in Sources */,
 				E3A6B7B815CB28D5AD0B27E7 /* DomainModels.swift in Sources */,
 				703AE080DF25706CD24C6A91 /* ONNXInferenceEngine.swift in Sources */,
 				EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */,

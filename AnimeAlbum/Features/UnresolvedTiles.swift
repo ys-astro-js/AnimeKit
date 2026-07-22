@@ -1,0 +1,166 @@
+import SwiftUI
+import UIKit
+
+struct UnresolvedClusterTile: View {
+    let store: AppStore
+    let cluster: ClusterResult
+
+    private var representative: HeadDetection? {
+        store.headsByID[cluster.representativeHeadID]
+    }
+
+    var body: some View {
+        if let representative {
+            SquareCroppedHeadThumbnailView(
+                photos: store.photos,
+                head: representative
+            )
+        } else {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+        }
+    }
+}
+
+struct UnresolvedClusterButton: View {
+    let store: AppStore
+    let cluster: ClusterResult
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    private var accessibilityLabel: String {
+        guard isSelecting else { return "미등록 캐릭터 그룹 열기" }
+        return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            UnresolvedClusterTile(
+                store: store,
+                cluster: cluster
+            )
+            .overlay {
+                SelectionThumbnailOverlay(
+                    isSelected: isSelecting && isSelected
+                )
+            }
+        }
+        .buttonStyle(NoAnimationSelectionButtonStyle())
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct SquareCroppedHeadThumbnailView: View {
+    let photos: any PhotoLibraryService
+    let head: HeadDetection
+    var transitionSourceID: UUID? = nil
+    var onSourceImageLoaded: ((UIImage) -> Void)? = nil
+    @State private var transitionThumbnail: UIImage?
+
+    var body: some View {
+        GeometryReader { proxy in
+            CroppedHeadThumbnailView(
+                photos: photos,
+                head: head,
+                onSourceImageLoaded: onSourceImageLoaded,
+                onCroppedImageLoaded: { transitionThumbnail = $0 }
+            )
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay {
+            if let transitionSourceID {
+                PhotoBrowserThumbnailSource(
+                    id: transitionSourceID,
+                    image: transitionThumbnail,
+                    cornerRadius: 4
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+struct UnresolvedHeadThumbnailButton: View {
+    let photos: any PhotoLibraryService
+    let head: HeadDetection
+    let isSelecting: Bool
+    let isSelected: Bool
+    let onToggleSelection: () -> Void
+    let onOpen: (UIImage?) -> Void
+    @State private var sourceImage: UIImage?
+
+    var body: some View {
+        Button(action: performAction) {
+            SquareCroppedHeadThumbnailView(
+                photos: photos,
+                head: head,
+                transitionSourceID: head.id,
+                onSourceImageLoaded: { sourceImage = $0 }
+            )
+            .overlay {
+                SelectionThumbnailOverlay(isSelected: isSelecting && isSelected)
+            }
+        }
+        .buttonStyle(NoAnimationSelectionButtonStyle())
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        guard isSelecting else { return "미등록 캐릭터 사진 보기" }
+        return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
+    }
+
+    private func performAction() {
+        if isSelecting {
+            onToggleSelection()
+        } else {
+            onOpen(sourceImage)
+        }
+    }
+}
+
+struct SelectionThumbnailOverlay: View {
+    let isSelected: Bool
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(.black.opacity(isSelected ? 0.45 : 0))
+
+            ZStack {
+                Circle()
+                    .fill(.white)
+                    .frame(width: 28, height: 28)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundStyle(.blue)
+            }
+            .padding(6)
+            .opacity(isSelected ? 1 : 0)
+        }
+        .allowsHitTesting(false)
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
+    }
+}
+
+struct NoAnimationSelectionButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+

@@ -1,0 +1,134 @@
+@preconcurrency import JXPhotoBrowser
+import SwiftUI
+import UIKit
+
+struct PhotoBrowserItem: Identifiable {
+    let id: UUID
+    let assetIdentifier: String
+    let title: String
+    let actionIDs: Set<UUID>
+    let annotationHeads: [HeadDetection]
+    let transitionCropRect: CGRect?
+}
+
+struct PhotoBrowserRequest: Identifiable {
+    let id = UUID()
+    let items: [PhotoBrowserItem]
+    let initialItemID: UUID
+    let initialImage: UIImage?
+
+    init(
+        items: [PhotoBrowserItem],
+        initialItemID: UUID,
+        initialImage: UIImage? = nil
+    ) {
+        self.items = items
+        self.initialItemID = initialItemID
+        self.initialImage = initialImage
+    }
+
+    init(
+        heads: [HeadDetection],
+        initialHeadID: UUID,
+        initialImage: UIImage? = nil,
+        title: (HeadDetection) -> String,
+        actionIDs: (HeadDetection) -> Set<UUID> = { [$0.id] },
+        transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil }
+    ) {
+        items = heads.map { head in
+            PhotoBrowserItem(
+                id: head.id,
+                assetIdentifier: head.assetIdentifier,
+                title: title(head),
+                actionIDs: actionIDs(head),
+                annotationHeads: [head],
+                transitionCropRect: transitionCropRect(head)
+            )
+        }
+        initialItemID = initialHeadID
+        self.initialImage = initialImage
+    }
+}
+
+@MainActor
+final class WeakSourceView {
+    weak var view: UIView?
+
+    init(_ view: UIView) {
+        self.view = view
+    }
+}
+
+@MainActor
+final class PhotoBrowserSourceRegistry {
+    static let shared = PhotoBrowserSourceRegistry()
+    private var sources: [UUID: WeakSourceView] = [:]
+
+    func register(_ view: UIView, for id: UUID) {
+        sources = sources.filter { $0.value.view != nil }
+        sources[id] = WeakSourceView(view)
+    }
+
+    func unregister(_ view: UIView, for id: UUID) {
+        guard sources[id]?.view === view else { return }
+        sources.removeValue(forKey: id)
+    }
+
+    func source(for id: UUID) -> UIView? {
+        guard let view = sources[id]?.view, view.window != nil else { return nil }
+        return view
+    }
+}
+
+@MainActor
+final class PhotoBrowserSourceImageView: UIImageView {
+    var sourceID: UUID?
+    override var intrinsicContentSize: CGSize { .zero }
+}
+
+@MainActor
+struct PhotoBrowserThumbnailSource: UIViewRepresentable {
+    let id: UUID
+    let image: UIImage?
+    let cornerRadius: CGFloat
+
+    func makeUIView(context: Context) -> UIImageView {
+        let imageView = PhotoBrowserSourceImageView()
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.isUserInteractionEnabled = false
+        imageView.layer.cornerCurve = .continuous
+        imageView.sourceID = id
+        PhotoBrowserSourceRegistry.shared.register(imageView, for: id)
+        return imageView
+    }
+
+    func updateUIView(_ imageView: UIImageView, context: Context) {
+        if let sourceView = imageView as? PhotoBrowserSourceImageView,
+           let previousID = sourceView.sourceID,
+           previousID != id {
+            PhotoBrowserSourceRegistry.shared.unregister(sourceView, for: previousID)
+            sourceView.sourceID = id
+        }
+        imageView.image = image
+        imageView.layer.cornerRadius = cornerRadius
+        PhotoBrowserSourceRegistry.shared.register(imageView, for: id)
+    }
+
+    static func dismantleUIView(_ imageView: UIImageView, coordinator: ()) {
+        guard let sourceView = imageView as? PhotoBrowserSourceImageView,
+              let id = sourceView.sourceID else { return }
+        PhotoBrowserSourceRegistry.shared.unregister(sourceView, for: id)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: UIImageView,
+        context: Context
+    ) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else {
+            return .zero
+        }
+        return CGSize(width: width, height: height)
+    }
+}
