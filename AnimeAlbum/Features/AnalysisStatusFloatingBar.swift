@@ -1,8 +1,17 @@
+import Observation
 import SwiftUI
 import UIKit
 
+@MainActor
+@Observable
+final class AnalysisStatusBarState {
+    var isDismissed = false
+}
+
 struct AnalysisStatusFloatingBar: View {
     let store: AppStore
+    let onDismiss: () -> Void
+    @GestureState private var dragOffset: CGFloat = 0
 
     private var completedCount: Int {
         store.syncProgress.processed
@@ -15,7 +24,24 @@ struct AnalysisStatusFloatingBar: View {
         return "\(completedCount)/\(store.syncProgress.total)"
     }
 
+    private var canDismiss: Bool {
+        !store.isAnalyzingAssets
+    }
+
+    @ViewBuilder
     var body: some View {
+        if canDismiss {
+            floatingBarLink
+                .offset(y: dragOffset)
+                .opacity(1 - min(dragOffset / 120, 0.7))
+                .highPriorityGesture(dismissGesture)
+                .accessibilityAction(named: "닫기", onDismiss)
+        } else {
+            floatingBarLink
+        }
+    }
+
+    private var floatingBarLink: some View {
         NavigationLink {
             AnalysisStatusView(store: store)
         } label: {
@@ -24,6 +50,29 @@ struct AnalysisStatusFloatingBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel("사진 정리 현황")
         .accessibilityValue(progressText)
+    }
+
+    private var dismissGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .updating($dragOffset) { value, offset, _ in
+                let translation = value.translation
+                guard translation.height > 0,
+                      abs(translation.height) > abs(translation.width) else {
+                    return
+                }
+                offset = translation.height
+            }
+            .onEnded { value in
+                let translation = value.translation
+                let shouldDismiss = translation.height > 44
+                    || value.predictedEndTranslation.height > 100
+                guard translation.height > 0,
+                      abs(translation.height) > abs(translation.width),
+                      shouldDismiss else {
+                    return
+                }
+                onDismiss()
+            }
     }
 
     @ViewBuilder
@@ -68,6 +117,34 @@ struct AnalysisStatusFloatingBar: View {
     }
 }
 
+private struct AnalysisStatusBarModifier: ViewModifier {
+    let store: AppStore
+    @Environment(AnalysisStatusBarState.self) private var state
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if !state.isDismissed,
+               store.isAnalyzingAssets || store.hasAnalysisReview {
+                AnalysisStatusFloatingBar(store: store) {
+                    guard !store.isAnalyzingAssets else { return }
+                    withAnimation(.snappy) {
+                        state.isDismissed = true
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
+
+extension View {
+    func analysisStatusBar(store: AppStore) -> some View {
+        modifier(AnalysisStatusBarModifier(store: store))
+    }
+}
+
 private struct CircularAnalysisProgressView: View {
     let progress: AnalysisProgress
     let isComplete: Bool
@@ -108,5 +185,3 @@ private struct CircularAnalysisProgressView: View {
         .accessibilityHidden(true)
     }
 }
-
-

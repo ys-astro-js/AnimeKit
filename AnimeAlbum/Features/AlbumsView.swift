@@ -4,6 +4,7 @@ import SwiftUI
 struct AlbumsView: View {
     let store: AppStore
     @State private var selectedItems: [PhotosPickerItem] = []
+    @State private var analysisStatusBarState = AnalysisStatusBarState()
     @Namespace private var characterTransitionNamespace
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
 
@@ -62,13 +63,7 @@ struct AlbumsView: View {
             .refreshable {
                 await store.syncNewAssets()
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.isAnalyzingAssets || store.hasAnalysisReview {
-                    AnalysisStatusFloatingBar(store: store)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                }
-            }
+            .analysisStatusBar(store: store)
             .navigationTitle("캐릭터 앨범")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -91,6 +86,14 @@ struct AlbumsView: View {
 
                 Task {
                     await store.addSelectedAssets(assetIdentifiers)
+                }
+            }
+        }
+        .environment(analysisStatusBarState)
+        .onChange(of: store.analysisLifecycleEvent) { _, event in
+            if event.isStarted {
+                withAnimation(.snappy) {
+                    analysisStatusBarState.isDismissed = false
                 }
             }
         }

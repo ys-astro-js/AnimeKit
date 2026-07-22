@@ -9,6 +9,7 @@ final class AppStore {
     var access: PhotoLibraryAccess = .notDetermined
     var isSyncing = false
     var isAnalyzingAssets = false
+    var analysisLifecycleEvent = AnalysisLifecycleEvent.idle
     var syncProgress = AnalysisProgress()
     var currentSyncHeads: [HeadDetection] = []
     var currentSyncClassifications: [LiveHeadClassification] = []
@@ -81,4 +82,20 @@ final class AppStore {
         }
     }
 
+}
+
+enum AnalysisLifecycleEvent: Equatable {
+    case idle
+    case started(UUID)
+    case completed(UUID)
+
+    var isStarted: Bool {
+        if case .started = self { return true }
+        return false
+    }
+
+    var isCompleted: Bool {
+        if case .completed = self { return true }
+        return false
+    }
 }

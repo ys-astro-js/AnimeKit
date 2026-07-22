@@ -16,6 +16,18 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.syncNewAssets() } }
         }
+        .sensoryFeedback(
+            .impact(weight: .medium),
+            trigger: store.analysisLifecycleEvent
+        ) { _, newValue in
+            newValue.isStarted
+        }
+        .sensoryFeedback(
+            .success,
+            trigger: store.analysisLifecycleEvent
+        ) { _, newValue in
+            newValue.isCompleted
+        }
         .alert("오류", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }
