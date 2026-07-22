@@ -233,8 +233,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         }
     }
 
-    func existingAssetIdentifiers(_ identifiers: Set<String>) async -> Set<String> {
+    func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String> {
         guard !identifiers.isEmpty else { return [] }
+        guard await authorizationStatus() == .full else {
+            throw AnalysisError.fullPhotoAccessRequired
+        }
         let result = PHAsset.fetchAssets(withLocalIdentifiers: Array(identifiers), options: nil)
         var existing = Set<String>()
         result.enumerateObjects { asset, _, _ in existing.insert(asset.localIdentifier) }
@@ -252,6 +255,9 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     }
 
     func photoLibraryDidChange(_ changeInstance: PHChange) {
+        thumbnailCache.removeAllObjects()
+        imageManager.stopCachingImagesForAllAssets()
+        analysisImageManager.stopCachingImagesForAllAssets()
         let handler = lock.withLock { changeHandler }
         handler?()
     }

@@ -7,24 +7,20 @@ struct UnresolvedClusterDetailView: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let cluster: ClusterResult
-    @State private var selectedHeadIDs: Set<UUID>
+    @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var label = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var isDeleteConfirmationPresented = false
-    private let members: [HeadDetection]
     private let gridSpacing: CGFloat = 2
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
     }
 
-    init(store: AppStore, cluster: ClusterResult) {
-        self.store = store
-        self.cluster = cluster
-        members = cluster.headIDs.compactMap { store.headsByID[$0] }
-        _selectedHeadIDs = State(initialValue: [])
+    private var members: [HeadDetection] {
+        cluster.headIDs.compactMap { store.headsByID[$0] }
     }
 
     private var allHeadIDs: Set<UUID> {
@@ -141,6 +137,10 @@ struct UnresolvedClusterDetailView: View {
             ) {
                 dismiss()
             }
+        }
+        .onChange(of: allHeadIDs) { _, availableHeadIDs in
+            selectedHeadIDs.formIntersection(availableHeadIDs)
+            if availableHeadIDs.isEmpty { dismiss() }
         }
     }
 

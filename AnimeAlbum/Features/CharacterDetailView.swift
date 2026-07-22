@@ -10,6 +10,7 @@ struct CharacterAlbumAsset: Identifiable {
 struct CharacterDetailView: View {
     let store: AppStore
     let character: CharacterRecord
+    @Environment(\.dismiss) private var dismiss
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var showsNavigationTitle = false
@@ -151,6 +152,10 @@ struct CharacterDetailView: View {
         }
         .sheet(item: $assignmentRequest) { request in
             HeadAssignmentSheet(store: store, request: request)
+        }
+        .onChange(of: store.characters.contains(where: { $0.id == character.id })) {
+            _, isAvailable in
+            if !isAvailable { dismiss() }
         }
     }
 }
@@ -326,4 +331,3 @@ struct SquarePhotoTransitionButton: View {
         }
     }
 }
-

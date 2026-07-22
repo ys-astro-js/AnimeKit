@@ -5,7 +5,9 @@ import UIKit
 @MainActor
 extension AppStore {
     func syncNewAssets() async {
-        guard access == .full else { return }
+        let latestAccess = await photos.authorizationStatus()
+        access = latestAccess
+        guard latestAccess == .full else { return }
         guard !isBusy else {
             syncRequestedWhileBusy = true
             return

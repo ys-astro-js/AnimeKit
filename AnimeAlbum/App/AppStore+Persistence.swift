@@ -75,11 +75,14 @@ extension AppStore {
     func reconcileDeletedAssets() async throws {
         let tracked = Set(photoRecords.map(\.id))
         guard !tracked.isEmpty else { return }
-        let existing = await photos.existingAssetIdentifiers(tracked)
+        let existing = try await photos.existingAssetIdentifiers(tracked)
         let removed = tracked.subtracting(existing)
         guard !removed.isEmpty else { return }
         let affected = try await repository.removeAssets(removed)
         for characterID in affected { try await refreshCharacter(characterID) }
+        syncResults.removeAll { removed.contains($0.assetIdentifier) }
+        await reloadPersistedData()
+        await refreshUnresolvedClusters()
     }
 
     func rebuildDerivedIndexes() {
@@ -107,4 +110,3 @@ extension AppStore {
         }
     }
 }
-

@@ -413,6 +413,99 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(storedCursor, resetCursor)
     }
 
+    func testReconcileDeletedAssetsRefreshesInMemoryState() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let headID = UUID()
+        let savedCharacters = try await repository.saveCharacters([
+            CharacterRecord(
+                id: 0,
+                label: "삭제 테스트",
+                representativeAssetIdentifier: "deleted-asset",
+                representativeHeadID: headID,
+                mergedEmbedding: basisEmbedding(at: 0),
+                albumIdentifier: "album",
+                memberHeadIDs: [headID]
+            ),
+        ])
+        let character = try XCTUnwrap(savedCharacters.first)
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: "deleted-asset",
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [
+                    HeadDetection(
+                        id: headID,
+                        assetIdentifier: "deleted-asset",
+                        box: NormalizedBox(
+                            minX: 0,
+                            minY: 0,
+                            maxX: 1,
+                            maxY: 1
+                        ),
+                        confidence: 1,
+                        embedding: basisEmbedding(at: 0),
+                        characterID: character.id
+                    ),
+                ]
+            ),
+        ])
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(existingIdentifiers: [])
+        )
+        await store.reloadPersistedData()
+        XCTAssertEqual(store.photoRecords.map(\.id), ["deleted-asset"])
+        XCTAssertEqual(store.heads.map(\.id), [headID])
+        XCTAssertEqual(store.characters.map(\.id), [character.id])
+
+        try await store.reconcileDeletedAssets()
+
+        XCTAssertTrue(store.photoRecords.isEmpty)
+        XCTAssertTrue(store.heads.isEmpty)
+        XCTAssertTrue(store.characters.isEmpty)
+        XCTAssertTrue(store.headsByID.isEmpty)
+        XCTAssertTrue(store.headsByAssetIdentifier.isEmpty)
+        XCTAssertTrue(store.unresolvedClusters.isEmpty)
+    }
+
+    func testSyncDoesNotTreatLostPhotoAccessAsAssetDeletion() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        try await repository.savePhoto(PhotoAssetRecord(
+            id: "inaccessible-asset",
+            modificationDate: nil,
+            state: .processed
+        ))
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [],
+                access: .limited
+            )
+        )
+        store.access = .full
+        await store.reloadPersistedData()
+
+        await store.syncNewAssets()
+
+        XCTAssertEqual(store.access, .limited)
+        XCTAssertEqual(store.photoRecords.map(\.id), ["inaccessible-asset"])
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(snapshot.photos.map(\.id), ["inaccessible-asset"])
+    }
+
     private func makeCharacter(
         id: UInt64,
         label: String,
@@ -437,4 +530,90 @@ final class DomainModelTests: XCTestCase {
         embedding[index] = 1
         return embedding
     }
+}
+
+private struct DeletedAssetTestInferenceEngine: InferenceEngine {
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> [[Float]] {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        throw AnalysisError.imageUnavailable
+    }
+}
+
+private struct DeletedAssetTestClusteringService: ClusteringService {
+    func cluster(
+        heads: [HeadDetection],
+        distances: [[Float]]
+    ) async throws -> [ClusterResult] {
+        throw AnalysisError.imageUnavailable
+    }
+}
+
+private struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
+    let existingIdentifiers: Set<String>
+    var access: PhotoLibraryAccess = .full
+
+    func authorizationStatus() async -> PhotoLibraryAccess { access }
+    func requestFullAccess() async -> PhotoLibraryAccess { access }
+
+    func assetsCreated(
+        after cursor: PhotoSyncCursor,
+        limit: Int
+    ) async throws -> [PhotoAssetRecord] { [] }
+
+    func assets(identifiers: [String]) async throws -> [PhotoAssetRecord] { [] }
+
+    func image(for assetIdentifier: String) async throws -> UIImage {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func thumbnail(
+        for assetIdentifier: String,
+        size: CGSize
+    ) async -> UIImage? { nil }
+
+    func createOrFetchAlbum(
+        label: String,
+        knownIdentifier: String?
+    ) async throws -> String { knownIdentifier ?? label }
+
+    func addAssets(
+        _ assetIdentifiers: Set<String>,
+        toAlbum identifier: String
+    ) async throws {}
+
+    func removeAssets(
+        _ assetIdentifiers: Set<String>,
+        fromAlbum identifier: String
+    ) async throws {}
+
+    func existingAssetIdentifiers(
+        _ identifiers: Set<String>
+    ) async throws -> Set<String> {
+        identifiers.intersection(existingIdentifiers)
+    }
+
+    func startObservingChanges(
+        _ handler: @escaping @Sendable () -> Void
+    ) async {}
+
+    func stopObservingChanges() async {}
 }

@@ -48,7 +48,7 @@ protocol PhotoLibraryService: Sendable {
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws
     func removeAssets(_ assetIdentifiers: Set<String>, fromAlbum identifier: String) async throws
-    func existingAssetIdentifiers(_ identifiers: Set<String>) async -> Set<String>
+    func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String>
     func startObservingChanges(_ handler: @escaping @Sendable () -> Void) async
     func stopObservingChanges() async
 }
