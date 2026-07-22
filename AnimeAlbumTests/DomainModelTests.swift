@@ -273,4 +273,67 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(snapshot.photos.map(\.id), ["asset"])
         XCTAssertEqual(snapshot.photos.first?.state, .processed)
     }
+
+    func testRepositoryResetAlbumDatabaseClearsRecordsAndStartsNewCursor() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let headID = UUID()
+        let savedCharacters = try await repository.saveCharacters([
+            CharacterRecord(
+                id: 0,
+                label: "테스트 캐릭터",
+                representativeAssetIdentifier: "asset",
+                representativeHeadID: headID,
+                mergedEmbedding: [Float](
+                    repeating: 0,
+                    count: AppConstants.embeddingDimensions
+                ),
+                albumIdentifier: "album",
+                memberHeadIDs: [headID]
+            ),
+        ])
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: "asset",
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [
+                    HeadDetection(
+                        id: headID,
+                        assetIdentifier: "asset",
+                        box: NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1),
+                        confidence: 1,
+                        embedding: [Float](
+                            repeating: 0,
+                            count: AppConstants.embeddingDimensions
+                        ),
+                        characterID: savedCharacters[0].id
+                    ),
+                ]
+            ),
+        ])
+        try await repository.saveSyncCursor(
+            PhotoSyncCursor(
+                creationDate: Date(timeIntervalSince1970: 100),
+                processedIdentifiersAtDate: ["asset"]
+            )
+        )
+        let resetCursor = PhotoSyncCursor(
+            creationDate: Date(timeIntervalSince1970: 200),
+            processedIdentifiersAtDate: []
+        )
+
+        try await repository.resetAlbumDatabase(at: resetCursor)
+
+        let snapshot = try await repository.snapshot()
+        let storedCursor = try await repository.syncCursor()
+        XCTAssertTrue(snapshot.characters.isEmpty)
+        XCTAssertTrue(snapshot.heads.isEmpty)
+        XCTAssertTrue(snapshot.photos.isEmpty)
+        XCTAssertEqual(storedCursor, resetCursor)
+    }
 }

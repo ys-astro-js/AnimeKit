@@ -33,6 +33,7 @@ protocol CharacterRepository: Sendable {
     func replaceUnresolvedGroupAssignments(_ assignments: [UUID: UUID?]) async throws
     func syncCursor() async throws -> PhotoSyncCursor?
     func saveSyncCursor(_ cursor: PhotoSyncCursor) async throws
+    func resetAlbumDatabase(at cursor: PhotoSyncCursor) async throws
 }
 
 protocol PhotoLibraryService: Sendable {

@@ -250,6 +250,22 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         try syncCursorBox.put(entity)
     }
 
+    func resetAlbumDatabase(at cursor: PhotoSyncCursor) throws {
+        try store.runInTransaction {
+            _ = try headBox.removeAll()
+            _ = try characterBox.removeAll()
+            _ = try photoBox.removeAll()
+            _ = try syncCursorBox.removeAll()
+
+            let entity = PhotoSyncCursorEntity()
+            entity.creationTimestamp = cursor.creationDate.timeIntervalSince1970
+            entity.processedIdentifiersAtTimestamp = cursor.processedIdentifiersAtDate
+                .sorted()
+                .joined(separator: "\n")
+            _ = try syncCursorBox.put(entity)
+        }
+    }
+
     private func makeRecord(_ entity: CharacterEntity, heads: [DetectedHeadEntity]) throws -> CharacterRecord {
         guard let uuid = UUID(uuidString: entity.representativeHeadUUID) else {
             throw AnalysisError.invalidModelOutput("대표 캐릭터 식별자")

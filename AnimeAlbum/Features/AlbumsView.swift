@@ -5,6 +5,7 @@ struct AlbumsView: View {
     let store: AppStore
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var analysisStatusBarState = AnalysisStatusBarState()
+    @State private var presentedSheet: AlbumsSheet?
     @Namespace private var characterTransitionNamespace
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
 
@@ -66,6 +67,14 @@ struct AlbumsView: View {
             .analysisStatusBar(store: store)
             .navigationTitle("캐릭터 앨범")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        presentedSheet = .menu
+                    } label: {
+                        Label("메뉴", systemImage: "line.3.horizontal")
+                    }
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     PhotosPicker(
                         selection: $selectedItems,
@@ -89,6 +98,12 @@ struct AlbumsView: View {
                 }
             }
         }
+        .sheet(item: $presentedSheet) { sheet in
+            switch sheet {
+            case .menu:
+                AlbumMenuSheet(store: store)
+            }
+        }
         .environment(analysisStatusBarState)
         .onChange(of: store.analysisLifecycleEvent) { _, event in
             if event.isStarted {
@@ -96,6 +111,60 @@ struct AlbumsView: View {
                     analysisStatusBarState.isDismissed = false
                 }
             }
+        }
+    }
+}
+
+private enum AlbumsSheet: String, Identifiable {
+    case menu
+
+    var id: String { rawValue }
+}
+
+private struct AlbumMenuSheet: View {
+    let store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var isResetConfirmationPresented = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("앨범 관리") {
+                    Button(role: .destructive) {
+                        isResetConfirmationPresented = true
+                    } label: {
+                        Label("DB 앨범 초기화", systemImage: "trash")
+                    }
+                    .disabled(store.isBusy)
+                }
+
+                Section {
+                    Text("초기화해도 사진 앱의 원본 사진과 기존 사진 앨범은 유지됩니다.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("메뉴")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("완료") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .alert(
+            "DB 앨범을 초기화할까요?",
+            isPresented: $isResetConfirmationPresented
+        ) {
+            Button("취소", role: .cancel) {}
+            Button("초기화", role: .destructive) {
+                dismiss()
+                Task { await store.resetAlbumDatabase() }
+            }
+        } message: {
+            Text("캐릭터 앨범과 분석 기록이 모두 삭제됩니다. 사진 앱의 원본 사진과 기존 사진 앨범은 삭제되지 않습니다.")
         }
     }
 }

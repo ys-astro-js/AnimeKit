@@ -25,6 +25,7 @@ final class AppStore {
     var photoRecords: [PhotoAssetRecord] = []
     var isClusteringUnresolved = false
     var isUpdatingUnresolved = false
+    var isResettingAlbumDatabase = false
     var errorMessage: String?
 
     let inference: any InferenceEngine
@@ -55,6 +56,7 @@ final class AppStore {
         isSyncing
             || isClusteringUnresolved
             || isUpdatingUnresolved
+            || isResettingAlbumDatabase
     }
 
     var hasAnalysisReview: Bool {
@@ -79,6 +81,37 @@ final class AppStore {
         if access == .full {
             await establishSyncBaselineIfNeeded()
             await syncNewAssets()
+        }
+    }
+
+    func resetAlbumDatabase() async {
+        guard !isBusy else { return }
+        isResettingAlbumDatabase = true
+        defer {
+            isResettingAlbumDatabase = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await repository.resetAlbumDatabase(
+                at: PhotoSyncCursor(
+                    creationDate: Date(),
+                    processedIdentifiersAtDate: []
+                )
+            )
+
+            characters = []
+            heads = []
+            photoRecords = []
+            unresolvedClusters = []
+            syncProgress = AnalysisProgress()
+            currentSyncHeads = []
+            currentSyncClassifications = []
+            syncResults = []
+            analysisLifecycleEvent = .idle
+            rebuildDerivedIndexes()
+        } catch {
+            errorMessage = "앨범 DB 초기화 실패: \(error.localizedDescription)"
         }
     }
 
