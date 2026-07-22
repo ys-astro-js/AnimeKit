@@ -6,15 +6,19 @@ struct UnresolvedView: View {
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
     @State private var navigationCluster: ClusterResult?
-    private let gridSpacing: CGFloat = 2
+    private let columnSpacing: CGFloat = 16
+    private let rowSpacing: CGFloat = 18
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
+        Array(
+            repeating: GridItem(.flexible(), spacing: columnSpacing),
+            count: 2
+        )
     }
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: gridSpacing) {
+            LazyVGrid(columns: columns, spacing: rowSpacing) {
                 ForEach(
                     store.unresolvedClusters,
                     id: \.id
@@ -29,7 +33,7 @@ struct UnresolvedView: View {
                     }
                 }
             }
-            .padding(.vertical, gridSpacing)
+            .padding()
         }
         .overlay {
             if store.unresolvedClusters.isEmpty {

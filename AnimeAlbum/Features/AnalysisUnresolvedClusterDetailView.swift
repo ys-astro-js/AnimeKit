@@ -9,7 +9,10 @@ struct AnalysisUnresolvedClusterDetailView: View {
     private let gridSpacing: CGFloat = 2
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
+        Array(
+            repeating: GridItem(.flexible(), spacing: gridSpacing),
+            count: 3
+        )
     }
 
     private var clusterHeads: [HeadDetection] {
@@ -80,5 +83,4 @@ struct AnalysisUnresolvedClusterDetailView: View {
         }
     }
 }
-
 

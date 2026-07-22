@@ -45,6 +45,8 @@ struct UnresolvedClusterButton: View {
                     isSelected: isSelecting && isSelected
                 )
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(NoAnimationSelectionButtonStyle())
         .transaction { transaction in
@@ -163,4 +165,3 @@ struct NoAnimationSelectionButtonStyle: ButtonStyle {
         configuration.label
     }
 }
-

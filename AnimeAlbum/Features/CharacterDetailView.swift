@@ -18,7 +18,10 @@ struct CharacterDetailView: View {
     private let navigationTitleRevealProgress: CGFloat = 0.72
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 150), spacing: gridSpacing)]
+        Array(
+            repeating: GridItem(.flexible(), spacing: gridSpacing),
+            count: 3
+        )
     }
 
     private var memberAssets: [CharacterAlbumAsset] {
