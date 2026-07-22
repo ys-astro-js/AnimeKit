@@ -49,6 +49,13 @@ struct CroppedHeadThumbnailView: View {
         .task(id: head.id) {
             image = nil
             isLoading = true
+            let cacheKey = head.id.uuidString as NSString
+            if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
+                image = cached
+                onCroppedImageLoaded?(cached)
+                isLoading = false
+                guard onSourceImageLoaded != nil else { return }
+            }
             guard let source = await photos.thumbnail(
                 for: head.assetIdentifier,
                 size: CGSize(width: 900, height: 900)
@@ -57,13 +64,7 @@ struct CroppedHeadThumbnailView: View {
                 return
             }
             onSourceImageLoaded?(source)
-            let cacheKey = head.id.uuidString as NSString
-            if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
-                image = cached
-                onCroppedImageLoaded?(cached)
-                isLoading = false
-                return
-            }
+            if image != nil { return }
             let box = head.box
             let croppedImage = await Task.detached(priority: .userInitiated) {
                 autoreleasepool {

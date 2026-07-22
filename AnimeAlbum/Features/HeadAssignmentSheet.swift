@@ -14,7 +14,7 @@ struct HeadAssignmentSheet: View {
         let referenceEmbedding = CharacterListSorter.referenceEmbedding(
             for: selectedHeads
         )
-        let sortedCharacters = CharacterListSorter.sorted(
+        let rankings = CharacterListSorter.rankings(
             store.characters,
             by: sortOrder,
             referenceEmbedding: referenceEmbedding
@@ -23,17 +23,15 @@ struct HeadAssignmentSheet: View {
         NavigationStack {
             List {
                 Section("캐릭터") {
-                    ForEach(sortedCharacters) { character in
+                    ForEach(rankings) { ranking in
+                        let character = ranking.character
                         Button {
                             assign(to: character.id)
                         } label: {
                             CharacterAssignmentRow(
                                 store: store,
                                 character: character,
-                                matchPercentage: CharacterListSorter.matchPercentage(
-                                    referenceEmbedding: referenceEmbedding,
-                                    candidateEmbedding: character.mergedEmbedding
-                                ),
+                                matchPercentage: ranking.matchPercentage,
                                 isSelected: selectedCharacterID == character.id
                             )
                         }

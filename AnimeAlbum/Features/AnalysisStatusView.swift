@@ -22,81 +22,6 @@ struct AnalysisStatusView: View {
             : nil
     }
 
-    private var results: [LiveAssetClassificationResult] {
-        var results = store.syncResults
-        if let currentAssetIdentifier,
-           !results.contains(where: { $0.assetIdentifier == currentAssetIdentifier }) {
-            results.append(
-                LiveAssetClassificationResult(
-                    assetIdentifier: currentAssetIdentifier,
-                    heads: store.currentSyncHeads,
-                    classifications: store.currentSyncClassifications
-                )
-            )
-        }
-        return results
-    }
-
-    private var resultHeadIDs: [UUID] {
-        results.flatMap { $0.heads.map(\.id) }
-    }
-
-    private var reviewHeads: [HeadDetection] {
-        let resultHeadsByID = Dictionary(
-            uniqueKeysWithValues: results.flatMap(\.heads).map { ($0.id, $0) }
-        )
-        return resultHeadIDs.compactMap {
-            store.headsByID[$0] ?? resultHeadsByID[$0]
-        }
-    }
-
-    private var unresolvedReviewGroups: [UnresolvedReviewGroup] {
-        let reviewHeadIDs = Set(
-            reviewHeads.filter { $0.characterID == nil }.map(\.id)
-        )
-        var allHeadsByID = store.headsByID
-        for head in reviewHeads {
-            allHeadsByID[head.id] = head
-        }
-        return store.unresolvedClusters.compactMap { cluster in
-            guard cluster.headIDs.contains(where: reviewHeadIDs.contains) else {
-                return nil
-            }
-            let members = cluster.headIDs.compactMap { allHeadsByID[$0] }
-            guard !members.isEmpty else { return nil }
-            let representative = members.first {
-                $0.id == cluster.representativeHeadID
-            } ?? members[0]
-            return UnresolvedReviewGroup(
-                clusterID: cluster.id,
-                assignmentHeadIDs: Set(cluster.headIDs),
-                members: members,
-                representative: representative
-            )
-        }
-    }
-
-    private var registeredReviewGroups: [CharacterReviewGroup] {
-        let headsByCharacterID = Dictionary(
-            grouping: reviewHeads.compactMap { head in
-                head.characterID.map { ($0, head) }
-            },
-            by: { $0.0 }
-        )
-        return store.characters.compactMap { character in
-            guard let entries = headsByCharacterID[character.id],
-                  !entries.isEmpty else { return nil }
-            return CharacterReviewGroup(
-                character: character,
-                heads: entries.map { $0.1 }
-            )
-        }
-    }
-
-    private var unresolvedReviewHeadCount: Int {
-        reviewHeads.filter { $0.characterID == nil }.count
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -105,11 +30,7 @@ struct AnalysisStatusView: View {
                 if store.isAnalyzingAssets {
                     currentAnalysis
                 } else {
-                    completedResults
-
-                    if !reviewHeads.isEmpty {
-                        characterResults
-                    }
+                    completedAnalysis
                 }
             }
             .padding(16)
@@ -130,6 +51,16 @@ struct AnalysisStatusView: View {
         }
         .sheet(item: $assignmentRequest) { request in
             HeadAssignmentSheet(store: store, request: request)
+        }
+    }
+
+    @ViewBuilder
+    private var completedAnalysis: some View {
+        let snapshot = makeReviewSnapshot()
+        completedResults(cards: snapshot.cards)
+
+        if !snapshot.reviewHeads.isEmpty {
+            characterResults(snapshot: snapshot)
         }
     }
 
@@ -156,8 +87,10 @@ struct AnalysisStatusView: View {
     }
 
     @ViewBuilder
-    private var completedResults: some View {
-        if results.isEmpty {
+    private func completedResults(
+        cards: [AnalysisReviewCard]
+    ) -> some View {
+        if cards.isEmpty {
             ContentUnavailableView(
                 "검토할 사진 없음",
                 systemImage: "checkmark.circle"
@@ -175,13 +108,12 @@ struct AnalysisStatusView: View {
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: carouselSpacing) {
-                            ForEach(results) { result in
-                                let heads = reviewedHeads(for: result)
+                            ForEach(cards) { card in
                                 AnalysisPreviewView(
                                     photos: store.photos,
-                                    assetIdentifier: result.assetIdentifier,
-                                    heads: heads,
-                                    classifications: classifications(for: heads)
+                                    assetIdentifier: card.assetIdentifier,
+                                    heads: card.heads,
+                                    classifications: card.classifications
                                 ) { head in
                                     assignmentRequest = HeadAssignmentRequest(
                                         headIDs: [head.id]
@@ -196,7 +128,7 @@ struct AnalysisStatusView: View {
                                             lineWidth: 1
                                         )
                                 }
-                                .id(result.id)
+                                .id(card.id)
                             }
                         }
                         .scrollTargetLayout()
@@ -211,13 +143,15 @@ struct AnalysisStatusView: View {
         }
     }
 
-    private var characterResults: some View {
+    private func characterResults(
+        snapshot: AnalysisReviewSnapshot
+    ) -> some View {
         LazyVStack(alignment: .leading, spacing: 24) {
-            if unresolvedReviewHeadCount > 0 {
-                unresolvedResults
+            if snapshot.unresolvedHeadCount > 0 {
+                unresolvedResults(groups: snapshot.unresolvedGroups)
             }
 
-            ForEach(registeredReviewGroups) { group in
+            ForEach(snapshot.registeredGroups) { group in
                 CharacterResultStrip(
                     title: group.character.label,
                     heads: group.heads,
@@ -242,7 +176,9 @@ struct AnalysisStatusView: View {
     }
 
     @ViewBuilder
-    private var unresolvedResults: some View {
+    private func unresolvedResults(
+        groups: [UnresolvedReviewGroup]
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("미등록")
                 .font(.title2.bold())
@@ -253,7 +189,7 @@ struct AnalysisStatusView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
-                        ForEach(unresolvedReviewGroups) { group in
+                        ForEach(groups) { group in
                             ReviewHeadThumbnail(
                                 photos: store.photos,
                                 head: group.representative,
@@ -278,22 +214,90 @@ struct AnalysisStatusView: View {
         }
     }
 
-    private func reviewedHeads(
-        for result: LiveAssetClassificationResult
-    ) -> [HeadDetection] {
-        result.heads.map { store.headsByID[$0.id] ?? $0 }
-    }
+    private func makeReviewSnapshot() -> AnalysisReviewSnapshot {
+        var results = store.syncResults
+        if let currentAssetIdentifier,
+           !results.contains(where: {
+               $0.assetIdentifier == currentAssetIdentifier
+           }) {
+            results.append(LiveAssetClassificationResult(
+                assetIdentifier: currentAssetIdentifier,
+                heads: store.currentSyncHeads,
+                classifications: store.currentSyncClassifications
+            ))
+        }
 
-    private func classifications(
-        for heads: [HeadDetection]
-    ) -> [LiveHeadClassification] {
-        return heads.enumerated().map { index, head in
-            LiveHeadClassification(
-                id: head.id,
-                ordinal: index + 1,
-                matchedLabel: head.characterID.flatMap { store.characterLabelsByID[$0] }
+        let cards = results.map { result in
+            let heads = result.heads.map {
+                store.headsByID[$0.id] ?? $0
+            }
+            let classifications = heads.enumerated().map { index, head in
+                LiveHeadClassification(
+                    id: head.id,
+                    ordinal: index + 1,
+                    matchedLabel: head.characterID.flatMap {
+                        store.characterLabelsByID[$0]
+                    }
+                )
+            }
+            return AnalysisReviewCard(
+                assetIdentifier: result.assetIdentifier,
+                heads: heads,
+                classifications: classifications
             )
         }
+        let reviewHeads = cards.flatMap(\.heads)
+        let reviewHeadsByID = Dictionary(
+            uniqueKeysWithValues: reviewHeads.map { ($0.id, $0) }
+        )
+        let unresolvedHeadIDs = Set(
+            reviewHeads.lazy
+                .filter { $0.characterID == nil }
+                .map(\.id)
+        )
+        let unresolvedGroups: [UnresolvedReviewGroup] =
+            store.unresolvedClusters.compactMap { cluster in
+                guard cluster.headIDs.contains(
+                    where: unresolvedHeadIDs.contains
+                ) else {
+                    return nil
+                }
+                let members = cluster.headIDs.compactMap {
+                    store.headsByID[$0] ?? reviewHeadsByID[$0]
+                }
+                guard !members.isEmpty else { return nil }
+                let representative = members.first {
+                    $0.id == cluster.representativeHeadID
+                } ?? members[0]
+                return UnresolvedReviewGroup(
+                    clusterID: cluster.id,
+                    assignmentHeadIDs: Set(cluster.headIDs),
+                    members: members,
+                    representative: representative
+                )
+            }
+        let headsByCharacterID = Dictionary(
+            grouping: reviewHeads.compactMap { head in
+                head.characterID.map { ($0, head) }
+            },
+            by: \.0
+        )
+        let registeredGroups: [CharacterReviewGroup] =
+            store.characters.compactMap { character in
+                guard let entries = headsByCharacterID[character.id],
+                      !entries.isEmpty else { return nil }
+                return CharacterReviewGroup(
+                    character: character,
+                    heads: entries.map(\.1)
+                )
+            }
+        return AnalysisReviewSnapshot(
+            cards: cards,
+            reviewHeads: reviewHeads,
+            unresolvedGroups: unresolvedGroups,
+            registeredGroups: registeredGroups,
+            unresolvedHeadCount: unresolvedHeadIDs.count
+        )
     }
 
     private var statusSummary: some View {
@@ -323,6 +327,21 @@ struct AnalysisStatusView: View {
     }
 }
 
+private struct AnalysisReviewCard: Identifiable {
+    var id: String { assetIdentifier }
+    let assetIdentifier: String
+    let heads: [HeadDetection]
+    let classifications: [LiveHeadClassification]
+}
+
+private struct AnalysisReviewSnapshot {
+    let cards: [AnalysisReviewCard]
+    let reviewHeads: [HeadDetection]
+    let unresolvedGroups: [UnresolvedReviewGroup]
+    let registeredGroups: [CharacterReviewGroup]
+    let unresolvedHeadCount: Int
+}
+
 private struct CenteredViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
     private let base = ViewAlignedScrollTargetBehavior(limitBehavior: .always)
 
@@ -334,5 +353,3 @@ private struct CenteredViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
         target.anchor = .center
     }
 }
-
-

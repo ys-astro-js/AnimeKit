@@ -32,8 +32,15 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     func snapshot() throws -> PersistenceSnapshot {
         let headEntities = try headBox.all()
         let heads = headEntities.compactMap(makeHead)
+        let headsByCharacterID = Dictionary(
+            grouping: headEntities.filter { $0.characterID != 0 },
+            by: \.characterID
+        )
         let characters = try characterBox.all().map { entity in
-            try makeRecord(entity, heads: headEntities)
+            try makeRecord(
+                entity,
+                heads: headsByCharacterID[entity.id, default: []]
+            )
         }.sorted {
             $0.label.localizedStandardCompare($1.label) == .orderedAscending
         }
@@ -114,8 +121,13 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     func assetsNeedingProcessing(
         _ photos: [PhotoAssetRecord]
     ) throws -> [PhotoAssetRecord] {
+        guard !photos.isEmpty else { return [] }
+        let identifiers = photos.map(\.id)
+        let query = try photoBox.query {
+            PhotoAssetEntity.assetIdentifier.isIn(identifiers)
+        }.build()
         let existing = Dictionary(
-            uniqueKeysWithValues: try photoBox.all().map {
+            uniqueKeysWithValues: try query.find().map {
                 ($0.assetIdentifier, $0)
             }
         )
@@ -129,30 +141,37 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     }
 
     func removeAssets(_ identifiers: Set<String>) throws -> Set<UInt64> {
-        try store.runInTransaction {
+        guard !identifiers.isEmpty else { return [] }
+        let identifiers = Array(identifiers)
+        return try store.runInTransaction {
             var affectedCharacterIDs = Set<UInt64>()
-            let removedHeads = try headBox.all().filter {
-                identifiers.contains($0.assetIdentifier)
-            }
+            let headQuery = try headBox.query {
+                DetectedHeadEntity.assetIdentifier.isIn(identifiers)
+            }.build()
+            let removedHeads = try headQuery.find()
             for head in removedHeads {
                 if head.characterID != 0 {
                     affectedCharacterIDs.insert(head.characterID)
                 }
             }
             _ = try headBox.remove(removedHeads)
-            _ = try photoBox.remove(try photoBox.all().filter {
-                identifiers.contains($0.assetIdentifier)
-            })
+            let photoQuery = try photoBox.query {
+                PhotoAssetEntity.assetIdentifier.isIn(identifiers)
+            }.build()
+            _ = try photoBox.remove(try photoQuery.find())
             return affectedCharacterIDs
         }
     }
 
     func deleteUnassignedHeads(_ identifiers: Set<UUID>) throws {
-        let uuidStrings = Set(identifiers.map(\.uuidString))
+        guard !identifiers.isEmpty else { return }
+        let uuidStrings = identifiers.map(\.uuidString)
         try store.runInTransaction {
-            _ = try headBox.remove(try headBox.all().filter {
-                uuidStrings.contains($0.uuid) && $0.characterID == 0
-            })
+            let query = try headBox.query {
+                DetectedHeadEntity.uuid.isIn(uuidStrings)
+                    && DetectedHeadEntity.characterID == 0
+            }.build()
+            _ = try headBox.remove(try query.find())
         }
     }
 
@@ -196,11 +215,15 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     }
 
     func replaceCharacterAssignments(_ assignments: [UUID: UInt64?]) throws {
+        guard !assignments.isEmpty else { return }
         let assignmentsByUUID = Dictionary(
             uniqueKeysWithValues: assignments.map { ($0.key.uuidString, $0.value) }
         )
         try store.runInTransaction {
-            for entity in try headBox.all() {
+            let query = try headBox.query {
+                DetectedHeadEntity.uuid.isIn(Array(assignmentsByUUID.keys))
+            }.build()
+            for entity in try query.find() {
                 guard let characterID = assignmentsByUUID[entity.uuid] else {
                     continue
                 }
@@ -214,15 +237,18 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     func replaceUnresolvedGroupAssignments(
         _ assignments: [UUID: UUID?]
     ) throws {
+        guard !assignments.isEmpty else { return }
         let assignmentsByUUID = Dictionary(
             uniqueKeysWithValues: assignments.map {
                 ($0.key.uuidString, $0.value?.uuidString)
             }
         )
         try store.runInTransaction {
-            for entity in try headBox.all() {
-                guard assignmentsByUUID.keys.contains(entity.uuid),
-                      entity.characterID == 0 else { continue }
+            let query = try headBox.query {
+                DetectedHeadEntity.uuid.isIn(Array(assignmentsByUUID.keys))
+                    && DetectedHeadEntity.characterID == 0
+            }.build()
+            for entity in try query.find() {
                 entity.unresolvedGroupUUID = assignmentsByUUID[entity.uuid] ?? nil
                 try headBox.put(entity)
             }
@@ -277,7 +303,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             representativeHeadID: uuid,
             mergedEmbedding: entity.mergedEmbedding ?? [],
             albumIdentifier: entity.albumIdentifier,
-            memberHeadIDs: heads.filter { $0.characterID == entity.id }.compactMap { UUID(uuidString: $0.uuid) }
+            memberHeadIDs: heads.compactMap { UUID(uuidString: $0.uuid) }
         )
     }
 

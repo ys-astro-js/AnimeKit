@@ -94,10 +94,26 @@ extension AppStore {
             },
             by: \.0
         ).mapValues { $0.map(\.1) }
-        headsByAssetIdentifier = Dictionary(grouping: heads, by: \.assetIdentifier)
-        characterImageCounts = headsByCharacterID.mapValues { members in
-            Set(members.map(\.assetIdentifier)).count
+        assetsByCharacterID = headsByCharacterID.mapValues { members in
+            var assetOrder: [String] = []
+            var headsByAsset: [String: [HeadDetection]] = [:]
+            for head in members {
+                if headsByAsset[head.assetIdentifier] == nil {
+                    assetOrder.append(head.assetIdentifier)
+                }
+                headsByAsset[head.assetIdentifier, default: []].append(head)
+            }
+            return assetOrder.compactMap { assetIdentifier in
+                headsByAsset[assetIdentifier].map {
+                    CharacterAlbumAsset(
+                        assetIdentifier: assetIdentifier,
+                        heads: $0
+                    )
+                }
+            }
         }
+        headsByAssetIdentifier = Dictionary(grouping: heads, by: \.assetIdentifier)
+        characterImageCounts = assetsByCharacterID.mapValues(\.count)
         characterLabelsByID = Dictionary(
             uniqueKeysWithValues: characters.map { ($0.id, $0.label) }
         )

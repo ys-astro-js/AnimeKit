@@ -59,21 +59,24 @@ struct UnresolvedClusterDetailView: View {
                         onOpen: { image in openPhoto(head, initialImage: image) }
                     )
                     .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: PhotoGridSelectionFramePreferenceKey.self,
-                                value: [
-                                    head.id: proxy.frame(
-                                        in: .global
-                                    )
-                                ]
-                            )
+                        if isSelecting {
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: PhotoGridSelectionFramePreferenceKey.self,
+                                    value: [
+                                        head.id: proxy.frame(
+                                            in: .global
+                                        )
+                                    ]
+                                )
+                            }
                         }
                     }
                 }
             }
             .padding(.vertical, gridSpacing)
             .onPreferenceChange(PhotoGridSelectionFramePreferenceKey.self) {
+                guard selectionFrames != $0 else { return }
                 selectionFrames = $0
             }
             .background {

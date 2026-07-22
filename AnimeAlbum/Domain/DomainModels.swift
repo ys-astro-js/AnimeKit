@@ -129,6 +129,12 @@ struct HeadDetection: Identifiable, Hashable, Sendable {
     var unresolvedGroupID: UUID? = nil
 }
 
+struct CharacterAlbumAsset: Identifiable, Hashable, Sendable {
+    var id: String { assetIdentifier }
+    let assetIdentifier: String
+    let heads: [HeadDetection]
+}
+
 struct CharacterRecord: Identifiable, Hashable, Sendable {
     var id: UInt64
     var label: String
@@ -153,30 +159,38 @@ enum CharacterListSortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+struct CharacterListRanking: Identifiable {
+    var id: UInt64 { character.id }
+    let character: CharacterRecord
+    let matchPercentage: Int?
+}
+
 enum CharacterListSorter {
-    static func sorted(
+    static func rankings(
         _ characters: [CharacterRecord],
         by order: CharacterListSortOrder,
         referenceEmbedding: [Float]
-    ) -> [CharacterRecord] {
+    ) -> [CharacterListRanking] {
+        let distancesByCharacterID = Dictionary(
+            uniqueKeysWithValues: characters.compactMap {
+                character -> (UInt64, Float)? in
+                guard let distance = distance(
+                    from: referenceEmbedding,
+                    to: character.mergedEmbedding
+                ) else { return nil }
+                return (character.id, distance)
+            }
+        )
+        let sortedCharacters: [CharacterRecord]
         switch order {
         case .alphabetical:
-            return characters.sorted(by: areInAlphabeticalOrder)
+            sortedCharacters = characters.sorted(by: areInAlphabeticalOrder)
         case .similarity:
             guard referenceEmbedding.count == AppConstants.embeddingDimensions else {
-                return characters.sorted(by: areInAlphabeticalOrder)
+                sortedCharacters = characters.sorted(by: areInAlphabeticalOrder)
+                break
             }
-            let distancesByCharacterID: [UInt64: Float] = Dictionary(
-                uniqueKeysWithValues: characters.compactMap {
-                    character -> (UInt64, Float)? in
-                    guard let distance = distance(
-                        from: referenceEmbedding,
-                        to: character.mergedEmbedding
-                    ) else { return nil }
-                    return (character.id, distance)
-                }
-            )
-            return characters.sorted { lhs, rhs in
+            sortedCharacters = characters.sorted { lhs, rhs in
                 let lhsDistance = distancesByCharacterID[lhs.id]
                 let rhsDistance = distancesByCharacterID[rhs.id]
                 switch (lhsDistance, rhsDistance) {
@@ -191,6 +205,26 @@ enum CharacterListSorter {
                 }
             }
         }
+        return sortedCharacters.map { character in
+            CharacterListRanking(
+                character: character,
+                matchPercentage: distancesByCharacterID[character.id].map {
+                    Int(((1 - $0) * 100).rounded())
+                }
+            )
+        }
+    }
+
+    static func sorted(
+        _ characters: [CharacterRecord],
+        by order: CharacterListSortOrder,
+        referenceEmbedding: [Float]
+    ) -> [CharacterRecord] {
+        rankings(
+            characters,
+            by: order,
+            referenceEmbedding: referenceEmbedding
+        ).map(\.character)
     }
 
     static func referenceEmbedding(for heads: [HeadDetection]) -> [Float] {

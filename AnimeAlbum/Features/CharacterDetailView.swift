@@ -1,12 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct CharacterAlbumAsset: Identifiable {
-    var id: String { assetIdentifier }
-    let assetIdentifier: String
-    let heads: [HeadDetection]
-}
-
 struct CharacterDetailView: View {
     let store: AppStore
     let character: CharacterRecord
@@ -39,23 +33,7 @@ struct CharacterDetailView: View {
     }
 
     private var memberAssets: [CharacterAlbumAsset] {
-        var assetOrder: [String] = []
-        var headsByAsset: [String: [HeadDetection]] = [:]
-
-        for head in store.headsByCharacterID[character.id, default: []] {
-            if headsByAsset[head.assetIdentifier] == nil {
-                assetOrder.append(head.assetIdentifier)
-            }
-            headsByAsset[head.assetIdentifier, default: []].append(head)
-        }
-
-        return assetOrder.compactMap { assetIdentifier in
-            guard let heads = headsByAsset[assetIdentifier] else { return nil }
-            return CharacterAlbumAsset(
-                assetIdentifier: assetIdentifier,
-                heads: heads
-            )
-        }
+        store.assetsByCharacterID[character.id, default: []]
     }
 
     private var photoBrowserItems: [PhotoBrowserItem] {
@@ -145,15 +123,17 @@ struct CharacterDetailView: View {
                                         )
                                     }
                                     .background {
-                                        GeometryReader { proxy in
-                                            Color.clear.preference(
-                                                key: CharacterPhotoGridSelectionFramePreferenceKey.self,
-                                                value: [
-                                                    asset.assetIdentifier: proxy.frame(
-                                                        in: .global
-                                                    )
-                                                ]
-                                            )
+                                        if isSelecting {
+                                            GeometryReader { proxy in
+                                                Color.clear.preference(
+                                                    key: CharacterPhotoGridSelectionFramePreferenceKey.self,
+                                                    value: [
+                                                        asset.assetIdentifier: proxy.frame(
+                                                            in: .global
+                                                        )
+                                                    ]
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -163,6 +143,7 @@ struct CharacterDetailView: View {
                         .onPreferenceChange(
                             CharacterPhotoGridSelectionFramePreferenceKey.self
                         ) {
+                            guard selectionFrames != $0 else { return }
                             selectionFrames = $0
                         }
                         .background {
@@ -669,6 +650,7 @@ private struct CharacterHeroSlideshow: View {
                 return
             }
 
+            retainOnlyCurrentImage()
             let nextIndex = (currentIndex + 1) % assetIdentifiers.count
             await loadImage(at: nextIndex)
             guard !Task.isCancelled else { return }
@@ -691,6 +673,17 @@ private struct CharacterHeroSlideshow: View {
         )
         guard !Task.isCancelled, let image else { return }
         images[identifier] = image
+    }
+
+    @MainActor
+    private func retainOnlyCurrentImage() {
+        guard let currentAssetIdentifier else {
+            images.removeAll(keepingCapacity: true)
+            return
+        }
+        images = images[currentAssetIdentifier].map {
+            [currentAssetIdentifier: $0]
+        } ?? [:]
     }
 }
 

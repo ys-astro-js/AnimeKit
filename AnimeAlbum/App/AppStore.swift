@@ -18,6 +18,7 @@ final class AppStore {
     var unresolvedHeads: [HeadDetection] = []
     var headsByID: [UUID: HeadDetection] = [:]
     var headsByCharacterID: [UInt64: [HeadDetection]] = [:]
+    var assetsByCharacterID: [UInt64: [CharacterAlbumAsset]] = [:]
     var characterImageCounts: [UInt64: Int] = [:]
     var characterLabelsByID: [UInt64: String] = [:]
     var unresolvedClusters: [ClusterResult] = []

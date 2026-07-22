@@ -93,6 +93,23 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), [3, 2, 1])
     }
 
+    func testCharacterListRankingsReuseSimilarityForDisplay() {
+        let characters = [
+            makeCharacter(id: 1, label: "Far", embeddingIndex: 1),
+            makeCharacter(id: 2, label: "Zulu", embeddingIndex: 0),
+            makeCharacter(id: 3, label: "Alpha", embeddingIndex: 0),
+        ]
+
+        let rankings = CharacterListSorter.rankings(
+            characters,
+            by: .similarity,
+            referenceEmbedding: basisEmbedding(at: 0)
+        )
+
+        XCTAssertEqual(rankings.map(\.id), [3, 2, 1])
+        XCTAssertEqual(rankings.map(\.matchPercentage), [100, 100, 50])
+    }
+
     func testCharacterListSorterFallsBackToAlphabeticalWithoutReferenceEmbedding() {
         let characters = [
             makeCharacter(id: 1, label: "Zulu", embeddingIndex: 0),
