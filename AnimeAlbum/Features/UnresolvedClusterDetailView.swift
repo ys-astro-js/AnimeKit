@@ -13,6 +13,8 @@ struct UnresolvedClusterDetailView: View {
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var isDeleteConfirmationPresented = false
+    @State private var selectionFrames: [UUID: CGRect] = [:]
+    @State private var dragSelectionState: PhotoGridDragSelectionState?
     private let gridSpacing: CGFloat = 2
 
     private var columns: [GridItem] {
@@ -56,9 +58,33 @@ struct UnresolvedClusterDetailView: View {
                         onToggleSelection: { toggleHeadSelection(head.id) },
                         onOpen: { image in openPhoto(head, initialImage: image) }
                     )
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: PhotoGridSelectionFramePreferenceKey.self,
+                                value: [
+                                    head.id: proxy.frame(
+                                        in: .global
+                                    )
+                                ]
+                            )
+                        }
+                    }
                 }
             }
             .padding(.vertical, gridSpacing)
+            .onPreferenceChange(PhotoGridSelectionFramePreferenceKey.self) {
+                selectionFrames = $0
+            }
+            .background {
+                HorizontalPhotoSelectionInteraction(
+                    isEnabled: isSelecting,
+                    canBegin: { headIndex(at: $0) != nil },
+                    onBegan: updateDragSelection,
+                    onChanged: updateDragSelection,
+                    onEnded: { dragSelectionState = nil }
+                )
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("미등록 캐릭터")
@@ -105,18 +131,18 @@ struct UnresolvedClusterDetailView: View {
                         Label("삭제", systemImage: "trash")
                     }
                     .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+                    .confirmationDialog(
+                        "선택 항목 삭제",
+                        isPresented: $isDeleteConfirmationPresented,
+                        titleVisibility: .visible
+                    ) {
+                        Button("삭제", role: .destructive) {
+                            deleteSelection()
+                        }
+                        Button("취소", role: .cancel) {}
+                    }
                 }
             }
-        }
-        .confirmationDialog(
-            "선택 항목 삭제",
-            isPresented: $isDeleteConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            Button("삭제", role: .destructive) {
-                deleteSelection()
-            }
-            Button("취소", role: .cancel) {}
         }
         .unresolvedRegistrationBar(isPresented: !isSelecting) {
             registrationEditor
@@ -145,6 +171,50 @@ struct UnresolvedClusterDetailView: View {
             selectedHeadIDs.formIntersection(availableHeadIDs)
             if availableHeadIDs.isEmpty { dismiss() }
         }
+        .onChange(of: isSelecting) { _, _ in
+            dragSelectionState = nil
+        }
+    }
+
+    private func updateDragSelection(at location: CGPoint) {
+        guard isSelecting else { return }
+
+        guard let anchorIndex = dragSelectionState?.anchorIndex
+            ?? headIndex(at: location),
+              let currentIndex = headIndex(at: location),
+              members.indices.contains(anchorIndex) else { return }
+
+        let state = dragSelectionState ?? PhotoGridDragSelectionState(
+            anchorIndex: anchorIndex,
+            initialSelection: selectedHeadIDs,
+            shouldSelect: !selectedHeadIDs.contains(members[anchorIndex].id)
+        )
+        guard state.currentIndex != currentIndex else { return }
+
+        let lowerBound = min(state.anchorIndex, currentIndex)
+        let upperBound = max(state.anchorIndex, currentIndex)
+        let activeRange = Set(members[lowerBound...upperBound].map(\.id))
+        var selection = state.initialSelection
+        if state.shouldSelect {
+            selection.formUnion(activeRange)
+        } else {
+            selection.subtract(activeRange)
+        }
+
+        var updatedState = state
+        updatedState.currentIndex = currentIndex
+        dragSelectionState = updatedState
+        guard selection != selectedHeadIDs else { return }
+        performWithoutAnimation {
+            selectedHeadIDs = selection
+        }
+    }
+
+    private func headIndex(at location: CGPoint) -> Int? {
+        guard let headID = selectionFrames.first(where: { _, frame in
+            frame.contains(location)
+        })?.key else { return nil }
+        return members.firstIndex { $0.id == headID }
     }
 
     private func toggleHeadSelection(_ headID: UUID) {
@@ -272,6 +342,24 @@ struct UnresolvedClusterDetailView: View {
                 dismiss()
             }
         }
+    }
+}
+
+private struct PhotoGridDragSelectionState {
+    let anchorIndex: Int
+    let initialSelection: Set<UUID>
+    let shouldSelect: Bool
+    var currentIndex: Int?
+}
+
+private struct PhotoGridSelectionFramePreferenceKey: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+
+    static func reduce(
+        value: inout [UUID: CGRect],
+        nextValue: () -> [UUID: CGRect]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, newValue in newValue })
     }
 }
 

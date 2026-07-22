@@ -595,6 +595,11 @@ private struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
         knownIdentifier: String?
     ) async throws -> String { knownIdentifier ?? label }
 
+    func renameAlbum(
+        _ identifier: String,
+        to label: String
+    ) async throws {}
+
     func addAssets(
         _ assetIdentifiers: Set<String>,
         toAlbum identifier: String

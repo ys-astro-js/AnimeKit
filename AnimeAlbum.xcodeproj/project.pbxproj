@@ -61,6 +61,7 @@
 		B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */; };
 		B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* HeadAssignmentSheet.swift */; };
 		B10000000000000000000026 /* StatusCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* StatusCount.swift */; };
+		B10000000000000000000027 /* PhotoGridSelectionInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -135,6 +136,7 @@
 		A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalysisUnresolvedClusterDetailView.swift"; sourceTree = "<group>"; };
 		A10000000000000000000025 /* HeadAssignmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeadAssignmentSheet.swift"; sourceTree = "<group>"; };
 		A10000000000000000000026 /* StatusCount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatusCount.swift"; sourceTree = "<group>"; };
+		A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhotoGridSelectionInteraction.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -285,6 +287,7 @@
 				A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */,
 				A10000000000000000000025 /* HeadAssignmentSheet.swift */,
 				A10000000000000000000026 /* StatusCount.swift */,
+				A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */,
 				A10000000000000000000008 /* AnalysisStatusView.swift */,
 				A10000000000000000000009 /* CharacterDetailView.swift */,
 				A10000000000000000000010 /* CharacterPickerView.swift */,
@@ -535,6 +538,7 @@
 				B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */,
 				B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */,
 				B10000000000000000000026 /* StatusCount.swift in Sources */,
+				B10000000000000000000027 /* PhotoGridSelectionInteraction.swift in Sources */,
 				B10000000000000000000007 /* AnalysisReviewComponents.swift in Sources */,
 				B10000000000000000000008 /* AnalysisStatusView.swift in Sources */,
 				B10000000000000000000009 /* CharacterDetailView.swift in Sources */,

@@ -211,6 +211,22 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return identifier
     }
 
+    func renameAlbum(_ identifier: String, to label: String) async throws {
+        guard await authorizationStatus() == .full else {
+            throw AnalysisError.fullPhotoAccessRequired
+        }
+        guard let album = PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [identifier],
+            options: nil
+        ).firstObject else {
+            throw AnalysisError.invalidModelOutput("시스템 앨범 식별자")
+        }
+        let title = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCollectionChangeRequest(for: album)?.title = title
+        }
+    }
+
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws {
         guard !assetIdentifiers.isEmpty else { return }
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(assetIdentifiers), options: nil)

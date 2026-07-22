@@ -110,5 +110,50 @@ extension AppStore {
         await refreshUnresolvedClusters()
     }
 
-}
+    func renameCharacter(_ characterID: UInt64, to proposedLabel: String) async -> Bool {
+        let label = proposedLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isBusy,
+              !label.isEmpty,
+              var character = characters.first(where: { $0.id == characterID }) else {
+            return false
+        }
+        let hasDuplicateLabel = characters.contains {
+            $0.id != characterID
+                && $0.label.compare(
+                    label,
+                    options: [.caseInsensitive, .diacriticInsensitive]
+                ) == .orderedSame
+        }
+        guard !hasDuplicateLabel else {
+            errorMessage = "이미 등록된 이름입니다."
+            return false
+        }
+        guard character.label != label else { return true }
 
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        let previousLabel = character.label
+        do {
+            if let albumIdentifier = character.albumIdentifier {
+                try await photos.renameAlbum(albumIdentifier, to: label)
+            }
+            character.label = label
+            _ = try await repository.saveCharacters([character])
+            await reloadPersistedData()
+            return true
+        } catch {
+            if let albumIdentifier = character.albumIdentifier {
+                try? await photos.renameAlbum(albumIdentifier, to: previousLabel)
+            }
+            errorMessage = "앨범 이름 변경 실패: \(error.localizedDescription)"
+            await reloadPersistedData()
+            return false
+        }
+    }
+
+}

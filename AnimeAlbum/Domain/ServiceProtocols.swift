@@ -46,6 +46,7 @@ protocol PhotoLibraryService: Sendable {
     func stopCachingImages(for assetIdentifiers: [String]) async
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage?
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
+    func renameAlbum(_ identifier: String, to label: String) async throws
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws
     func removeAssets(_ assetIdentifiers: Set<String>, fromAlbum identifier: String) async throws
     func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String>

@@ -95,17 +95,17 @@ struct UnresolvedView: View {
                 .opacity(isSelecting ? 1 : 0)
                 .allowsHitTesting(isSelecting)
                 .accessibilityHidden(!isSelecting)
+                .confirmationDialog(
+                    "선택한 미등록 캐릭터 삭제",
+                    isPresented: $isDeleteConfirmationPresented,
+                    titleVisibility: .visible
+                ) {
+                    Button("삭제", role: .destructive) {
+                        deleteSelection()
+                    }
+                    Button("취소", role: .cancel) {}
+                }
             }
-        }
-        .confirmationDialog(
-            "선택한 미등록 캐릭터 삭제",
-            isPresented: $isDeleteConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            Button("삭제", role: .destructive) {
-                deleteSelection()
-            }
-            Button("취소", role: .cancel) {}
         }
         .onChange(of: Set(store.unresolvedClusters.map(\.id))) {
             _, availableClusterIDs in
