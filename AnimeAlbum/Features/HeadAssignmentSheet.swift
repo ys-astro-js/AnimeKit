@@ -6,29 +6,34 @@ struct HeadAssignmentSheet: View {
     @Environment(\.dismiss) private var dismiss
     let request: HeadAssignmentRequest
     @State private var isSaving = false
+    @State private var sortOrder = CharacterListSortOrder.similarity
+    @State private var isAddCharacterAlertPresented = false
+    @State private var newCharacterLabel = ""
 
     var body: some View {
+        let referenceEmbedding = CharacterListSorter.referenceEmbedding(
+            for: selectedHeads
+        )
+        let sortedCharacters = CharacterListSorter.sorted(
+            store.characters,
+            by: sortOrder,
+            referenceEmbedding: referenceEmbedding
+        )
+
         NavigationStack {
             List {
-                Button {
-                    assign(to: nil)
-                } label: {
-                    assignmentLabel(
-                        title: "미등록",
-                        systemImage: "person.crop.circle.badge.questionmark",
-                        characterID: nil
-                    )
-                }
-                .buttonStyle(.plain)
-
                 Section("캐릭터") {
-                    ForEach(store.characters) { character in
+                    ForEach(sortedCharacters) { character in
                         Button {
                             assign(to: character.id)
                         } label: {
                             CharacterAssignmentRow(
                                 store: store,
                                 character: character,
+                                matchPercentage: CharacterListSorter.matchPercentage(
+                                    referenceEmbedding: referenceEmbedding,
+                                    candidateEmbedding: character.mergedEmbedding
+                                ),
                                 isSelected: selectedCharacterID == character.id
                             )
                         }
@@ -40,9 +45,78 @@ struct HeadAssignmentSheet: View {
             .navigationTitle("캐릭터 변경")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("닫기") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("닫기", systemImage: "xmark")
+                    }
                 }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        assign(to: nil)
+                    } label: {
+                        Label(
+                            "미등록",
+                            systemImage: isUnregisteredSelected
+                                ? "checkmark"
+                                : "person.crop.circle.badge.questionmark"
+                        )
+                    }
+                    .disabled(isSaving || isUnregisteredSelected)
+
+                    Button {
+                        newCharacterLabel = ""
+                        isAddCharacterAlertPresented = true
+                    } label: {
+                        Label("캐릭터 추가", systemImage: "plus")
+                    }
+                    .disabled(isSaving)
+                }
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .bottomBar) {
+                        Menu {
+                            Picker("정렬", selection: $sortOrder) {
+                                ForEach(CharacterListSortOrder.allCases) { order in
+                                    Text(order.title).tag(order)
+                                }
+                            }
+                        } label: {
+                            Label("정렬", systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Menu {
+                            Picker("정렬", selection: $sortOrder) {
+                                ForEach(CharacterListSortOrder.allCases) { order in
+                                    Text(order.title).tag(order)
+                                }
+                            }
+                        } label: {
+                            Label("정렬", systemImage: "arrow.up.arrow.down")
+                        }
+                        Spacer()
+                    }
+                }
+            }
+            .alert(
+                "캐릭터 추가",
+                isPresented: $isAddCharacterAlertPresented
+            ) {
+                TextField("캐릭터 이름", text: $newCharacterLabel)
+                Button("취소", role: .cancel) {}
+                Button("추가") {
+                    registerCharacter()
+                }
+                .disabled(
+                    newCharacterLabel
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .isEmpty
+                )
+            } message: {
+                Text("선택한 사진을 새 캐릭터 앨범으로 분류합니다.")
             }
             .overlay {
                 if isSaving {
@@ -84,26 +158,6 @@ struct HeadAssignmentSheet: View {
             && selectedHeads.allSatisfy { $0.characterID == nil }
     }
 
-    private func assignmentLabel(
-        title: String,
-        systemImage: String,
-        characterID: UInt64?
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.title2)
-                .frame(width: 52, height: 52)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            Text(title)
-            Spacer()
-            if characterID == nil && isUnregisteredSelected {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(Color.accentColor)
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
     private func assign(to characterID: UInt64?) {
         isSaving = true
         Task {
@@ -113,11 +167,26 @@ struct HeadAssignmentSheet: View {
             }
         }
     }
+
+    private func registerCharacter() {
+        isSaving = true
+        let label = newCharacterLabel
+        Task {
+            defer { isSaving = false }
+            if await store.registerCharacter(
+                headIDs: request.headIDs,
+                label: label
+            ) {
+                dismiss()
+            }
+        }
+    }
 }
 
 struct CharacterAssignmentRow: View {
     let store: AppStore
     let character: CharacterRecord
+    let matchPercentage: Int?
     let isSelected: Bool
 
     private var representative: HeadDetection? {
@@ -144,6 +213,12 @@ struct CharacterAssignmentRow: View {
 
             Text(character.label)
             Spacer()
+            if let matchPercentage {
+                Text("\(matchPercentage)% 일치")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
             if isSelected {
                 Image(systemName: "checkmark")
                     .foregroundStyle(Color.accentColor)

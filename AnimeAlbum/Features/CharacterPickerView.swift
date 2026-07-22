@@ -13,33 +13,113 @@ struct ExistingCharacterPickerView: View {
     let request: ClusterSelectionRequest
     let onAssigned: () -> Void
     @State private var assigningCharacterID: UInt64?
+    @State private var sortOrder = CharacterListSortOrder.similarity
+    @State private var isAddingCharacter = false
+    @State private var isAddCharacterAlertPresented = false
+    @State private var newCharacterLabel = ""
 
     var body: some View {
+        let referenceEmbedding = CharacterListSorter.referenceEmbedding(
+            for: request.headIDs.compactMap { store.headsByID[$0] }
+        )
+        let sortedCharacters = CharacterListSorter.sorted(
+            store.characters,
+            by: sortOrder,
+            referenceEmbedding: referenceEmbedding
+        )
+
         NavigationStack {
-            List(store.characters) { character in
-                Button {
-                    assign(to: character.id)
-                } label: {
-                    ExistingCharacterRow(
-                        store: store,
-                        character: character,
-                        isAssigning: assigningCharacterID == character.id
-                    )
+            List {
+                Section("캐릭터") {
+                    ForEach(sortedCharacters) { character in
+                        Button {
+                            assign(to: character.id)
+                        } label: {
+                            ExistingCharacterRow(
+                                store: store,
+                                character: character,
+                                matchPercentage: CharacterListSorter.matchPercentage(
+                                    referenceEmbedding: referenceEmbedding,
+                                    candidateEmbedding: character.mergedEmbedding
+                                ),
+                                isAssigning: assigningCharacterID == character.id
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSaving)
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(assigningCharacterID != nil || store.isBusy)
             }
             .navigationTitle("기존 앨범에 추가")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("닫기") {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
                         dismiss()
+                    } label: {
+                        Label("닫기", systemImage: "xmark")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        newCharacterLabel = ""
+                        isAddCharacterAlertPresented = true
+                    } label: {
+                        Label("캐릭터 추가", systemImage: "plus")
+                    }
+                    .disabled(isSaving)
+                }
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .bottomBar) {
+                        Menu {
+                            Picker("정렬", selection: $sortOrder) {
+                                ForEach(CharacterListSortOrder.allCases) { order in
+                                    Text(order.title).tag(order)
+                                }
+                            }
+                        } label: {
+                            Label("정렬", systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Menu {
+                            Picker("정렬", selection: $sortOrder) {
+                                ForEach(CharacterListSortOrder.allCases) { order in
+                                    Text(order.title).tag(order)
+                                }
+                            }
+                        } label: {
+                            Label("정렬", systemImage: "arrow.up.arrow.down")
+                        }
+                        Spacer()
                     }
                 }
             }
+            .alert(
+                "캐릭터 추가",
+                isPresented: $isAddCharacterAlertPresented
+            ) {
+                TextField("캐릭터 이름", text: $newCharacterLabel)
+                Button("취소", role: .cancel) {}
+                Button("추가") {
+                    registerCharacter()
+                }
+                .disabled(
+                    newCharacterLabel
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .isEmpty
+                )
+            } message: {
+                Text("선택한 사진을 새 캐릭터 앨범에 추가합니다.")
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var isSaving: Bool {
+        assigningCharacterID != nil || isAddingCharacter || store.isBusy
     }
 
     private func assign(to characterID: UInt64) {
@@ -57,11 +137,29 @@ struct ExistingCharacterPickerView: View {
             }
         }
     }
+
+    private func registerCharacter() {
+        isAddingCharacter = true
+        let label = newCharacterLabel
+        Task {
+            if await store.registerUnresolvedCluster(
+                request.clusterID,
+                headIDs: request.headIDs,
+                label: label
+            ) {
+                dismiss()
+                onAssigned()
+            } else {
+                isAddingCharacter = false
+            }
+        }
+    }
 }
 
 private struct ExistingCharacterRow: View {
     let store: AppStore
     let character: CharacterRecord
+    let matchPercentage: Int?
     let isAssigning: Bool
 
     private var representative: HeadDetection? {
@@ -91,6 +189,13 @@ private struct ExistingCharacterRow: View {
 
             Spacer()
 
+            if let matchPercentage {
+                Text("\(matchPercentage)% 일치")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
             if isAssigning {
                 ProgressView()
             }
@@ -98,4 +203,3 @@ private struct ExistingCharacterRow: View {
         .contentShape(Rectangle())
     }
 }
-

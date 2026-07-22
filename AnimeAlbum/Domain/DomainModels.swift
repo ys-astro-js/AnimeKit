@@ -139,6 +139,107 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     var memberHeadIDs: [UUID]
 }
 
+enum CharacterListSortOrder: String, CaseIterable, Identifiable {
+    case similarity
+    case alphabetical
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .alphabetical: "가나다순"
+        case .similarity: "유사도순"
+        }
+    }
+}
+
+enum CharacterListSorter {
+    static func sorted(
+        _ characters: [CharacterRecord],
+        by order: CharacterListSortOrder,
+        referenceEmbedding: [Float]
+    ) -> [CharacterRecord] {
+        switch order {
+        case .alphabetical:
+            return characters.sorted(by: areInAlphabeticalOrder)
+        case .similarity:
+            guard referenceEmbedding.count == AppConstants.embeddingDimensions else {
+                return characters.sorted(by: areInAlphabeticalOrder)
+            }
+            let distancesByCharacterID: [UInt64: Float] = Dictionary(
+                uniqueKeysWithValues: characters.compactMap {
+                    character -> (UInt64, Float)? in
+                    guard let distance = distance(
+                        from: referenceEmbedding,
+                        to: character.mergedEmbedding
+                    ) else { return nil }
+                    return (character.id, distance)
+                }
+            )
+            return characters.sorted { lhs, rhs in
+                let lhsDistance = distancesByCharacterID[lhs.id]
+                let rhsDistance = distancesByCharacterID[rhs.id]
+                switch (lhsDistance, rhsDistance) {
+                case let (lhsDistance?, rhsDistance?) where lhsDistance != rhsDistance:
+                    return lhsDistance < rhsDistance
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                default:
+                    return areInAlphabeticalOrder(lhs, rhs)
+                }
+            }
+        }
+    }
+
+    static func referenceEmbedding(for heads: [HeadDetection]) -> [Float] {
+        let embeddings = heads
+            .map(\.embedding)
+            .filter { $0.count == AppConstants.embeddingDimensions }
+        return VectorMath.mergeCCIP(embeddings)
+    }
+
+    static func matchPercentage(
+        referenceEmbedding: [Float],
+        candidateEmbedding: [Float]
+    ) -> Int? {
+        guard let distance = distance(
+            from: referenceEmbedding,
+            to: candidateEmbedding
+        ) else { return nil }
+        return Int(((1 - distance) * 100).rounded())
+    }
+
+    private static func distance(
+        from referenceEmbedding: [Float],
+        to candidateEmbedding: [Float]
+    ) -> Float? {
+        guard referenceEmbedding.count == AppConstants.embeddingDimensions,
+              candidateEmbedding.count == referenceEmbedding.count,
+              VectorMath.l2Norm(referenceEmbedding) > .ulpOfOne,
+              VectorMath.l2Norm(candidateEmbedding) > .ulpOfOne else {
+            return nil
+        }
+        let distance = VectorMath.ccipDistance(
+            referenceEmbedding,
+            candidateEmbedding
+        )
+        return distance.isFinite ? distance : nil
+    }
+
+    private static func areInAlphabeticalOrder(
+        _ lhs: CharacterRecord,
+        _ rhs: CharacterRecord
+    ) -> Bool {
+        let comparison = lhs.label.localizedStandardCompare(rhs.label)
+        if comparison == .orderedSame {
+            return lhs.id < rhs.id
+        }
+        return comparison == .orderedAscending
+    }
+}
+
 struct AnalysisProgress: Equatable, Sendable {
     var total = 0
     var processed = 0

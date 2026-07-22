@@ -60,6 +60,82 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.id), [unresolvedID])
     }
 
+    func testCharacterListSorterSortsAlphabetically() {
+        let characters = [
+            makeCharacter(id: 1, label: "Charlie", embeddingIndex: 0),
+            makeCharacter(id: 2, label: "Alpha", embeddingIndex: 1),
+            makeCharacter(id: 3, label: "Bravo", embeddingIndex: 2),
+        ]
+
+        let sorted = CharacterListSorter.sorted(
+            characters,
+            by: .alphabetical,
+            referenceEmbedding: []
+        )
+
+        XCTAssertEqual(sorted.map(\.id), [2, 3, 1])
+    }
+
+    func testCharacterListSorterSortsBySimilarityThenAlphabetically() {
+        let characters = [
+            makeCharacter(id: 1, label: "Far", embeddingIndex: 1),
+            makeCharacter(id: 2, label: "Zulu", embeddingIndex: 0),
+            makeCharacter(id: 3, label: "Alpha", embeddingIndex: 0),
+        ]
+        let referenceEmbedding = basisEmbedding(at: 0)
+
+        let sorted = CharacterListSorter.sorted(
+            characters,
+            by: .similarity,
+            referenceEmbedding: referenceEmbedding
+        )
+
+        XCTAssertEqual(sorted.map(\.id), [3, 2, 1])
+    }
+
+    func testCharacterListSorterFallsBackToAlphabeticalWithoutReferenceEmbedding() {
+        let characters = [
+            makeCharacter(id: 1, label: "Zulu", embeddingIndex: 0),
+            makeCharacter(id: 2, label: "Alpha", embeddingIndex: 1),
+        ]
+
+        let sorted = CharacterListSorter.sorted(
+            characters,
+            by: .similarity,
+            referenceEmbedding: []
+        )
+
+        XCTAssertEqual(sorted.map(\.id), [2, 1])
+    }
+
+    func testCharacterMatchPercentageUsesCCIPSimilarityScale() {
+        let reference = basisEmbedding(at: 0)
+
+        XCTAssertEqual(
+            CharacterListSorter.matchPercentage(
+                referenceEmbedding: reference,
+                candidateEmbedding: reference
+            ),
+            100
+        )
+        XCTAssertEqual(
+            CharacterListSorter.matchPercentage(
+                referenceEmbedding: reference,
+                candidateEmbedding: basisEmbedding(at: 1)
+            ),
+            50
+        )
+    }
+
+    func testCharacterMatchPercentageRejectsInvalidEmbedding() {
+        XCTAssertNil(
+            CharacterListSorter.matchPercentage(
+                referenceEmbedding: [],
+                candidateEmbedding: basisEmbedding(at: 0)
+            )
+        )
+    }
+
     func testBoundingBoxMappingAccountsForAspectFitLetterboxing() {
         let box = NormalizedBox(minX: 0.25, minY: 0.2, maxX: 0.75, maxY: 0.8)
         let rect = ImageGeometry.displayedRect(
@@ -335,5 +411,30 @@ final class DomainModelTests: XCTestCase {
         XCTAssertTrue(snapshot.heads.isEmpty)
         XCTAssertTrue(snapshot.photos.isEmpty)
         XCTAssertEqual(storedCursor, resetCursor)
+    }
+
+    private func makeCharacter(
+        id: UInt64,
+        label: String,
+        embeddingIndex: Int
+    ) -> CharacterRecord {
+        CharacterRecord(
+            id: id,
+            label: label,
+            representativeAssetIdentifier: "asset-\(id)",
+            representativeHeadID: UUID(),
+            mergedEmbedding: basisEmbedding(at: embeddingIndex),
+            albumIdentifier: nil,
+            memberHeadIDs: []
+        )
+    }
+
+    private func basisEmbedding(at index: Int) -> [Float] {
+        var embedding = [Float](
+            repeating: 0,
+            count: AppConstants.embeddingDimensions
+        )
+        embedding[index] = 1
+        return embedding
     }
 }

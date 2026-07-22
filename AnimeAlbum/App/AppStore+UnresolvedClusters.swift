@@ -172,24 +172,42 @@ extension AppStore {
         headIDs selectedHeadIDs: Set<UUID>,
         label: String
     ) async -> Bool {
+        guard let cluster = unresolvedClusters.first(where: {
+            $0.id == clusterID
+        }) else { return false }
+        let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
+        let unresolvedHeadIDs = Set(
+            heads.lazy
+                .filter { $0.characterID == nil }
+                .map(\.id)
+        )
+        return await registerCharacter(
+            headIDs: headIDs.intersection(unresolvedHeadIDs),
+            label: label
+        )
+    }
+
+    func registerCharacter(
+        headIDs selectedHeadIDs: Set<UUID>,
+        label: String
+    ) async -> Bool {
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isBusy, !label.isEmpty,
-              !characters.contains(where: {
-                  $0.label.compare(label, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-              }),
-              let cluster = unresolvedClusters.first(where: { $0.id == clusterID }) else {
-            if !label.isEmpty,
-               characters.contains(where: {
-                   $0.label.compare(label, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
-               }) {
+        let hasDuplicateLabel = characters.contains {
+            $0.label.compare(
+                label,
+                options: [.caseInsensitive, .diacriticInsensitive]
+            ) == .orderedSame
+        }
+        guard !isBusy,
+              !label.isEmpty,
+              !hasDuplicateLabel else {
+            if !label.isEmpty, hasDuplicateLabel {
                 errorMessage = "이미 등록된 이름입니다."
             }
             return false
         }
-        let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
         let members = heads.filter {
-            headIDs.contains($0.id)
-                && $0.characterID == nil
+            selectedHeadIDs.contains($0.id)
                 && $0.embedding.count == AppConstants.embeddingDimensions
         }
         guard !members.isEmpty else { return false }
@@ -201,6 +219,8 @@ extension AppStore {
             scheduleQueuedSyncIfNeeded()
         }
         do {
+            let previousCharacterIDs = Set(members.compactMap(\.characterID))
+            let assetIdentifiers = Set(members.map(\.assetIdentifier))
             let distances = try await inference.pairwiseDistances(
                 for: members.map(\.embedding)
             )
@@ -214,7 +234,7 @@ extension AppStore {
                 knownIdentifier: nil
             )
             try await photos.addAssets(
-                Set(members.map(\.assetIdentifier)),
+                assetIdentifiers,
                 toAlbum: albumID
             )
             var character = CharacterRecord(
@@ -235,11 +255,16 @@ extension AppStore {
                 }
             )
             try await repository.replaceCharacterAssignments(assignments)
-            await reloadPersistedData()
-            await refreshUnresolvedClusters()
+            try await finishReassignment(
+                assetIdentifiers: assetIdentifiers,
+                previousCharacterIDs: previousCharacterIDs,
+                characterID: character.id
+            )
             return true
         } catch {
             errorMessage = error.localizedDescription
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
             return false
         }
     }
@@ -271,4 +296,3 @@ extension AppStore {
     }
 
 }
-
