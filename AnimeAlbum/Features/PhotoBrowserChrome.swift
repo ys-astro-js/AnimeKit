@@ -40,8 +40,13 @@ struct ReviewPhotoBrowserTitleView: View {
         .frame(height: 44)
     }
 
+    @ViewBuilder
     private var titleSurface: some View {
-        title.background(.thinMaterial, in: Capsule())
+        if #available(iOS 26.0, *) {
+            title.glassEffect(in: .capsule)
+        } else {
+            title.background(.thinMaterial, in: Capsule())
+        }
     }
 }
 
@@ -68,7 +73,6 @@ final class ReviewPhotoBrowserTitleContainer: UIView {
 final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
     private let model: ReviewPhotoBrowserChromeModel
     private let navigationBar = UINavigationBar()
-    private let navigationItem = UINavigationItem()
     private let titleContainer = ReviewPhotoBrowserTitleContainer()
     private var titleHostingController: UIHostingController<ReviewPhotoBrowserTitleView>?
     private weak var browserView: UIView?
@@ -98,16 +102,31 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         ])
 
         browserView = browser.view
-        if #available(iOS 26.0, *) {
-            updateNativeTitle(for: model.pageIndex)
-        } else {
-            installLegacyTitle(in: browser)
-            configureLegacyNavigationBarAppearance()
-        }
+        let host = UIHostingController(rootView: makeTitleView(for: model.pageIndex))
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        browser.addChild(host)
+        titleContainer.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: titleContainer.topAnchor),
+            host.view.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: titleContainer.trailingAnchor),
+            host.view.bottomAnchor.constraint(equalTo: titleContainer.bottomAnchor)
+        ])
+        host.didMove(toParent: browser)
 
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
+        navigationBar.standardAppearance = appearance
+        navigationBar.scrollEdgeAppearance = appearance
+        navigationBar.compactAppearance = appearance
         navigationBar.tintColor = .label
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
 
+        let navigationItem = UINavigationItem()
         let closeItem = UIBarButtonItem(
             image: UIImage(systemName: "chevron.left"),
             style: .plain,
@@ -116,6 +135,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         )
         closeItem.accessibilityLabel = "닫기"
         navigationItem.leftBarButtonItem = closeItem
+        navigationItem.titleView = titleContainer
 
         let changeItem = UIBarButtonItem(
             image: UIImage(systemName: "arrow.triangle.2.circlepath"),
@@ -134,6 +154,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
 
+        titleHostingController = host
         browser.view.layoutIfNeeded()
         updateTitleSize()
     }
@@ -170,65 +191,18 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func updateTitle(for pageIndex: Int) {
         model.pageIndex = pageIndex
-        if #available(iOS 26.0, *) {
-            updateNativeTitle(for: pageIndex)
-        } else {
-            titleHostingController?.rootView = makeTitleView(for: pageIndex)
-        }
+        titleHostingController?.rootView = makeTitleView(for: pageIndex)
         updateTitleSize()
         navigationBar.setNeedsLayout()
     }
 
-    @available(iOS 26.0, *)
-    private func updateNativeTitle(for pageIndex: Int) {
-        navigationItem.title = displayedName(for: pageIndex)
-        navigationItem.subtitle = displayedPosition(for: pageIndex)
-    }
-
-    private func installLegacyTitle(in browser: JXPhotoBrowserViewController) {
-        let host = UIHostingController(rootView: makeTitleView(for: model.pageIndex))
-        host.view.backgroundColor = .clear
-        host.view.isUserInteractionEnabled = false
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        browser.addChild(host)
-        titleContainer.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: titleContainer.topAnchor),
-            host.view.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: titleContainer.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: titleContainer.bottomAnchor)
-        ])
-        host.didMove(toParent: browser)
-        navigationItem.titleView = titleContainer
-        titleHostingController = host
-    }
-
-    private func configureLegacyNavigationBarAppearance() {
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = .clear
-        appearance.shadowColor = .clear
-        navigationBar.standardAppearance = appearance
-        navigationBar.scrollEdgeAppearance = appearance
-        navigationBar.compactAppearance = appearance
-    }
-
     private func makeTitleView(for pageIndex: Int) -> ReviewPhotoBrowserTitleView {
+        let name = model.labels.indices.contains(pageIndex) ? model.labels[pageIndex] : "미등록"
+        let displayedIndex = model.labels.isEmpty ? 0 : min(max(pageIndex + 1, 1), model.labels.count)
         return ReviewPhotoBrowserTitleView(
-            name: displayedName(for: pageIndex),
-            position: displayedPosition(for: pageIndex)
+            name: name,
+            position: "\(displayedIndex)/\(model.labels.count)"
         )
-    }
-
-    private func displayedName(for pageIndex: Int) -> String {
-        model.labels.indices.contains(pageIndex) ? model.labels[pageIndex] : "미등록"
-    }
-
-    private func displayedPosition(for pageIndex: Int) -> String {
-        let displayedIndex = model.labels.isEmpty
-            ? 0
-            : min(max(pageIndex + 1, 1), model.labels.count)
-        return "\(displayedIndex)/\(model.labels.count)"
     }
 
     private func updateTitleSize() {

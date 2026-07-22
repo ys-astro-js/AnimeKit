@@ -53,11 +53,17 @@ struct HeadAssignmentSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    @ViewBuilder
     private var savingIndicator: some View {
-        ProgressView()
-            .controlSize(.large)
-            .padding(20)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        if #available(iOS 26.0, *) {
+            ProgressView()
+                .padding(20)
+                .glassEffect(in: .rect(cornerRadius: 16))
+        } else {
+            ProgressView()
+                .padding(20)
+                .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        }
     }
 
     private var selectedCharacterID: UInt64? {

@@ -13,21 +13,6 @@ struct AlbumsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if !store.unresolvedHeads.isEmpty {
-                        NavigationLink {
-                            UnresolvedView(store: store)
-                        } label: {
-                            UnresolvedBannerView(
-                                count: store.unresolvedClusters.isEmpty
-                                    ? nil
-                                    : store.unresolvedClusters.count,
-                                isLoading: store.isClusteringUnresolved
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal)
-                    }
-
                     if store.characters.isEmpty {
                         ContentUnavailableView("아직 앨범이 없습니다", systemImage: "photo.stack")
                             .padding(.top, 80)
@@ -75,6 +60,24 @@ struct AlbumsView: View {
                     }
                 }
 
+                if !store.unresolvedHeads.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            UnresolvedView(store: store)
+                        } label: {
+                            Label(
+                                "미등록 캐릭터",
+                                systemImage: "person.crop.circle.badge.questionmark"
+                            )
+                        }
+                        .badge(store.unresolvedClusters.count)
+                    }
+
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     PhotosPicker(
                         selection: $selectedItems,
@@ -83,7 +86,7 @@ struct AlbumsView: View {
                         matching: .images,
                         photoLibrary: .shared()
                     ) {
-                        Label("사진 추가", systemImage: "photo.badge.plus")
+                        Label("사진 추가", systemImage: "plus")
                     }
                     .disabled(store.isBusy)
                 }
@@ -230,39 +233,5 @@ private struct CharacterAlbumCard: View {
         .frame(height: 72)
         .frame(minWidth: 0, maxWidth: .infinity)
         .accessibilityHidden(true)
-    }
-}
-private struct UnresolvedBannerView: View {
-    let count: Int?
-    let isLoading: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.badge.questionmark")
-                .font(.title2)
-                .foregroundStyle(.orange)
-            if let count {
-                Text("미등록 캐릭터 \(count)명")
-                    .font(.headline)
-            } else {
-                Text("미등록 캐릭터")
-                    .font(.headline)
-            }
-            Spacer()
-            if isLoading {
-                ProgressView()
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(16)
-        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(.orange.opacity(0.35), lineWidth: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 16))
     }
 }

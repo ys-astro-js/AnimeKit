@@ -197,15 +197,26 @@ struct UnresolvedClusterDetailView: View {
     @ViewBuilder
     private var registrationEditor: some View {
         if #available(iOS 26.0, *) {
-            HStack(spacing: 8) {
-                registrationTextField
-                    .textFieldStyle(.roundedBorder)
-                    .frame(height: Self.registrationControlHeight)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 12) {
+                    registrationTextField
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 18)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: Self.registrationControlHeight,
+                            maxHeight: Self.registrationControlHeight
+                        )
+                        .glassEffect(
+                            .regular.interactive(),
+                            in: .capsule
+                        )
 
-                registrationButton
-                    .buttonStyle(.glassProminent)
+                    registrationButton
+                        .buttonStyle(.glassProminent)
+                }
+                .controlSize(.large)
             }
-            .controlSize(.large)
         } else {
             HStack(spacing: 8) {
                 registrationTextField
