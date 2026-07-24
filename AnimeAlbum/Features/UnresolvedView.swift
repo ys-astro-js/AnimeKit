@@ -2,6 +2,7 @@ import SwiftUI
 
 struct UnresolvedView: View {
     let store: AppStore
+    @Binding var isBottomToolbarPresented: Bool
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
@@ -52,64 +53,117 @@ struct UnresolvedView: View {
                 }
             }
         }
-        .navigationTitle("미등록 캐릭터")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("미등록")
+        .navigationBarTitleDisplayMode(.large)
         .navigationDestination(item: $navigationCluster) { cluster in
             UnresolvedClusterDetailView(
                 store: store,
-                cluster: cluster
+                cluster: cluster,
+                isBottomToolbarPresented: $isBottomToolbarPresented
             )
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(isSelecting ? "완료" : "선택") {
-                    performWithoutAnimation {
-                        isSelecting.toggle()
-                        if !isSelecting {
-                            selectedClusterIDs.removeAll()
-                        }
-                    }
-                }
-                .disabled(store.unresolvedClusters.isEmpty || store.isBusy)
+                selectionModeButton
             }
 
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    mergeSelection()
-                } label: {
-                    Label("병합", systemImage: "square.stack.3d.up")
-                }
-                .disabled(selectedClusterIDs.count < 2 || store.isBusy)
-                .opacity(isSelecting ? 1 : 0)
-                .allowsHitTesting(isSelecting)
-                .accessibilityHidden(!isSelecting)
-
-                Spacer()
-
-                Button(role: .destructive) {
-                    isDeleteConfirmationPresented = true
-                } label: {
-                    Label("삭제", systemImage: "trash")
-                }
-                .disabled(selectedClusterIDs.isEmpty || store.isBusy)
-                .opacity(isSelecting ? 1 : 0)
-                .allowsHitTesting(isSelecting)
-                .accessibilityHidden(!isSelecting)
-                .confirmationDialog(
-                    "선택한 미등록 캐릭터 삭제",
-                    isPresented: $isDeleteConfirmationPresented,
-                    titleVisibility: .visible
-                ) {
-                    Button("삭제", role: .destructive) {
-                        deleteSelection()
+            if isSelecting {
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(
+                        id: "merge-selected-clusters",
+                        placement: .bottomBar
+                    ) {
+                        mergeSelectionButton
                     }
-                    Button("취소", role: .cancel) {}
+
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                    ToolbarItem(
+                        id: "delete-selected-clusters",
+                        placement: .bottomBar
+                    ) {
+                        deleteSelectionButton
+                    }
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        mergeSelectionButton
+                        Spacer()
+                        deleteSelectionButton
+                    }
                 }
             }
+        }
+        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: isSelecting, initial: true) { _, isSelecting in
+            isBottomToolbarPresented = isSelecting
+        }
+        .onDisappear {
+            isBottomToolbarPresented = false
         }
         .onChange(of: Set(store.unresolvedClusters.map(\.id))) {
             _, availableClusterIDs in
             selectedClusterIDs.formIntersection(availableClusterIDs)
+        }
+    }
+
+    @ViewBuilder
+    private var selectionModeButton: some View {
+        if isSelecting {
+            if #available(iOS 26.0, *) {
+                Button(role: .close) {
+                    toggleSelecting()
+                } label: {
+                    Label("선택 종료", systemImage: "xmark")
+                }
+            } else {
+                Button {
+                    toggleSelecting()
+                } label: {
+                    Label("선택 종료", systemImage: "xmark")
+                }
+            }
+        } else {
+            Button("선택") {
+                toggleSelecting()
+            }
+            .disabled(store.unresolvedClusters.isEmpty || store.isBusy)
+        }
+    }
+
+    private var mergeSelectionButton: some View {
+        Button {
+            mergeSelection()
+        } label: {
+            Label("병합", systemImage: "square.stack.3d.up")
+        }
+        .disabled(selectedClusterIDs.count < 2 || store.isBusy)
+    }
+
+    private var deleteSelectionButton: some View {
+        Button(role: .destructive) {
+            isDeleteConfirmationPresented = true
+        } label: {
+            Label("삭제", systemImage: "trash")
+        }
+        .disabled(selectedClusterIDs.isEmpty || store.isBusy)
+        .confirmationDialog(
+            "선택한 미등록 캐릭터 삭제",
+            isPresented: $isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("삭제", role: .destructive) {
+                deleteSelection()
+            }
+            Button("취소", role: .cancel) {}
+        }
+    }
+
+    private func toggleSelecting() {
+        performWithoutAnimation {
+            isSelecting.toggle()
+            if !isSelecting {
+                selectedClusterIDs.removeAll()
+            }
         }
     }
 

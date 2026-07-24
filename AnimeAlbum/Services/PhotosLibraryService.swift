@@ -1,5 +1,6 @@
 import Photos
 import UIKit
+import UniformTypeIdentifiers
 
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private let imageManager = PHCachingImageManager()
@@ -69,6 +70,55 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             )
         }
         return limitedIdentifiers.compactMap { recordsByIdentifier[$0] }
+    }
+
+    func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails] {
+        guard await authorizationStatus() == .full else {
+            throw AnalysisError.fullPhotoAccessRequired
+        }
+        var detailsByIdentifier: [String: PhotoAssetDetails] = [:]
+        for startIndex in stride(
+            from: 0,
+            to: identifiers.count,
+            by: AppConstants.maximumPhotoBatchSize
+        ) {
+            let endIndex = min(
+                startIndex + AppConstants.maximumPhotoBatchSize,
+                identifiers.count
+            )
+            let batch = Array(identifiers[startIndex..<endIndex])
+            let result = PHAsset.fetchAssets(
+                withLocalIdentifiers: batch,
+                options: nil
+            )
+            result.enumerateObjects { asset, _, _ in
+                let resource = PHAssetResource.assetResources(for: asset)
+                    .first {
+                        $0.type == .photo
+                            || $0.type == .fullSizePhoto
+                            || $0.type == .adjustmentBasePhoto
+                    }
+                let filenameExtension = resource.map {
+                    URL(fileURLWithPath: $0.originalFilename)
+                        .pathExtension
+                        .uppercased()
+                }
+                let preferredExtension = resource
+                    .flatMap { UTType($0.uniformTypeIdentifier) }
+                    .flatMap(\.preferredFilenameExtension)?
+                    .uppercased()
+                detailsByIdentifier[asset.localIdentifier] = PhotoAssetDetails(
+                    assetIdentifier: asset.localIdentifier,
+                    pixelWidth: asset.pixelWidth,
+                    pixelHeight: asset.pixelHeight,
+                    format: filenameExtension.flatMap {
+                        $0.isEmpty ? nil : $0
+                    } ?? preferredExtension ?? "이미지",
+                    creationDate: asset.creationDate
+                )
+            }
+        }
+        return identifiers.compactMap { detailsByIdentifier[$0] }
     }
 
     func image(for assetIdentifier: String) async throws -> UIImage {
@@ -246,6 +296,21 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
               let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [identifier], options: nil).firstObject else { return }
         try await PHPhotoLibrary.shared().performChanges {
             PHAssetCollectionChangeRequest(for: album)?.removeAssets(assets)
+        }
+    }
+
+    func deleteAssets(_ assetIdentifiers: Set<String>) async throws {
+        guard !assetIdentifiers.isEmpty else { return }
+        guard await authorizationStatus() == .full else {
+            throw AnalysisError.fullPhotoAccessRequired
+        }
+        let assets = PHAsset.fetchAssets(
+            withLocalIdentifiers: Array(assetIdentifiers),
+            options: nil
+        )
+        guard assets.count > 0 else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(assets)
         }
     }
 

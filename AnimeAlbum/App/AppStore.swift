@@ -27,6 +27,7 @@ final class AppStore {
     var isClusteringUnresolved = false
     var isUpdatingUnresolved = false
     var isResettingAlbumDatabase = false
+    var isMergingDuplicateImages = false
     var errorMessage: String?
 
     let inference: any InferenceEngine
@@ -58,6 +59,7 @@ final class AppStore {
             || isClusteringUnresolved
             || isUpdatingUnresolved
             || isResettingAlbumDatabase
+            || isMergingDuplicateImages
     }
 
     var hasAnalysisReview: Bool {

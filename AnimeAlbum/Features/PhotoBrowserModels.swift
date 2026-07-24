@@ -6,9 +6,81 @@ struct PhotoBrowserItem: Identifiable {
     let id: UUID
     let assetIdentifier: String
     let title: String
+    let subtitle: String?
     let actionIDs: Set<UUID>
     let annotationHeads: [HeadDetection]
     let transitionCropRect: CGRect?
+
+    init(
+        id: UUID,
+        assetIdentifier: String,
+        title: String,
+        subtitle: String? = nil,
+        actionIDs: Set<UUID>,
+        annotationHeads: [HeadDetection],
+        transitionCropRect: CGRect?
+    ) {
+        self.id = id
+        self.assetIdentifier = assetIdentifier
+        self.title = title
+        self.subtitle = subtitle
+        self.actionIDs = actionIDs
+        self.annotationHeads = annotationHeads
+        self.transitionCropRect = transitionCropRect
+    }
+}
+
+struct PhotoBrowserActionConfiguration {
+    enum Behavior {
+        case immediate
+        case destructiveConfirmation(message: String, actionTitle: String)
+    }
+
+    let title: String
+    let systemImage: String?
+    let behavior: Behavior
+
+    static let characterAssignment = PhotoBrowserActionConfiguration(
+        title: "캐릭터 변경",
+        systemImage: "person.crop.circle",
+        behavior: .immediate
+    )
+
+    static let duplicateMerge = PhotoBrowserActionConfiguration(
+        title: "병합",
+        systemImage: nil,
+        behavior: .destructiveConfirmation(
+                message: "현재 이미지만 유지하고 나머지 이미지는 삭제됩니다.",
+            actionTitle: "병합"
+        )
+    )
+}
+
+@MainActor
+enum DestructiveActionSheetFactory {
+    static func make(
+        message: String,
+        actionTitle: String,
+        onConfirm: @escaping @MainActor () -> Void,
+        onCancel: @escaping @MainActor () -> Void = {}
+    ) -> UIAlertController {
+        let controller = UIAlertController(
+            title: nil,
+            message: message,
+            preferredStyle: .actionSheet
+        )
+        controller.addAction(
+            UIAlertAction(title: actionTitle, style: .destructive) { _ in
+                onConfirm()
+            }
+        )
+        controller.addAction(
+            UIAlertAction(title: "취소", style: .cancel) { _ in
+                onCancel()
+            }
+        )
+        return controller
+    }
 }
 
 struct PhotoBrowserRequest: Identifiable {
@@ -16,15 +88,18 @@ struct PhotoBrowserRequest: Identifiable {
     let items: [PhotoBrowserItem]
     let initialItemID: UUID
     let initialImage: UIImage?
+    let actionConfiguration: PhotoBrowserActionConfiguration
 
     init(
         items: [PhotoBrowserItem],
         initialItemID: UUID,
-        initialImage: UIImage? = nil
+        initialImage: UIImage? = nil,
+        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment
     ) {
         self.items = items
         self.initialItemID = initialItemID
         self.initialImage = initialImage
+        self.actionConfiguration = actionConfiguration
     }
 
     init(
@@ -33,7 +108,8 @@ struct PhotoBrowserRequest: Identifiable {
         initialImage: UIImage? = nil,
         title: (HeadDetection) -> String,
         actionIDs: (HeadDetection) -> Set<UUID> = { [$0.id] },
-        transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil }
+        transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil },
+        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment
     ) {
         items = heads.map { head in
             PhotoBrowserItem(
@@ -47,6 +123,7 @@ struct PhotoBrowserRequest: Identifiable {
         }
         initialItemID = initialHeadID
         self.initialImage = initialImage
+        self.actionConfiguration = actionConfiguration
     }
 }
 

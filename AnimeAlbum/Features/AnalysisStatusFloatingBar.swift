@@ -1,55 +1,36 @@
-import Observation
 import SwiftUI
-import UIKit
 
-@MainActor
-@Observable
-final class AnalysisStatusBarState {
-    var isDismissed = false
+@available(iOS 26.0, *)
+struct AnalysisStatusTabAccessory: View {
+    let store: AppStore
+    let onOpen: () -> Void
+    let onDismiss: () -> Void
+    let transitionSourceID: String
+    let transitionNamespace: Namespace.ID
+
+    var body: some View {
+        AnalysisStatusAccessoryButton(
+            store: store,
+            onOpen: onOpen
+        )
+        .analysisAccessoryDismissGesture(onDismiss: onDismiss)
+        .matchedTransitionSource(
+            id: transitionSourceID,
+            in: transitionNamespace
+        )
+    }
 }
 
-struct AnalysisStatusFloatingBar: View {
-    let store: AppStore
+private struct AnalysisAccessoryDismissGestureModifier: ViewModifier {
     let onDismiss: () -> Void
     @GestureState private var dragOffset: CGFloat = 0
 
-    private var completedCount: Int {
-        store.syncProgress.processed
-            + store.syncProgress.skipped
-            + store.syncProgress.failed
-    }
-
-    private var progressText: String {
-        guard store.syncProgress.total > 0 else { return "준비 중" }
-        return "\(completedCount)/\(store.syncProgress.total)"
-    }
-
-    private var canDismiss: Bool {
-        !store.isAnalyzingAssets
-    }
-
-    @ViewBuilder
-    var body: some View {
-        if canDismiss {
-            floatingBarLink
-                .offset(y: dragOffset)
-                .opacity(1 - min(dragOffset / 120, 0.7))
-                .highPriorityGesture(dismissGesture)
-                .accessibilityAction(named: "닫기", onDismiss)
-        } else {
-            floatingBarLink
-        }
-    }
-
-    private var floatingBarLink: some View {
-        NavigationLink {
-            AnalysisStatusView(store: store)
-        } label: {
-            floatingBarLabel
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("사진 정리 현황")
-        .accessibilityValue(progressText)
+    func body(content: Content) -> some View {
+        content
+            .offset(y: dragOffset)
+            .opacity(1 - min(dragOffset / 120, 0.7))
+            .highPriorityGesture(dismissGesture)
+            .accessibilityAction(named: "닫기", onDismiss)
     }
 
     private var dismissGesture: some Gesture {
@@ -64,20 +45,36 @@ struct AnalysisStatusFloatingBar: View {
             }
             .onEnded { value in
                 let translation = value.translation
-                let shouldDismiss = translation.height > 44
-                    || value.predictedEndTranslation.height > 100
+                let predictedTranslation = value.predictedEndTranslation
                 guard translation.height > 0,
                       abs(translation.height) > abs(translation.width),
-                      shouldDismiss else {
+                      translation.height > 44 || predictedTranslation.height > 100 else {
                     return
                 }
                 onDismiss()
             }
     }
+}
 
-    @ViewBuilder
-    private var floatingBarLabel: some View {
-        let content = HStack(spacing: 12) {
+private struct AnalysisStatusAccessoryButton: View {
+    let store: AppStore
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            AnalysisStatusAccessoryLabel(store: store)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("사진 정리 현황")
+        .accessibilityValue(AnalysisStatusAccessoryLabel.progressText(for: store))
+    }
+}
+
+private struct AnalysisStatusAccessoryLabel: View {
+    let store: AppStore
+
+    var body: some View {
+        HStack(spacing: 12) {
             CircularAnalysisProgressView(
                 progress: store.syncProgress,
                 isComplete: !store.isAnalyzingAssets
@@ -89,59 +86,21 @@ struct AnalysisStatusFloatingBar: View {
 
             Spacer(minLength: 8)
 
-            Text(progressText)
+            Text(Self.progressText(for: store))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-
-            Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 56)
-        .contentShape(Capsule())
-
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            content
-                .background(.background, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .stroke(Color.secondary.opacity(0.2), lineWidth: 0.5)
-                }
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
     }
-}
 
-private struct AnalysisStatusBarModifier: ViewModifier {
-    let store: AppStore
-    @Environment(AnalysisStatusBarState.self) private var state
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if !state.isDismissed,
-               store.isAnalyzingAssets || store.hasAnalysisReview {
-                AnalysisStatusFloatingBar(store: store) {
-                    guard !store.isAnalyzingAssets else { return }
-                    withAnimation(.snappy) {
-                        state.isDismissed = true
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-    }
-}
-
-extension View {
-    func analysisStatusBar(store: AppStore) -> some View {
-        modifier(AnalysisStatusBarModifier(store: store))
+    static func progressText(for store: AppStore) -> String {
+        guard store.syncProgress.total > 0 else { return "준비 중" }
+        let completedCount = store.syncProgress.processed
+            + store.syncProgress.skipped
+            + store.syncProgress.failed
+        return "\(completedCount)/\(store.syncProgress.total)"
     }
 }
 
@@ -183,5 +142,66 @@ private struct CircularAnalysisProgressView: View {
         .frame(width: 26, height: 26)
         .animation(.easeInOut(duration: 0.2), value: isComplete)
         .accessibilityHidden(true)
+    }
+}
+
+private struct AnalysisStatusBarModifier: ViewModifier {
+    let store: AppStore
+    let isPresented: Bool
+    let onOpen: () -> Void
+    let transitionSourceID: String
+    let transitionNamespace: Namespace.ID
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if isPresented {
+                    AnalysisStatusAccessoryButton(
+                        store: store,
+                        onOpen: onOpen
+                    )
+                    .matchedTransitionSource(
+                        id: transitionSourceID,
+                        in: transitionNamespace
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.bar)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    fileprivate func analysisAccessoryDismissGesture(
+        onDismiss: @escaping () -> Void
+    ) -> some View {
+        modifier(
+            AnalysisAccessoryDismissGestureModifier(
+                onDismiss: onDismiss
+            )
+        )
+    }
+
+    func analysisStatusBar(
+        store: AppStore,
+        isPresented: Bool,
+        onOpen: @escaping () -> Void,
+        transitionSourceID: String,
+        transitionNamespace: Namespace.ID
+    ) -> some View {
+        modifier(
+            AnalysisStatusBarModifier(
+                store: store,
+                isPresented: isPresented,
+                onOpen: onOpen,
+                transitionSourceID: transitionSourceID,
+                transitionNamespace: transitionNamespace
+            )
+        )
     }
 }

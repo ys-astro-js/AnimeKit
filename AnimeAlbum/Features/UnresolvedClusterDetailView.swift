@@ -7,6 +7,7 @@ struct UnresolvedClusterDetailView: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let cluster: ClusterResult
+    @Binding var isBottomToolbarPresented: Bool
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var label = ""
@@ -94,58 +95,40 @@ struct UnresolvedClusterDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(isSelecting ? "해제" : "선택") {
-                    performWithoutAnimation {
-                        isSelecting.toggle()
-                        selectedHeadIDs.removeAll()
-                    }
-                }
+                selectionModeButton
             }
 
             if isSelecting {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        presentCharacterPicker()
-                    } label: {
-                        Label("이동", systemImage: "folder.badge.plus")
+                if #available(iOS 26.0, *) {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        moveSelectionButton
+                        splitSelectionButton
                     }
-                    .disabled(
-                        selectedHeadIDs.isEmpty
-                            || store.characters.isEmpty
-                            || store.isBusy
-                    )
 
-                    Button {
-                        splitSelection()
-                    } label: {
-                        Label("분리", systemImage: "rectangle.split.2x1")
-                    }
-                    .disabled(
-                        selectedHeadIDs.isEmpty
-                            || selectedHeadIDs == allHeadIDs
-                            || store.isBusy
-                    )
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
 
-                    Spacer()
-
-                    Button(role: .destructive) {
-                        isDeleteConfirmationPresented = true
-                    } label: {
-                        Label("삭제", systemImage: "trash")
-                    }
-                    .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-                    .confirmationDialog(
-                        "선택 항목 삭제",
-                        isPresented: $isDeleteConfirmationPresented,
-                        titleVisibility: .visible
+                    ToolbarItem(
+                        id: "delete-selected-heads",
+                        placement: .bottomBar
                     ) {
-                        Button("삭제", role: .destructive) {
-                            deleteSelection()
-                        }
-                        Button("취소", role: .cancel) {}
+                        deleteSelectionButton
+                    }
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        moveSelectionButton
+                        splitSelectionButton
+                        Spacer()
+                        deleteSelectionButton
                     }
                 }
             }
+        }
+        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: isSelecting, initial: true) { _, isSelecting in
+            isBottomToolbarPresented = isSelecting
+        }
+        .onDisappear {
+            isBottomToolbarPresented = false
         }
         .unresolvedRegistrationBar(isPresented: !isSelecting) {
             registrationEditor
@@ -176,6 +159,81 @@ struct UnresolvedClusterDetailView: View {
         }
         .onChange(of: isSelecting) { _, _ in
             dragSelectionState = nil
+        }
+    }
+
+    @ViewBuilder
+    private var selectionModeButton: some View {
+        if isSelecting {
+            if #available(iOS 26.0, *) {
+                Button(role: .close) {
+                    toggleSelecting()
+                } label: {
+                    Label("선택 종료", systemImage: "xmark")
+                }
+            } else {
+                Button {
+                    toggleSelecting()
+                } label: {
+                    Label("선택 종료", systemImage: "xmark")
+                }
+            }
+        } else {
+            Button("선택") {
+                toggleSelecting()
+            }
+        }
+    }
+
+    private var moveSelectionButton: some View {
+        Button {
+            presentCharacterPicker()
+        } label: {
+            Label("이동", systemImage: "folder.badge.plus")
+        }
+        .disabled(
+            selectedHeadIDs.isEmpty
+                || store.characters.isEmpty
+                || store.isBusy
+        )
+    }
+
+    private var splitSelectionButton: some View {
+        Button {
+            splitSelection()
+        } label: {
+            Label("분리", systemImage: "rectangle.split.2x1")
+        }
+        .disabled(
+            selectedHeadIDs.isEmpty
+                || selectedHeadIDs == allHeadIDs
+                || store.isBusy
+        )
+    }
+
+    private var deleteSelectionButton: some View {
+        Button(role: .destructive) {
+            isDeleteConfirmationPresented = true
+        } label: {
+            Label("삭제", systemImage: "trash")
+        }
+        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+        .confirmationDialog(
+            "선택 항목 삭제",
+            isPresented: $isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("삭제", role: .destructive) {
+                deleteSelection()
+            }
+            Button("취소", role: .cancel) {}
+        }
+    }
+
+    private func toggleSelecting() {
+        performWithoutAnimation {
+            isSelecting.toggle()
+            selectedHeadIDs.removeAll()
         }
     }
 

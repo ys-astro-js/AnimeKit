@@ -85,6 +85,81 @@ extension AppStore {
         await refreshUnresolvedClusters()
     }
 
+    func duplicateImageScanSummary() async throws -> DuplicateImageScanSummary {
+        let headsSnapshot = heads
+        let embeddingGroups = await Task.detached(priority: .userInitiated) {
+            DuplicateImageDetector.groups(in: headsSnapshot)
+        }.value
+        let identifiers = embeddingGroups.flatMap(\.assetIdentifiers)
+        let details = try await photos.assetDetails(identifiers: identifiers)
+        let detailsByIdentifier = Dictionary(
+            uniqueKeysWithValues: details.map { ($0.assetIdentifier, $0) }
+        )
+        let candidateIdentifiers = Set(detailsByIdentifier.keys)
+        let candidateHeads = headsSnapshot.filter {
+            candidateIdentifiers.contains($0.assetIdentifier)
+        }
+        let filteredEmbeddingGroups = await Task.detached(
+            priority: .userInitiated
+        ) {
+            DuplicateImageDetector.groups(
+                in: candidateHeads,
+                assetDetails: details
+            )
+        }.value
+        let groups = filteredEmbeddingGroups.compactMap {
+            group -> DuplicateImageGroup? in
+            let assets = group.assetIdentifiers.compactMap {
+                detailsByIdentifier[$0]
+            }
+            guard assets.count > 1 else { return nil }
+            return DuplicateImageGroup(
+                assets: assets,
+                minimumSimilarity: group.minimumSimilarity
+            )
+        }
+        return DuplicateImageScanSummary(groups: groups)
+    }
+
+    func mergeDuplicateImages(
+        in group: DuplicateImageGroup,
+        keeping keeperIdentifier: String
+    ) async -> Bool {
+        let identifiers = Set(group.assets.map(\.assetIdentifier))
+        guard !isBusy,
+              identifiers.contains(keeperIdentifier),
+              identifiers.count > 1 else {
+            return false
+        }
+        let removedIdentifiers = identifiers.subtracting([keeperIdentifier])
+        isMergingDuplicateImages = true
+        errorMessage = nil
+        defer {
+            isMergingDuplicateImages = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await photos.deleteAssets(removedIdentifiers)
+            let affectedCharacterIDs = try await repository.removeAssets(
+                removedIdentifiers
+            )
+            for characterID in affectedCharacterIDs {
+                try await refreshCharacter(characterID)
+            }
+            syncResults.removeAll {
+                removedIdentifiers.contains($0.assetIdentifier)
+            }
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = "중복 이미지 병합 실패: \(error.localizedDescription)"
+            try? await reconcileDeletedAssets()
+            return false
+        }
+    }
+
     func rebuildDerivedIndexes() {
         headsByID = Dictionary(uniqueKeysWithValues: heads.map { ($0.id, $0) })
         unresolvedHeads = heads.filter { $0.characterID == nil }

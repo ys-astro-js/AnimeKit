@@ -4,6 +4,7 @@ import UIKit
 struct CharacterDetailView: View {
     let store: AppStore
     let character: CharacterRecord
+    @Binding var isBottomToolbarPresented: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
@@ -266,6 +267,13 @@ struct CharacterDetailView: View {
                     }
                 }
             }
+        }
+        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: isSelecting, initial: true) { _, isSelecting in
+            isBottomToolbarPresented = isSelecting
+        }
+        .onDisappear {
+            isBottomToolbarPresented = false
         }
         .background {
             PhotoBrowserPresentationHost(

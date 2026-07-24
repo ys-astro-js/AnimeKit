@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
 	<key>CFBundleDisplayName</key>
-	<string>Anime Album</string>
+	<string>AnimeKit</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>분류한 이미지를 캐릭터별 시스템 앨범에 연결하려면 사진 추가 권한이 필요합니다.</string>
+	<string>분류한 이미지를 캐릭터별 앨범에 연결하려면 사진 추가 권한이 필요합니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>기기에 저장된 이미지를 캐릭터별로 분류하려면 전체 사진 접근 권한이 필요합니다.</string>
 	<key>UIApplicationSceneManifest</key>

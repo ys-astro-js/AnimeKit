@@ -6,13 +6,23 @@ import UIKit
 final class ReviewPhotoBrowserChromeModel {
     var pageIndex = 0
     let labels: [String]
-    let onClose: () -> Void
-    let onChange: () -> Void
+    let subtitles: [String?]
+    let actionConfiguration: PhotoBrowserActionConfiguration
+    let onBack: () -> Void
+    let onAction: (UIBarButtonItem) -> Void
 
-    init(labels: [String], onClose: @escaping () -> Void, onChange: @escaping () -> Void) {
+    init(
+        labels: [String],
+        subtitles: [String?],
+        actionConfiguration: PhotoBrowserActionConfiguration,
+        onBack: @escaping () -> Void,
+        onAction: @escaping (UIBarButtonItem) -> Void
+    ) {
         self.labels = labels
-        self.onClose = onClose
-        self.onChange = onChange
+        self.subtitles = subtitles
+        self.actionConfiguration = actionConfiguration
+        self.onBack = onBack
+        self.onAction = onAction
     }
 }
 
@@ -43,9 +53,11 @@ struct ReviewPhotoBrowserTitleView: View {
     @ViewBuilder
     private var titleSurface: some View {
         if #available(iOS 26.0, *) {
-            title.glassEffect(in: .capsule)
+            title
+                .glassEffect(.regular, in: .capsule)
         } else {
-            title.background(.thinMaterial, in: Capsule())
+            title
+                .background(.thinMaterial, in: Capsule())
         }
     }
 }
@@ -73,15 +85,24 @@ final class ReviewPhotoBrowserTitleContainer: UIView {
 final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
     private let model: ReviewPhotoBrowserChromeModel
     private let navigationBar = UINavigationBar()
+    private let navigationItem = UINavigationItem()
     private let titleContainer = ReviewPhotoBrowserTitleContainer()
     private var titleHostingController: UIHostingController<ReviewPhotoBrowserTitleView>?
     private weak var browserView: UIView?
 
-    init(labels: [String], onClose: @escaping () -> Void, onChange: @escaping () -> Void) {
+    init(
+        labels: [String],
+        subtitles: [String?],
+        actionConfiguration: PhotoBrowserActionConfiguration,
+        onBack: @escaping () -> Void,
+        onAction: @escaping (UIBarButtonItem) -> Void
+    ) {
         model = ReviewPhotoBrowserChromeModel(
             labels: labels,
-            onClose: onClose,
-            onChange: onChange
+            subtitles: subtitles,
+            actionConfiguration: actionConfiguration,
+            onBack: onBack,
+            onAction: onAction
         )
         super.init(frame: .zero)
         alpha = 0
@@ -102,19 +123,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         ])
 
         browserView = browser.view
-        let host = UIHostingController(rootView: makeTitleView(for: model.pageIndex))
-        host.view.backgroundColor = .clear
-        host.view.isUserInteractionEnabled = false
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        browser.addChild(host)
-        titleContainer.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: titleContainer.topAnchor),
-            host.view.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: titleContainer.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: titleContainer.bottomAnchor)
-        ])
-        host.didMove(toParent: browser)
+        configureTitle(in: browser)
 
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
@@ -126,25 +135,33 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         navigationBar.tintColor = .label
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
 
-        let navigationItem = UINavigationItem()
-        let closeItem = UIBarButtonItem(
+        let backItem = UIBarButtonItem(
             image: UIImage(systemName: "chevron.left"),
             style: .plain,
             target: self,
-            action: #selector(closeTapped)
+            action: #selector(backTapped)
         )
-        closeItem.accessibilityLabel = "닫기"
-        navigationItem.leftBarButtonItem = closeItem
-        navigationItem.titleView = titleContainer
+        backItem.accessibilityLabel = "뒤로"
+        navigationItem.leftBarButtonItem = backItem
 
-        let changeItem = UIBarButtonItem(
-            image: UIImage(systemName: "person.crop.circle"),
-            style: .plain,
-            target: self,
-            action: #selector(changeTapped)
-        )
-        changeItem.accessibilityLabel = "캐릭터 변경"
-        navigationItem.rightBarButtonItem = changeItem
+        let actionItem: UIBarButtonItem
+        if let systemImage = model.actionConfiguration.systemImage {
+            actionItem = UIBarButtonItem(
+                image: UIImage(systemName: systemImage),
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped(_:))
+            )
+        } else {
+            actionItem = UIBarButtonItem(
+                title: model.actionConfiguration.title,
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped(_:))
+            )
+        }
+        actionItem.accessibilityLabel = model.actionConfiguration.title
+        navigationItem.rightBarButtonItem = actionItem
         navigationBar.setItems([navigationItem], animated: false)
 
         addSubview(navigationBar)
@@ -154,7 +171,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
 
-        titleHostingController = host
         browser.view.layoutIfNeeded()
         updateTitleSize()
     }
@@ -181,12 +197,12 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         alpha = 1 - min(max(progress, 0), 1)
     }
 
-    @objc private func closeTapped() {
-        model.onClose()
+    @objc private func backTapped() {
+        model.onBack()
     }
 
-    @objc private func changeTapped() {
-        model.onChange()
+    @objc private func actionTapped(_ sender: UIBarButtonItem) {
+        model.onAction(sender)
     }
 
     private func updateTitle(for pageIndex: Int) {
@@ -196,12 +212,43 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         navigationBar.setNeedsLayout()
     }
 
+    private func configureTitle(in browser: JXPhotoBrowserViewController) {
+        let host = UIHostingController(rootView: makeTitleView(for: model.pageIndex))
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        browser.addChild(host)
+        titleContainer.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: titleContainer.topAnchor),
+            host.view.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: titleContainer.trailingAnchor),
+            host.view.bottomAnchor.constraint(equalTo: titleContainer.bottomAnchor)
+        ])
+        host.didMove(toParent: browser)
+        navigationItem.titleView = titleContainer
+        titleHostingController = host
+    }
+
     private func makeTitleView(for pageIndex: Int) -> ReviewPhotoBrowserTitleView {
-        let name = model.labels.indices.contains(pageIndex) ? model.labels[pageIndex] : "미등록"
-        let displayedIndex = model.labels.isEmpty ? 0 : min(max(pageIndex + 1, 1), model.labels.count)
+        let content = titleContent(for: pageIndex)
         return ReviewPhotoBrowserTitleView(
-            name: name,
-            position: "\(displayedIndex)/\(model.labels.count)"
+            name: content.name,
+            position: content.position
+        )
+    }
+
+    private func titleContent(for pageIndex: Int) -> (name: String, position: String) {
+        let name = model.labels.indices.contains(pageIndex) ? model.labels[pageIndex] : "미등록"
+        let displayedIndex = model.labels.isEmpty
+            ? 0
+            : min(max(pageIndex + 1, 1), model.labels.count)
+        let subtitle = model.subtitles.indices.contains(pageIndex)
+            ? model.subtitles[pageIndex]
+            : nil
+        return (
+            name,
+            subtitle ?? "\(displayedIndex)/\(model.labels.count)"
         )
     }
 

@@ -41,6 +41,7 @@ protocol PhotoLibraryService: Sendable {
     func requestFullAccess() async -> PhotoLibraryAccess
     func assetsCreated(after cursor: PhotoSyncCursor, limit: Int) async throws -> [PhotoAssetRecord]
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord]
+    func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails]
     func image(for assetIdentifier: String) async throws -> UIImage
     func startCachingImages(for assetIdentifiers: [String]) async
     func stopCachingImages(for assetIdentifiers: [String]) async
@@ -49,6 +50,7 @@ protocol PhotoLibraryService: Sendable {
     func renameAlbum(_ identifier: String, to label: String) async throws
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws
     func removeAssets(_ assetIdentifiers: Set<String>, fromAlbum identifier: String) async throws
+    func deleteAssets(_ assetIdentifiers: Set<String>) async throws
     func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String>
     func startObservingChanges(_ handler: @escaping @Sendable () -> Void) async
     func stopObservingChanges() async

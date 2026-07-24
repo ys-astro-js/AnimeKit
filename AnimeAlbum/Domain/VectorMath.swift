@@ -53,6 +53,10 @@ enum VectorMath {
         min(1, max(0, cosineDistance(lhs, rhs) / 2))
     }
 
+    static func ccipMatchPercentage(for distance: Float) -> Int {
+        Int(((1 - distance) * 100).rounded())
+    }
+
     static func mergeCCIP(_ embeddings: [[Float]]) -> [Float] {
         guard let first = embeddings.first else { return [] }
         let lengths = embeddings.map(l2Norm)
