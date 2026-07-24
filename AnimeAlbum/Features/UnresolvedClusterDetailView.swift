@@ -120,7 +120,6 @@ struct UnresolvedClusterDetailView: View {
         .toolbar {
             if isSelecting {
                 ToolbarItem(
-                    id: "toggle-all-selection",
                     placement: .topBarLeading
                 ) {
                     toggleAllSelectionButton
@@ -130,7 +129,6 @@ struct UnresolvedClusterDetailView: View {
             if let suggestedCharacter = visibleSuggestedCharacter {
                 if #unavailable(iOS 26.0) {
                     ToolbarItem(
-                        id: "suggested-character-title",
                         placement: .principal
                     ) {
                         LegacySuggestedCharacterNavigationTitle(
@@ -143,7 +141,6 @@ struct UnresolvedClusterDetailView: View {
             if #available(iOS 26.0, *) {
                 if visibleSuggestedCharacter != nil {
                     ToolbarItem(
-                        id: "accept-suggested-character",
                         placement: .automatic
                     ) {
                         acceptSuggestedCharacterButton
@@ -155,7 +152,6 @@ struct UnresolvedClusterDetailView: View {
                 if !isSelecting {
                     if visibleSuggestedCharacter != nil {
                         ToolbarItem(
-                            id: "cluster-actions",
                             placement: .automatic
                         ) {
                             clusterActionsMenu
@@ -168,18 +164,24 @@ struct UnresolvedClusterDetailView: View {
                     }
                 }
 
-                ToolbarSpacer(.fixed, placement: .automatic)
+                if !isSelecting {
+                    ToolbarSpacer(.fixed, placement: .automatic)
+                }
 
-                ToolbarItem(
-                    id: "selection-mode",
-                    placement: .automatic
-                ) {
-                    selectionModeButton
+                if isSelecting {
+                    ToolbarItem(placement: .automatic) {
+                        Button(role: .close) {
+                            toggleSelecting()
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .automatic) {
+                        beginSelectionButton
+                    }
                 }
             } else {
                 if visibleSuggestedCharacter != nil {
                     ToolbarItem(
-                        id: "accept-suggested-character",
                         placement: .topBarTrailing
                     ) {
                         acceptSuggestedCharacterButton
@@ -189,7 +191,6 @@ struct UnresolvedClusterDetailView: View {
                 if !isSelecting {
                     if visibleSuggestedCharacter != nil {
                         ToolbarItem(
-                            id: "cluster-actions",
                             placement: .topBarTrailing
                         ) {
                             clusterActionsMenu
@@ -203,7 +204,6 @@ struct UnresolvedClusterDetailView: View {
                 }
 
                 ToolbarItem(
-                    id: "selection-mode",
                     placement: .topBarTrailing
                 ) {
                     selectionModeButton
@@ -383,25 +383,21 @@ struct UnresolvedClusterDetailView: View {
     @ViewBuilder
     private var selectionModeButton: some View {
         if isSelecting {
-            if #available(iOS 26.0, *) {
-                Button(role: .close) {
-                    toggleSelecting()
-                } label: {
-                    Label("선택 종료", systemImage: "xmark")
-                }
-            } else {
-                Button {
-                    toggleSelecting()
-                } label: {
-                    Label("선택 종료", systemImage: "xmark")
-                }
+            Button {
+                toggleSelecting()
+            } label: {
+                Label("선택 종료", systemImage: "xmark")
             }
         } else {
-            Button("선택") {
-                toggleSelecting()
-            }
-            .disabled(allHeadIDs.isEmpty || store.isBusy)
+            beginSelectionButton
         }
+    }
+
+    private var beginSelectionButton: some View {
+        Button("선택") {
+            toggleSelecting()
+        }
+        .disabled(allHeadIDs.isEmpty || store.isBusy)
     }
 
     private func toggleSelecting() {

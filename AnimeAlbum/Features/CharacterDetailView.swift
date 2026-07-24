@@ -18,6 +18,7 @@ struct CharacterDetailView: View {
     @State private var dragSelectionState: CharacterPhotoGridDragSelectionState?
     @State private var usesToolbarAssignmentTransition = false
     @State private var stableHeroHeight: CGFloat?
+    @State private var heroLayoutWidth: CGFloat?
     @Namespace private var toolbarTransitionNamespace
     private let gridSpacing: CGFloat = 2
     private let navigationTitleRevealProgress: CGFloat = 0.72
@@ -178,11 +179,22 @@ struct CharacterDetailView: View {
             .onAppear {
                 if stableHeroHeight == nil {
                     stableHeroHeight = proposedHeroHeight
+                    heroLayoutWidth = proxy.size.width
                 }
             }
-            .onChange(of: proxy.size) { _, size in
+            .onChange(of: proxy.size.width) { _, width in
                 guard !isSelecting else { return }
-                stableHeroHeight = max(size.height / 2, 1)
+                updateHeroLayout(
+                    width: width,
+                    height: proxy.size.height
+                )
+            }
+            .onChange(of: isSelecting) { _, isSelecting in
+                guard !isSelecting else { return }
+                updateHeroLayout(
+                    width: proxy.size.width,
+                    height: proxy.size.height
+                )
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -196,7 +208,6 @@ struct CharacterDetailView: View {
         .toolbar {
             if isSelecting {
                 ToolbarItem(
-                    id: "toggle-all-selection",
                     placement: .topBarLeading
                 ) {
                     toggleAllSelectionButton
@@ -215,7 +226,6 @@ struct CharacterDetailView: View {
             if #available(iOS 26.0, *) {
                 if !isSelecting {
                     ToolbarItem(
-                        id: "album-actions",
                         placement: .topBarTrailing
                     ) {
                         albumActionsMenu
@@ -224,11 +234,16 @@ struct CharacterDetailView: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
 
-                ToolbarItem(
-                    id: "selection-mode",
-                    placement: .topBarTrailing
-                ) {
-                    selectionModeButton
+                if isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(role: .close) {
+                            toggleSelecting()
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        beginSelectionButton
+                    }
                 }
 
                 if isSelecting {
@@ -247,7 +262,6 @@ struct CharacterDetailView: View {
             } else {
                 if !isSelecting {
                     ToolbarItem(
-                        id: "album-actions",
                         placement: .topBarTrailing
                     ) {
                         albumActionsMenu
@@ -255,7 +269,6 @@ struct CharacterDetailView: View {
                 }
 
                 ToolbarItem(
-                    id: "selection-mode",
                     placement: .topBarTrailing
                 ) {
                     selectionModeButton
@@ -403,6 +416,14 @@ struct CharacterDetailView: View {
         selectedAssetIdentifiers.removeAll()
     }
 
+    private func updateHeroLayout(width: CGFloat, height: CGFloat) {
+        guard heroLayoutWidth != width else { return }
+        performWithoutAnimation {
+            heroLayoutWidth = width
+            stableHeroHeight = max(height / 2, 1)
+        }
+    }
+
     private var albumActionsMenu: some View {
         Menu {
             Button {
@@ -442,18 +463,10 @@ struct CharacterDetailView: View {
 
     @ViewBuilder
     private var endSelectionButton: some View {
-        if #available(iOS 26.0, *) {
-            Button(role: .close) {
-                toggleSelecting()
-            } label: {
-                Label("사진 선택 종료", systemImage: "xmark")
-            }
-        } else {
-            Button {
-                toggleSelecting()
-            } label: {
-                Label("사진 선택 종료", systemImage: "xmark")
-            }
+        Button {
+            toggleSelecting()
+        } label: {
+            Label("사진 선택 종료", systemImage: "xmark")
         }
     }
 

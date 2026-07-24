@@ -172,6 +172,7 @@ struct AlbumsView: View {
                     ) {
                         Label("사진 추가", systemImage: "plus")
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(store.isBusy)
                 }
             }

@@ -64,11 +64,22 @@ struct UnresolvedView: View {
             )
         }
         .toolbar {
-            ToolbarItem(
-                id: "selection-mode",
-                placement: .topBarTrailing
-            ) {
-                selectionModeButton
+            if #available(iOS 26.0, *) {
+                if isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(role: .close) {
+                            toggleSelecting()
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        beginSelectionButton
+                    }
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    selectionModeButton
+                }
             }
 
             if isSelecting {
@@ -113,25 +124,21 @@ struct UnresolvedView: View {
     @ViewBuilder
     private var selectionModeButton: some View {
         if isSelecting {
-            if #available(iOS 26.0, *) {
-                Button(role: .close) {
-                    toggleSelecting()
-                } label: {
-                    Label("선택 종료", systemImage: "xmark")
-                }
-            } else {
-                Button {
-                    toggleSelecting()
-                } label: {
-                    Label("선택 종료", systemImage: "xmark")
-                }
+            Button {
+                toggleSelecting()
+            } label: {
+                Label("선택 종료", systemImage: "xmark")
             }
         } else {
-            Button("선택") {
-                toggleSelecting()
-            }
-            .disabled(store.unresolvedClusters.isEmpty || store.isBusy)
+            beginSelectionButton
         }
+    }
+
+    private var beginSelectionButton: some View {
+        Button("선택") {
+            toggleSelecting()
+        }
+        .disabled(store.unresolvedClusters.isEmpty || store.isBusy)
     }
 
     private var mergeSelectionButton: some View {
