@@ -6,6 +6,7 @@ struct CharacterDetailView: View {
     let character: CharacterRecord
     @Binding var isBottomToolbarPresented: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var showsNavigationTitle = false
@@ -457,7 +458,7 @@ struct CharacterDetailView: View {
     }
 
     private func toggleSelecting() {
-        withAnimation {
+        withAnimation(reduceMotion ? nil : .snappy) {
             if isSelecting {
                 endSelecting()
             } else {

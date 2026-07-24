@@ -8,6 +8,7 @@ struct UnresolvedClusterDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let cluster: ClusterResult
+    @Binding var isBottomToolbarPresented: Bool
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var isAddCharacterAlertPresented = false
@@ -108,6 +109,7 @@ struct UnresolvedClusterDetailView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .activeTopScrollEdgeEffect()
         .navigationTitle("미등록 캐릭터")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
@@ -128,9 +130,6 @@ struct UnresolvedClusterDetailView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .smoothlyFollowsVerticalLayoutChanges(
-                    isEnabled: isSuggestionPillPresented
-                )
             }
         }
         .task {
@@ -138,7 +137,7 @@ struct UnresolvedClusterDetailView: View {
         }
         .onChange(of: suggestedCharacter?.id) {
             guard hasPreparedSuggestionPresentation else { return }
-            setSuggestionPillPresented($1 != nil)
+            setSuggestionPillPresented($1 != nil && !isSelecting)
         }
         .toolbar {
             if isSelecting {
@@ -159,7 +158,10 @@ struct UnresolvedClusterDetailView: View {
 
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
 
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(
+                    id: "selection-mode",
+                    placement: .topBarTrailing
+                ) {
                     selectionModeButton
                 }
             } else {
@@ -171,6 +173,7 @@ struct UnresolvedClusterDetailView: View {
                 }
             }
         }
+        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
@@ -210,8 +213,17 @@ struct UnresolvedClusterDetailView: View {
             selectedHeadIDs.formIntersection(availableHeadIDs)
             if availableHeadIDs.isEmpty { dismiss() }
         }
-        .onChange(of: isSelecting) { _, _ in
+        .onChange(of: isSelecting, initial: true) { _, isSelecting in
             dragSelectionState = nil
+            isBottomToolbarPresented = isSelecting
+
+            guard hasPreparedSuggestionPresentation else { return }
+            setSuggestionPillPresented(
+                !isSelecting && suggestedCharacter != nil
+            )
+        }
+        .onDisappear {
+            isBottomToolbarPresented = false
         }
     }
 
@@ -295,7 +307,7 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private func toggleSelecting() {
-        performWithoutAnimation {
+        withAnimation(reduceMotion ? nil : .snappy) {
             isSelecting.toggle()
             selectedHeadIDs.removeAll()
         }
@@ -557,82 +569,15 @@ private struct CharacterNameSuggestionPill: View {
     }
 }
 
-private struct SmoothVerticalLayoutChangesModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isEnabled: Bool
-    @State private var previousMinY: CGFloat?
-    @State private var verticalCorrection: CGFloat = 0
-    @State private var animationID = 0
-
-    func body(content: Content) -> some View {
-        ZStack {
-            content
-                .offset(y: verticalCorrection)
-        }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .global).minY
-        } action: { minY in
-            updatePosition(minY)
-        }
-        .onChange(of: isEnabled, initial: true) {
-            resetTracking()
-        }
-        .task(id: animationID) {
-            guard animationID > 0, isEnabled, !reduceMotion else {
-                return
-            }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            withAnimation(.smooth(duration: 0.28)) {
-                verticalCorrection = 0
-            }
-        }
-    }
-
-    private func updatePosition(_ minY: CGFloat) {
-        guard isEnabled else {
-            previousMinY = nil
-            verticalCorrection = 0
-            return
-        }
-
-        defer { previousMinY = minY }
-        guard let previousMinY else { return }
-
-        let change = previousMinY - minY
-        guard abs(change) > 0.5 else { return }
-
-        guard !reduceMotion else {
-            verticalCorrection = 0
-            return
-        }
-
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            verticalCorrection = change
-            animationID += 1
-        }
-    }
-
-    private func resetTracking() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            previousMinY = nil
-            verticalCorrection = 0
-            animationID += 1
-        }
-    }
-}
-
 private extension View {
-    func smoothlyFollowsVerticalLayoutChanges(
-        isEnabled: Bool
-    ) -> some View {
-        modifier(
-            SmoothVerticalLayoutChangesModifier(isEnabled: isEnabled)
-        )
+    @ViewBuilder
+    func activeTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(false, for: .top)
+        } else {
+            self
+        }
     }
 }
 

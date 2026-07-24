@@ -3,6 +3,7 @@ import SwiftUI
 struct UnresolvedView: View {
     let store: AppStore
     @Binding var isBottomToolbarPresented: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
@@ -58,11 +59,15 @@ struct UnresolvedView: View {
         .navigationDestination(item: $navigationCluster) { cluster in
             UnresolvedClusterDetailView(
                 store: store,
-                cluster: cluster
+                cluster: cluster,
+                isBottomToolbarPresented: $isBottomToolbarPresented
             )
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(
+                id: "selection-mode",
+                placement: .topBarTrailing
+            ) {
                 selectionModeButton
             }
 
@@ -158,7 +163,7 @@ struct UnresolvedView: View {
     }
 
     private func toggleSelecting() {
-        performWithoutAnimation {
+        withAnimation(reduceMotion ? nil : .snappy) {
             isSelecting.toggle()
             if !isSelecting {
                 selectedClusterIDs.removeAll()
