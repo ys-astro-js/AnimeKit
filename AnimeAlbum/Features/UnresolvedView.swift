@@ -58,8 +58,7 @@ struct UnresolvedView: View {
         .navigationDestination(item: $navigationCluster) { cluster in
             UnresolvedClusterDetailView(
                 store: store,
-                cluster: cluster,
-                isBottomToolbarPresented: $isBottomToolbarPresented
+                cluster: cluster
             )
         }
         .toolbar {

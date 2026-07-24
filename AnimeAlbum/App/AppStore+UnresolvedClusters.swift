@@ -135,7 +135,7 @@ extension AppStore {
         let clusterHeadIDs = Set(cluster.headIDs)
         let separatedHeadIDs = clusterHeadIDs.intersection(selectedHeadIDs)
         let remainingHeadIDs = clusterHeadIDs.subtracting(separatedHeadIDs)
-        guard !separatedHeadIDs.isEmpty, !remainingHeadIDs.isEmpty else {
+        guard !separatedHeadIDs.isEmpty, clusterHeadIDs.count > 1 else {
             return false
         }
 
@@ -146,17 +146,26 @@ extension AppStore {
             scheduleQueuedSyncIfNeeded()
         }
         do {
-            let separatedGroupID = UUID()
-            let remainingGroupID = UUID()
-            let assignments = Dictionary(
-                uniqueKeysWithValues:
-                    separatedHeadIDs.map {
-                        ($0, Optional(separatedGroupID))
+            let assignments: [UUID: UUID?]
+            if remainingHeadIDs.isEmpty {
+                assignments = Dictionary(
+                    uniqueKeysWithValues: separatedHeadIDs.map {
+                        ($0, Optional(UUID()))
                     }
-                    + remainingHeadIDs.map {
-                        ($0, Optional(remainingGroupID))
-                    }
-            )
+                )
+            } else {
+                let separatedGroupID = UUID()
+                let remainingGroupID = UUID()
+                assignments = Dictionary(
+                    uniqueKeysWithValues:
+                        separatedHeadIDs.map {
+                            ($0, Optional(separatedGroupID))
+                        }
+                        + remainingHeadIDs.map {
+                            ($0, Optional(remainingGroupID))
+                        }
+                )
+            }
             try await repository.replaceUnresolvedGroupAssignments(assignments)
             await reloadPersistedData()
             await refreshUnresolvedClusters()

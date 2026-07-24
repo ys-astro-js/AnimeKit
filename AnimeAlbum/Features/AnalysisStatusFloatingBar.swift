@@ -117,20 +117,20 @@ private struct CircularAnalysisProgressView: View {
             if isComplete {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor)
+                        .fill(.primary)
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.background)
                 }
                 .transition(.scale.combined(with: .opacity))
             } else {
                 ZStack {
                     Circle()
-                        .stroke(.secondary.opacity(0.25), lineWidth: 3)
+                        .stroke(.primary.opacity(0.25), lineWidth: 3)
                     Circle()
                         .trim(from: 0, to: fraction)
                         .stroke(
-                            Color.accentColor,
+                            Color.primary,
                             style: StrokeStyle(lineWidth: 3, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
