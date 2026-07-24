@@ -60,6 +60,78 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.id), [unresolvedID])
     }
 
+    func testUnresolvedClusterMatchesNearestCharacterWithinThreshold() {
+        let characters = [
+            makeCharacter(id: 1, label: "Far", embeddingIndex: 1),
+            makeCharacter(id: 2, label: "Match", embeddingIndex: 0),
+        ]
+
+        let match = UnresolvedClustering.characterMatch(
+            for: basisEmbedding(at: 0),
+            among: characters
+        )
+
+        XCTAssertEqual(match?.characterID, 2)
+        XCTAssertEqual(match?.matchPercentage, 100)
+    }
+
+    func testUnresolvedClusterRejectsCharacterOutsideThreshold() {
+        let match = UnresolvedClustering.characterMatch(
+            for: basisEmbedding(at: 0),
+            among: [
+                makeCharacter(id: 1, label: "Far", embeddingIndex: 1)
+            ]
+        )
+
+        XCTAssertNil(match)
+    }
+
+    func testUnresolvedClustersGroupByMatchingCharacter() {
+        let first = makeCluster(id: 0, matching: 10)
+        let unmatched = makeCluster(id: 1)
+        let second = makeCluster(id: 2, matching: 10)
+        let different = makeCluster(id: 3, matching: 20)
+
+        let groups = UnresolvedClustering.groupsByCharacterMatch(
+            in: [first, unmatched, second, different]
+        )
+
+        XCTAssertEqual(groups.map { $0.map(\.id) }, [[0, 2], [1], [3]])
+    }
+
+    func testManuallySeparatedClusterIsNotAutomaticallyMergedBySuggestion() {
+        let first = makeCluster(id: 0, matching: 10)
+        let separated = makeCluster(id: 1, matching: 10)
+        let second = makeCluster(id: 2, matching: 10)
+
+        let groups = UnresolvedClustering.groupsByCharacterMatch(
+            in: [first, separated, second],
+            manuallyGroupedHeadIDs: Set(separated.headIDs)
+        )
+
+        XCTAssertEqual(groups.map { $0.map(\.id) }, [[0, 2], [1]])
+    }
+
+    func testUnresolvedClusterSuggestionsSortFirstAndOrdersOthersBySimilarity() {
+        var nearFirst = basisEmbedding(at: 0)
+        nearFirst[1] = 0.1
+        var nearSecond = basisEmbedding(at: 2)
+        nearSecond[3] = 0.1
+        let clusters = [
+            makeCluster(id: 0, embedding: basisEmbedding(at: 0)),
+            makeCluster(id: 1, embedding: basisEmbedding(at: 2)),
+            makeCluster(id: 2, embedding: nearFirst),
+            makeCluster(id: 3, embedding: nearSecond),
+            makeCluster(id: 4, matching: 10),
+        ]
+
+        let sorted = UnresolvedClustering.suggestionsFirstBySimilarity(
+            clusters
+        )
+
+        XCTAssertEqual(sorted.map(\.id), [4, 0, 2, 1, 3])
+    }
+
     func testCharacterListSorterSortsAlphabetically() {
         let characters = [
             makeCharacter(id: 1, label: "Charlie", embeddingIndex: 0),
@@ -651,6 +723,26 @@ final class DomainModelTests: XCTestCase {
             mergedEmbedding: basisEmbedding(at: embeddingIndex),
             albumIdentifier: nil,
             memberHeadIDs: []
+        )
+    }
+
+    private func makeCluster(
+        id: Int,
+        matching characterID: UInt64? = nil,
+        embedding: [Float]? = nil
+    ) -> ClusterResult {
+        ClusterResult(
+            id: id,
+            label: "",
+            headIDs: [UUID()],
+            representativeHeadID: UUID(),
+            mergedEmbedding: embedding ?? basisEmbedding(at: 0),
+            characterMatch: characterID.map {
+                ClusterCharacterMatch(
+                    characterID: $0,
+                    matchPercentage: 100
+                )
+            }
         )
     }
 

@@ -9,7 +9,28 @@ struct UnresolvedClusterTile: View {
         store.headsByID[cluster.representativeHeadID]
     }
 
+    private var matchedCharacterLabel: String? {
+        guard let characterID = cluster.characterMatch?.characterID else {
+            return nil
+        }
+        return store.characterLabelsByID[characterID]
+    }
+
     var body: some View {
+        thumbnail
+            .overlay(alignment: .bottomLeading) {
+                if let matchedCharacterLabel,
+                   let matchPercentage = cluster.characterMatch?.matchPercentage {
+                    characterMatchOverlay(
+                        label: matchedCharacterLabel,
+                        matchPercentage: matchPercentage
+                    )
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
         if let representative {
             SquareCroppedHeadThumbnailView(
                 photos: store.photos,
@@ -19,6 +40,48 @@ struct UnresolvedClusterTile: View {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
         }
+    }
+
+    private func characterMatchOverlay(
+        label: String,
+        matchPercentage: Int
+    ) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.55)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            HStack(spacing: 8) {
+                Text(verbatim: "\(label)?")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 8)
+
+                Text("\(matchPercentage)%")
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(
+                minWidth: 0,
+                maxWidth: .infinity,
+                minHeight: 0,
+                maxHeight: .infinity,
+                alignment: .bottomLeading
+            )
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.bottom, 12)
+            .shadow(color: .black.opacity(0.4), radius: 1, y: 1)
+        }
+        .frame(height: 72)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -30,7 +93,13 @@ struct UnresolvedClusterButton: View {
     let onTap: () -> Void
 
     private var accessibilityLabel: String {
-        guard isSelecting else { return "미등록 캐릭터 그룹 열기" }
+        guard isSelecting else {
+            guard let match = cluster.characterMatch,
+                  let label = store.characterLabelsByID[match.characterID] else {
+                return "미등록 캐릭터 그룹 열기"
+            }
+            return "\(label) 추정 \(match.matchPercentage)퍼센트, 미등록 캐릭터 그룹 열기"
+        }
         return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
     }
 

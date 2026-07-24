@@ -477,6 +477,12 @@ struct ClusterResult: Identifiable, Hashable, Sendable {
     var headIDs: [UUID]
     var representativeHeadID: UUID
     var mergedEmbedding: [Float]
+    var characterMatch: ClusterCharacterMatch? = nil
+}
+
+struct ClusterCharacterMatch: Hashable, Sendable {
+    let characterID: UInt64
+    let matchPercentage: Int
 }
 
 enum UnresolvedClustering {
@@ -485,6 +491,130 @@ enum UnresolvedClustering {
             $0.characterID == nil
                 && $0.embedding.count == AppConstants.embeddingDimensions
         }
+    }
+
+    static func characterMatch(
+        for clusterEmbedding: [Float],
+        among characters: [CharacterRecord]
+    ) -> ClusterCharacterMatch? {
+        guard clusterEmbedding.count == AppConstants.embeddingDimensions,
+              VectorMath.l2Norm(clusterEmbedding) > .ulpOfOne else {
+            return nil
+        }
+
+        let nearest = characters.compactMap {
+            character -> (character: CharacterRecord, distance: Float)? in
+            let embedding = character.mergedEmbedding
+            guard embedding.count == clusterEmbedding.count,
+                  VectorMath.l2Norm(embedding) > .ulpOfOne else {
+                return nil
+            }
+            let distance = VectorMath.ccipDistance(
+                clusterEmbedding,
+                embedding
+            )
+            guard distance.isFinite else { return nil }
+            return (character, distance)
+        }.min {
+            if $0.distance != $1.distance {
+                return $0.distance < $1.distance
+            }
+            return $0.character.id < $1.character.id
+        }
+
+        guard let nearest,
+              nearest.distance <= AppConstants.ccipThreshold else {
+            return nil
+        }
+        return ClusterCharacterMatch(
+            characterID: nearest.character.id,
+            matchPercentage: VectorMath.ccipMatchPercentage(
+                for: nearest.distance
+            )
+        )
+    }
+
+    static func groupsByCharacterMatch(
+        in clusters: [ClusterResult],
+        manuallyGroupedHeadIDs: Set<UUID> = []
+    ) -> [[ClusterResult]] {
+        let matchedClusters = clusters.compactMap {
+            cluster -> (characterID: UInt64, cluster: ClusterResult)? in
+            guard manuallyGroupedHeadIDs.isDisjoint(
+                with: cluster.headIDs
+            ) else {
+                return nil
+            }
+            return cluster.characterMatch.map {
+                (characterID: $0.characterID, cluster: cluster)
+            }
+        }
+        let clustersByCharacterID = Dictionary(
+            grouping: matchedClusters,
+            by: \.characterID
+        ).mapValues { $0.map(\.cluster) }
+        var emittedCharacterIDs = Set<UInt64>()
+
+        return clusters.compactMap { cluster -> [ClusterResult]? in
+            guard manuallyGroupedHeadIDs.isDisjoint(
+                with: cluster.headIDs
+            ) else {
+                return [cluster]
+            }
+            guard let characterID = cluster.characterMatch?.characterID else {
+                return [cluster]
+            }
+            guard emittedCharacterIDs.insert(characterID).inserted else {
+                return nil
+            }
+            return clustersByCharacterID[characterID] ?? [cluster]
+        }
+    }
+
+    static func suggestionsFirstBySimilarity(
+        _ clusters: [ClusterResult]
+    ) -> [ClusterResult] {
+        let suggestions = clusters.filter { $0.characterMatch != nil }
+        var remaining = clusters.filter { $0.characterMatch == nil }
+        guard !remaining.isEmpty else { return suggestions }
+
+        var ordered = [remaining.removeFirst()]
+        ordered.reserveCapacity(remaining.count + 1)
+
+        while let current = ordered.last, !remaining.isEmpty {
+            var nearestIndex = remaining.startIndex
+            var nearestDistance = clusterDistance(
+                current,
+                remaining[nearestIndex]
+            )
+
+            for index in remaining.indices.dropFirst() {
+                let distance = clusterDistance(current, remaining[index])
+                if distance < nearestDistance {
+                    nearestIndex = index
+                    nearestDistance = distance
+                }
+            }
+            ordered.append(remaining.remove(at: nearestIndex))
+        }
+
+        return suggestions + ordered
+    }
+
+    private static func clusterDistance(
+        _ lhs: ClusterResult,
+        _ rhs: ClusterResult
+    ) -> Float {
+        guard lhs.mergedEmbedding.count == AppConstants.embeddingDimensions,
+              rhs.mergedEmbedding.count == AppConstants.embeddingDimensions
+        else {
+            return .infinity
+        }
+        let distance = VectorMath.ccipDistance(
+            lhs.mergedEmbedding,
+            rhs.mergedEmbedding
+        )
+        return distance.isFinite ? distance : .infinity
     }
 }
 

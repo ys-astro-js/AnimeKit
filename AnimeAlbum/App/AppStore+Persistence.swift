@@ -60,12 +60,82 @@ extension AppStore {
                 )
                 nextClusterID += 1
             }
+            clusters = await clustersWithCharacterMatches(clusters)
+            clusters = try await mergingClustersWithSameCharacterMatch(
+                clusters
+            )
+            clusters = await clustersWithCharacterMatches(clusters)
+            clusters = await clustersOrderedForDisplay(clusters)
             guard !Task.isCancelled else { return }
             unresolvedClusters = clusters
         } catch {
             unresolvedClusters = []
             errorMessage = "미등록 캐릭터 클러스터링 실패: \(error.localizedDescription)"
         }
+    }
+
+    private func clustersWithCharacterMatches(
+        _ clusters: [ClusterResult]
+    ) async -> [ClusterResult] {
+        let clusterSnapshot = clusters
+        let characterSnapshot = characters
+        return await Task.detached(priority: .userInitiated) {
+            clusterSnapshot.map { cluster in
+                var cluster = cluster
+                cluster.characterMatch = UnresolvedClustering.characterMatch(
+                    for: cluster.mergedEmbedding,
+                    among: characterSnapshot
+                )
+                return cluster
+            }
+        }.value
+    }
+
+    private func clustersOrderedForDisplay(
+        _ clusters: [ClusterResult]
+    ) async -> [ClusterResult] {
+        let clusterSnapshot = clusters
+        return await Task.detached(priority: .userInitiated) {
+            UnresolvedClustering.suggestionsFirstBySimilarity(clusterSnapshot)
+        }.value
+    }
+
+    private func mergingClustersWithSameCharacterMatch(
+        _ clusters: [ClusterResult]
+    ) async throws -> [ClusterResult] {
+        let manuallyGroupedHeadIDs = Set(
+            heads.lazy
+                .filter { $0.unresolvedGroupID != nil }
+                .map(\.id)
+        )
+        let groups = UnresolvedClustering.groupsByCharacterMatch(
+            in: clusters,
+            manuallyGroupedHeadIDs: manuallyGroupedHeadIDs
+        )
+        var mergedClusters: [ClusterResult] = []
+        mergedClusters.reserveCapacity(groups.count)
+
+        for group in groups {
+            guard group.count > 1 else {
+                mergedClusters.append(contentsOf: group)
+                continue
+            }
+
+            let headIDs = group.flatMap(\.headIDs)
+            let members = headIDs.compactMap { headsByID[$0] }
+            guard members.count == headIDs.count,
+                  let clusterID = group.map(\.id).min() else {
+                mergedClusters.append(contentsOf: group)
+                continue
+            }
+            mergedClusters.append(
+                try await makeUnresolvedCluster(
+                    id: clusterID,
+                    members: members
+                )
+            )
+        }
+        return mergedClusters
     }
 
     func pendingAssets(from assets: [PhotoAssetRecord]) async throws -> [PhotoAssetRecord] {
