@@ -12,6 +12,7 @@ struct UnresolvedClusterDetailView: View {
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var isAddCharacterAlertPresented = false
+    @State private var isDeleteConfirmationPresented = false
     @State private var newCharacterLabel = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
@@ -149,27 +150,37 @@ struct UnresolvedClusterDetailView: View {
                 }
             }
 
-            if #available(iOS 26.0, *) {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    addCharacterButton
-                    moveButton
-                    splitButton
-                }
+            ToolbarItem(
+                id: "selection-mode",
+                placement: .topBarTrailing
+            ) {
+                selectionModeButton
+            }
 
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            if isSelecting {
+                if #available(iOS 26.0, *) {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        addCharacterButton
+                        moveButton
+                        splitButton
+                    }
 
-                ToolbarItem(
-                    id: "selection-mode",
-                    placement: .topBarTrailing
-                ) {
-                    selectionModeButton
-                }
-            } else {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    addCharacterButton
-                    moveButton
-                    splitButton
-                    selectionModeButton
+                    ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                    ToolbarItem(
+                        id: "delete-selected-heads",
+                        placement: .bottomBar
+                    ) {
+                        deleteSelectionButton
+                    }
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        addCharacterButton
+                        moveButton
+                        splitButton
+                        Spacer()
+                        deleteSelectionButton
+                    }
                 }
             }
         }
@@ -259,27 +270,54 @@ struct UnresolvedClusterDetailView: View {
         Button(action: presentAddCharacterAlert) {
             Label(
                 "캐릭터 추가",
-                systemImage: "person.crop.circle.badge.plus"
+                systemImage: "person.badge.plus"
             )
             .labelStyle(.iconOnly)
         }
-        .disabled(store.isBusy)
+        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
     }
 
     private var moveButton: some View {
         Button(action: presentCharacterPicker) {
-            Label("이동", systemImage: "arrow.right.circle")
+            Label("이동", systemImage: "folder")
                 .labelStyle(.iconOnly)
         }
-        .disabled(store.characters.isEmpty || store.isBusy)
+        .disabled(
+            selectedHeadIDs.isEmpty
+                || store.characters.isEmpty
+                || store.isBusy
+        )
     }
 
     private var splitButton: some View {
         Button(action: splitSelection) {
-            Label("분리", systemImage: "scissors")
+            Label("분할", systemImage: "arrow.trianglehead.branch")
                 .labelStyle(.iconOnly)
         }
-        .disabled(allHeadIDs.count < 2 || store.isBusy)
+        .disabled(
+            selectedHeadIDs.isEmpty
+                || allHeadIDs.count < 2
+                || store.isBusy
+        )
+    }
+
+    private var deleteSelectionButton: some View {
+        Button(role: .destructive) {
+            isDeleteConfirmationPresented = true
+        } label: {
+            Label("삭제", systemImage: "trash")
+        }
+        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+        .confirmationDialog(
+            "선택한 미등록 캐릭터 삭제",
+            isPresented: $isDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("삭제", role: .destructive) {
+                deleteSelection()
+            }
+            Button("취소", role: .cancel) {}
+        }
     }
 
     @ViewBuilder
@@ -406,6 +444,18 @@ struct UnresolvedClusterDetailView: View {
                 headIDs: headIDs
             ) {
                 dismiss()
+            }
+        }
+    }
+
+    private func deleteSelection() {
+        let headIDs = selectedHeadIDs
+        Task {
+            if await store.deleteUnresolvedHeads(headIDs) {
+                performWithoutAnimation {
+                    selectedHeadIDs.removeAll()
+                    isSelecting = false
+                }
             }
         }
     }
