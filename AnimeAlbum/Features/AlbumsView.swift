@@ -512,39 +512,37 @@ private struct DuplicateImageGroupSection: View {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel("병합 중")
-        } else if #available(iOS 26.0, *) {
-            mergeConfirmationTrigger
-                .buttonStyle(.glass)
         } else {
-            mergeConfirmationTrigger
+            mergeActionSheetTrigger
                 .buttonStyle(.bordered)
         }
     }
 
-    private var mergeConfirmationTrigger: some View {
+    private var mergeActionSheetTrigger: some View {
         Button("병합") {
             isConfirmationPresented = true
         }
-        .confirmationDialog(
-            "최고 해상도 이미지만 유지하고 나머지 이미지는 삭제됩니다.",
-            isPresented: $isConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            mergeConfirmationActions
+        .actionSheet(isPresented: $isConfirmationPresented) {
+            ActionSheet(
+                title: Text(
+                    "최고 해상도 이미지만 유지하고 나머지 이미지는 삭제됩니다."
+                ),
+                buttons: [
+                    .destructive(Text("병합")) {
+                        mergeRecommendedImage()
+                    },
+                    .cancel(Text("취소"))
+                ]
+            )
         }
     }
 
-    @ViewBuilder
-    private var mergeConfirmationActions: some View {
-        Button("병합", role: .destructive) {
-            guard let keeperIdentifier =
-                group.recommendedKeeperIdentifier else {
-                return
-            }
-            Task { await onMerge(keeperIdentifier) }
+    private func mergeRecommendedImage() {
+        guard let keeperIdentifier =
+            group.recommendedKeeperIdentifier else {
+            return
         }
-        Button("취소", role: .cancel) {
-        }
+        Task { await onMerge(keeperIdentifier) }
     }
 }
 
