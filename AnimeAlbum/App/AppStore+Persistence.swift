@@ -11,6 +11,7 @@ extension AppStore {
             heads = snapshot.heads
             photoRecords = snapshot.photos
             rebuildDerivedIndexes()
+            await refreshDuplicateImages()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -189,6 +190,36 @@ extension AppStore {
             )
         }
         return DuplicateImageScanSummary(groups: groups)
+    }
+
+    func refreshDuplicateImages() async {
+        duplicateImageScanGeneration &+= 1
+        let generation = duplicateImageScanGeneration
+        guard access == .full else {
+            duplicateImageGroups = []
+            isLoadingDuplicateImages = false
+            hasDuplicateImageScanError = false
+            return
+        }
+
+        isLoadingDuplicateImages = true
+        hasDuplicateImageScanError = false
+        do {
+            let summary = try await duplicateImageScanSummary()
+            guard generation == duplicateImageScanGeneration,
+                  !Task.isCancelled else {
+                return
+            }
+            duplicateImageGroups = summary.groups
+            isLoadingDuplicateImages = false
+        } catch is CancellationError {
+            guard generation == duplicateImageScanGeneration else { return }
+            isLoadingDuplicateImages = false
+        } catch {
+            guard generation == duplicateImageScanGeneration else { return }
+            hasDuplicateImageScanError = true
+            isLoadingDuplicateImages = false
+        }
     }
 
     func mergeDuplicateImages(

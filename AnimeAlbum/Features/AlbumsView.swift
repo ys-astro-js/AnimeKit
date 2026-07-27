@@ -6,9 +6,6 @@ struct AlbumsView: View {
     let store: AppStore
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var navigationPath = NavigationPath()
-    @State private var duplicateGroups: [DuplicateImageGroup] = []
-    @State private var isLoadingDuplicates = true
-    @State private var hasDuplicateScanError = false
     @State private var presentedSheet: AlbumsSheetDestination?
     @State private var isAnalysisStatusDismissed = false
     @State private var isCharacterBottomToolbarPresented = false
@@ -64,12 +61,10 @@ struct AlbumsView: View {
             transitionSourceID: Self.analysisStatusTransitionID,
             transitionNamespace: analysisStatusTransitionNamespace
         )
-        .task(id: store.analysisLifecycleEvent) {
-            if store.analysisLifecycleEvent.isStarted {
+        .onChange(of: store.analysisLifecycleEvent) { _, event in
+            if event.isStarted {
                 isAnalysisStatusDismissed = false
-                return
             }
-            await scanDuplicateImages()
         }
         .sheet(item: $presentedSheet) { destination in
             switch destination {
@@ -100,57 +95,26 @@ struct AlbumsView: View {
     }
 
     private var albumsList: some View {
-        ScrollView {
-            LazyVStack(spacing: 16) {
-                reviewNavigationRows
-
-                if store.characters.isEmpty {
-                    ContentUnavailableView(
-                        "아직 앨범이 없습니다",
-                        systemImage: "photo.stack"
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 320)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(store.characters) { character in
-                            NavigationLink {
-                                CharacterDetailView(
-                                    store: store,
-                                    character: character,
-                                    isBottomToolbarPresented:
-                                        $isCharacterBottomToolbarPresented
-                                )
-                                .navigationTransition(
-                                    .zoom(
-                                        sourceID: character.id,
-                                        in: characterTransitionNamespace
-                                    )
-                                )
-                            } label: {
-                                CharacterAlbumCard(
-                                    photos: store.photos,
-                                    character: character,
-                                    representativeHead: store.headsByID[
-                                        character.representativeHeadID
-                                    ]
-                                )
-                                .matchedTransitionSource(
-                                    id: character.id,
-                                    in: characterTransitionNamespace
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
+        List {
+            if !reviewNavigationItems.isEmpty {
+                Section {
+                    ForEach(reviewNavigationItems) { item in
+                        ReviewNavigationCell(item: item)
                     }
-                    .padding(.horizontal, 16)
                 }
             }
-            .padding(.vertical, 16)
+
+            Section {
+                characterAlbumsGrid
+            }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemBackground))
         .refreshable {
             await refreshAlbums()
         }
-        .navigationDestination(for: ReviewNavigationRoute.self) { route in
+        .navigationDestination(for: AlbumsNavigationRoute.self) { route in
             switch route {
             case .unresolved:
                 UnresolvedView(
@@ -159,35 +123,71 @@ struct AlbumsView: View {
                         $isUnresolvedBottomToolbarPresented
                 )
             case .duplicates:
-                DuplicateImagesView(
-                    store: store,
-                    groups: $duplicateGroups,
-                    isLoading: $isLoadingDuplicates,
-                    hasError: $hasDuplicateScanError,
-                    onScan: scanDuplicateImages
-                )
+                DuplicateImagesView(store: store)
+            case .character(let characterID):
+                if let character = store.characters.first(
+                    where: { $0.id == characterID }
+                ) {
+                    CharacterDetailView(
+                        store: store,
+                        character: character,
+                        isBottomToolbarPresented:
+                            $isCharacterBottomToolbarPresented
+                    )
+                    .navigationTransition(
+                        .zoom(
+                            sourceID: character.id,
+                            in: characterTransitionNamespace
+                        )
+                    )
+                }
             }
         }
     }
 
     @ViewBuilder
-    private var reviewNavigationRows: some View {
-        let items = reviewNavigationItems
-
-        if !items.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(items) { item in
-                    ReviewNavigationCell(
-                        item: item,
-                        showsSeparator: item.id != items.last?.id
-                    )
+    private var characterAlbumsGrid: some View {
+        if store.characters.isEmpty {
+            ContentUnavailableView(
+                "아직 앨범이 없습니다",
+                systemImage: "photo.stack"
+            )
+            .frame(maxWidth: .infinity, minHeight: 320)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        } else {
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(store.characters) { character in
+                    Button {
+                        navigationPath.append(
+                            AlbumsNavigationRoute.character(character.id)
+                        )
+                    } label: {
+                        CharacterAlbumCard(
+                            photos: store.photos,
+                            character: character,
+                            representativeHead: store.headsByID[
+                                character.representativeHeadID
+                            ]
+                        )
+                        .matchedTransitionSource(
+                            id: character.id,
+                            in: characterTransitionNamespace
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .background(
-                Color(uiColor: .secondarySystemBackground),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(
+                EdgeInsets(
+                    top: 0,
+                    leading: 0,
+                    bottom: 0,
+                    trailing: 0
+                )
             )
-            .padding(.horizontal, 16)
         }
     }
 
@@ -206,13 +206,13 @@ struct AlbumsView: View {
             )
         }
 
-        if !duplicateGroups.isEmpty {
+        if !store.duplicateImageGroups.isEmpty {
             items.append(
                 ReviewNavigationItem(
                     id: .duplicates,
                     title: "중복됨",
                     systemImage: "square.on.square",
-                    count: duplicateGroups.count
+                    count: store.duplicateImageGroups.count
                 )
             )
         }
@@ -242,30 +242,12 @@ struct AlbumsView: View {
     @MainActor
     private func refreshAlbums() async {
         await store.syncNewAssets()
-        await scanDuplicateImages()
-    }
-
-    @MainActor
-    private func scanDuplicateImages() async {
-        isLoadingDuplicates = true
-        hasDuplicateScanError = false
-        do {
-            let summary = try await store.duplicateImageScanSummary()
-            guard !Task.isCancelled else { return }
-            duplicateGroups = summary.groups
-            isLoadingDuplicates = false
-        } catch is CancellationError {
-            return
-        } catch {
-            hasDuplicateScanError = true
-            isLoadingDuplicates = false
-        }
+        await store.refreshDuplicateImages()
     }
 
     @MainActor
     private func resetAlbumDatabase() async {
         await store.resetAlbumDatabase()
-        await scanDuplicateImages()
     }
 }
 
@@ -283,13 +265,14 @@ private enum AlbumsSheetDestination: Identifiable {
     }
 }
 
-private enum ReviewNavigationRoute: Hashable {
+private enum AlbumsNavigationRoute: Hashable {
     case unresolved
     case duplicates
+    case character(UInt64)
 }
 
 private struct ReviewNavigationItem: Identifiable {
-    let id: ReviewNavigationRoute
+    let id: AlbumsNavigationRoute
     let title: String
     let systemImage: String
     let count: Int
@@ -297,71 +280,29 @@ private struct ReviewNavigationItem: Identifiable {
 
 private struct ReviewNavigationCell: View {
     let item: ReviewNavigationItem
-    let showsSeparator: Bool
 
     var body: some View {
         NavigationLink(value: item.id) {
-            HStack(spacing: 12) {
-                Label(item.title, systemImage: item.systemImage)
-
-                Spacer(minLength: 8)
-
-                ReviewCountBadge(count: item.count)
-
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
-            .accessibilityValue("\(item.count)개")
+            Label(item.title, systemImage: item.systemImage)
+                .badge(item.count)
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            if showsSeparator {
-                Divider()
-                    .padding(.leading, 52)
-            }
-        }
-    }
-}
-
-private struct ReviewCountBadge: View {
-    let count: Int
-
-    var body: some View {
-        Text(count, format: .number)
-            .font(.caption.bold().monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7)
-            .frame(minWidth: 20, minHeight: 20)
-            .background(
-                Color(uiColor: .systemRed),
-                in: Capsule()
-            )
-            .accessibilityHidden(true)
+        .listRowBackground(Color(uiColor: .tertiarySystemFill))
+        .accessibilityValue("\(item.count)개")
     }
 }
 
 private struct DuplicateImagesView: View {
     let store: AppStore
-    @Binding var groups: [DuplicateImageGroup]
-    @Binding var isLoading: Bool
-    @Binding var hasError: Bool
-    let onScan: @MainActor () async -> Void
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var viewerGroup: DuplicateImageGroup?
 
     var body: some View {
         Group {
-            if isLoading {
+            if store.isLoadingDuplicateImages {
                 ProgressView()
                     .accessibilityLabel("중복 이미지 확인 중")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if hasError {
+            } else if store.hasDuplicateImageScanError {
                 ContentUnavailableView {
                     Label(
                         "중복 이미지를 확인할 수 없습니다",
@@ -369,17 +310,17 @@ private struct DuplicateImagesView: View {
                     )
                 } actions: {
                     Button("다시 시도") {
-                        Task { await onScan() }
+                        Task { await store.refreshDuplicateImages() }
                     }
                 }
-            } else if groups.isEmpty {
+            } else if store.duplicateImageGroups.isEmpty {
                 ContentUnavailableView {
                     Label("중복 이미지가 없습니다", systemImage: "checkmark.circle")
                 }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 24) {
-                        ForEach(groups) { group in
+                        ForEach(store.duplicateImageGroups) { group in
                             DuplicateImageGroupSection(
                                 store: store,
                                 group: group,
@@ -403,7 +344,7 @@ private struct DuplicateImagesView: View {
                     .padding(.vertical, 16)
                 }
                 .refreshable {
-                    await onScan()
+                    await store.refreshDuplicateImages()
                 }
             }
         }
@@ -412,11 +353,11 @@ private struct DuplicateImagesView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    Task { await onScan() }
+                    Task { await store.refreshDuplicateImages() }
                 } label: {
                     Label("다시 확인", systemImage: "arrow.clockwise")
                 }
-                .disabled(isLoading || store.isBusy)
+                .disabled(store.isLoadingDuplicateImages || store.isBusy)
             }
         }
         .background {
@@ -484,7 +425,7 @@ private struct DuplicateImagesView: View {
         )
         guard didMerge else { return }
         withAnimation {
-            groups.removeAll { $0.id == group.id }
+            store.duplicateImageGroups.removeAll { $0.id == group.id }
         }
     }
 }

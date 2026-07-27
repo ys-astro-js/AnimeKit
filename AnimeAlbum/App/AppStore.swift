@@ -24,6 +24,9 @@ final class AppStore {
     var unresolvedClusters: [ClusterResult] = []
     var characters: [CharacterRecord] = []
     var photoRecords: [PhotoAssetRecord] = []
+    var duplicateImageGroups: [DuplicateImageGroup] = []
+    var isLoadingDuplicateImages = false
+    var hasDuplicateImageScanError = false
     var isClusteringUnresolved = false
     var isUpdatingUnresolved = false
     var isResettingAlbumDatabase = false
@@ -41,6 +44,7 @@ final class AppStore {
     var hasStarted = false
     var syncRequestedWhileBusy = false
     var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
+    @ObservationIgnored var duplicateImageScanGeneration = 0
 
     init(
         inference: any InferenceEngine,
@@ -84,6 +88,7 @@ final class AppStore {
         if access == .full {
             await establishSyncBaselineIfNeeded()
             await syncNewAssets()
+            await refreshDuplicateImages()
         }
     }
 
@@ -106,6 +111,10 @@ final class AppStore {
             characters = []
             heads = []
             photoRecords = []
+            duplicateImageGroups = []
+            isLoadingDuplicateImages = false
+            hasDuplicateImageScanError = false
+            duplicateImageScanGeneration &+= 1
             unresolvedClusters = []
             syncProgress = AnalysisProgress()
             currentSyncHeads = []
