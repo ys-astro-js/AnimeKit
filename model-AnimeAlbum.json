@@ -177,10 +177,83 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "6:5211606724952555008",
+      "lastPropertyId": "12:241634876857201408",
+      "name": "DuplicateImageEntity",
+      "properties": [
+        {
+          "id": "1:4080461616295325696",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7683638480617954560",
+          "name": "groupIdentifier",
+          "indexId": "5:4236007415056881664",
+          "type": 9,
+          "flags": 2056
+        },
+        {
+          "id": "3:192948213064445952",
+          "name": "assetIdentifier",
+          "indexId": "6:1858114511964298752",
+          "type": 9,
+          "flags": 2056
+        },
+        {
+          "id": "4:5817273931871298048",
+          "name": "groupPosition",
+          "type": 6
+        },
+        {
+          "id": "5:1632764362024370944",
+          "name": "assetPosition",
+          "type": 6
+        },
+        {
+          "id": "6:2632635713348377856",
+          "name": "pixelWidth",
+          "type": 6
+        },
+        {
+          "id": "7:2677976846986726144",
+          "name": "pixelHeight",
+          "type": 6
+        },
+        {
+          "id": "8:609091914965959680",
+          "name": "format",
+          "type": 9
+        },
+        {
+          "id": "9:6529516965462998016",
+          "name": "creationTimestamp",
+          "type": 8
+        },
+        {
+          "id": "10:3035798828570986240",
+          "name": "minimumSimilarity",
+          "type": 7
+        },
+        {
+          "id": "11:5403951658049056000",
+          "name": "detectorVersion",
+          "type": 9
+        },
+        {
+          "id": "12:241634876857201408",
+          "name": "hasCreationDate",
+          "type": 1
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "5:5288208487234578176",
-  "lastIndexId": "4:2036568966353907200",
+  "lastEntityId": "6:5211606724952555008",
+  "lastIndexId": "6:1858114511964298752",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,

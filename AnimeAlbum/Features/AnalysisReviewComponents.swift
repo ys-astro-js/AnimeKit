@@ -12,7 +12,7 @@ struct UnresolvedClusterDetailRequest: Hashable {
     let assignmentHeadIDs: Set<UUID>
 }
 
-struct UnresolvedReviewGroup: Identifiable {
+struct UnresolvedReviewGroup: Identifiable, Sendable {
     var id: Int { clusterID }
     let clusterID: Int
     let assignmentHeadIDs: Set<UUID>
@@ -20,10 +20,9 @@ struct UnresolvedReviewGroup: Identifiable {
     let representative: HeadDetection
 }
 
-struct CharacterReviewGroup: Identifiable {
+struct CharacterReviewGroup: Identifiable, Sendable {
     var id: UInt64 { character.id }
     let character: CharacterRecord
     let heads: [HeadDetection]
 }
-
 

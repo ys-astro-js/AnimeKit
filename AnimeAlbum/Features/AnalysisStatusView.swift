@@ -7,6 +7,7 @@ struct AnalysisStatusView: View {
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var unresolvedClusterRequest: UnresolvedClusterDetailRequest?
+    @State private var reviewSnapshot = AnalysisReviewSnapshot.empty
     private let carouselSpacing: CGFloat = 12
     private let carouselNeighborPeek: CGFloat = 20
 
@@ -52,15 +53,22 @@ struct AnalysisStatusView: View {
         .sheet(item: $assignmentRequest) { request in
             HeadAssignmentSheet(store: store, request: request)
         }
+        .task(
+            id: AnalysisReviewSnapshotTaskID(
+                dataRevision: store.dataRevision,
+                lifecycleEvent: store.analysisLifecycleEvent
+            )
+        ) {
+            await updateReviewSnapshot()
+        }
     }
 
     @ViewBuilder
     private var completedAnalysis: some View {
-        let snapshot = makeReviewSnapshot()
-        completedResults(cards: snapshot.cards)
+        completedResults(cards: reviewSnapshot.cards)
 
-        if !snapshot.reviewHeads.isEmpty {
-            characterResults(snapshot: snapshot)
+        if !reviewSnapshot.reviewHeads.isEmpty {
+            characterResults(snapshot: reviewSnapshot)
         }
     }
 
@@ -214,29 +222,50 @@ struct AnalysisStatusView: View {
         }
     }
 
-    private func makeReviewSnapshot() -> AnalysisReviewSnapshot {
-        var results = store.syncResults
-        if let currentAssetIdentifier,
+    private func updateReviewSnapshot() async {
+        guard !store.isAnalyzingAssets else { return }
+        let input = AnalysisReviewSnapshotInput(
+            results: store.syncResults,
+            currentAssetIdentifier: currentAssetIdentifier,
+            currentHeads: store.currentSyncHeads,
+            currentClassifications: store.currentSyncClassifications,
+            headsByID: store.headsByID,
+            characterLabelsByID: store.characterLabelsByID,
+            unresolvedClusters: store.unresolvedClusters,
+            characters: store.characters
+        )
+        let nextSnapshot = await Task.detached(priority: .userInitiated) {
+            Self.makeReviewSnapshot(input: input)
+        }.value
+        guard !Task.isCancelled else { return }
+        reviewSnapshot = nextSnapshot
+    }
+
+    nonisolated private static func makeReviewSnapshot(
+        input: AnalysisReviewSnapshotInput
+    ) -> AnalysisReviewSnapshot {
+        var results = input.results
+        if let currentAssetIdentifier = input.currentAssetIdentifier,
            !results.contains(where: {
                $0.assetIdentifier == currentAssetIdentifier
            }) {
             results.append(LiveAssetClassificationResult(
                 assetIdentifier: currentAssetIdentifier,
-                heads: store.currentSyncHeads,
-                classifications: store.currentSyncClassifications
+                heads: input.currentHeads,
+                classifications: input.currentClassifications
             ))
         }
 
         let cards = results.map { result in
             let heads = result.heads.map {
-                store.headsByID[$0.id] ?? $0
+                input.headsByID[$0.id] ?? $0
             }
             let classifications = heads.enumerated().map { index, head in
                 LiveHeadClassification(
                     id: head.id,
                     ordinal: index + 1,
                     matchedLabel: head.characterID.flatMap {
-                        store.characterLabelsByID[$0]
+                        input.characterLabelsByID[$0]
                     }
                 )
             }
@@ -256,14 +285,14 @@ struct AnalysisStatusView: View {
                 .map(\.id)
         )
         let unresolvedGroups: [UnresolvedReviewGroup] =
-            store.unresolvedClusters.compactMap { cluster in
+            input.unresolvedClusters.compactMap { cluster in
                 guard cluster.headIDs.contains(
                     where: unresolvedHeadIDs.contains
                 ) else {
                     return nil
                 }
                 let members = cluster.headIDs.compactMap {
-                    store.headsByID[$0] ?? reviewHeadsByID[$0]
+                    input.headsByID[$0] ?? reviewHeadsByID[$0]
                 }
                 guard !members.isEmpty else { return nil }
                 let representative = members.first {
@@ -283,7 +312,7 @@ struct AnalysisStatusView: View {
             by: \.0
         )
         let registeredGroups: [CharacterReviewGroup] =
-            store.characters.compactMap { character in
+            input.characters.compactMap { character in
                 guard let entries = headsByCharacterID[character.id],
                       !entries.isEmpty else { return nil }
                 return CharacterReviewGroup(
@@ -327,19 +356,43 @@ struct AnalysisStatusView: View {
     }
 }
 
-private struct AnalysisReviewCard: Identifiable {
+private struct AnalysisReviewCard: Identifiable, Sendable {
     var id: String { assetIdentifier }
     let assetIdentifier: String
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
 }
 
-private struct AnalysisReviewSnapshot {
+private struct AnalysisReviewSnapshot: Sendable {
     let cards: [AnalysisReviewCard]
     let reviewHeads: [HeadDetection]
     let unresolvedGroups: [UnresolvedReviewGroup]
     let registeredGroups: [CharacterReviewGroup]
     let unresolvedHeadCount: Int
+
+    static let empty = AnalysisReviewSnapshot(
+        cards: [],
+        reviewHeads: [],
+        unresolvedGroups: [],
+        registeredGroups: [],
+        unresolvedHeadCount: 0
+    )
+}
+
+private struct AnalysisReviewSnapshotInput: Sendable {
+    let results: [LiveAssetClassificationResult]
+    let currentAssetIdentifier: String?
+    let currentHeads: [HeadDetection]
+    let currentClassifications: [LiveHeadClassification]
+    let headsByID: [UUID: HeadDetection]
+    let characterLabelsByID: [UInt64: String]
+    let unresolvedClusters: [ClusterResult]
+    let characters: [CharacterRecord]
+}
+
+private struct AnalysisReviewSnapshotTaskID: Hashable {
+    let dataRevision: Int
+    let lifecycleEvent: AnalysisLifecycleEvent
 }
 
 private struct CenteredViewAlignedScrollTargetBehavior: ScrollTargetBehavior {

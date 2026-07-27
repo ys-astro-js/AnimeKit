@@ -2,16 +2,23 @@ import SwiftUI
 
 struct RootView: View {
     let store: AppStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
-            if store.access == .full {
+            if store.isPreparingInitialContent {
+                ProgressView()
+            } else if store.access == .full {
                 AlbumsView(store: store)
             } else {
                 PermissionView(store: store)
             }
         }
         .task { await store.start() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await store.syncNewAssets() }
+        }
         .sensoryFeedback(
             .impact(weight: .medium),
             trigger: store.analysisLifecycleEvent

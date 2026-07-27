@@ -32,6 +32,8 @@ final class AppStore {
     var isResettingAlbumDatabase = false
     var isMergingDuplicateImages = false
     var errorMessage: String?
+    var dataRevision = 0
+    var isPreparingInitialContent = true
 
     let inference: any InferenceEngine
     let clustering: any ClusteringService
@@ -45,6 +47,7 @@ final class AppStore {
     var syncRequestedWhileBusy = false
     var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
     @ObservationIgnored var duplicateImageScanGeneration = 0
+    @ObservationIgnored var activeSyncTask: Task<Void, Never>?
 
     init(
         inference: any InferenceEngine,
@@ -73,6 +76,10 @@ final class AppStore {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        defer {
+            isPreparingInitialContent = false
+            scheduleQueuedSyncIfNeeded()
+        }
         access = await photos.authorizationStatus()
         await reloadPersistedData()
         await establishSyncBaselineIfNeeded()
@@ -81,18 +88,22 @@ final class AppStore {
                 await self?.syncNewAssets()
             }
         }
-        Task { @MainActor [weak self] in
-            await Task.yield()
-            await self?.refreshUnresolvedClusters()
-        }
+        await Task.yield()
+        await refreshUnresolvedClusters()
+        guard !Task.isCancelled else { return }
+        await syncNewAssets(allowDuringInitialPreparation: true)
     }
 
     func requestAccess() async {
+        isPreparingInitialContent = true
+        defer {
+            isPreparingInitialContent = false
+            scheduleQueuedSyncIfNeeded()
+        }
         access = await photos.requestFullAccess()
         if access == .full {
             await establishSyncBaselineIfNeeded()
-            await syncNewAssets()
-            await refreshDuplicateImages()
+            await syncNewAssets(allowDuringInitialPreparation: true)
         }
     }
 
@@ -133,7 +144,7 @@ final class AppStore {
 
 }
 
-enum AnalysisLifecycleEvent: Equatable {
+enum AnalysisLifecycleEvent: Hashable {
     case idle
     case started(UUID)
     case completed(UUID)

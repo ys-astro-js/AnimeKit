@@ -9,17 +9,9 @@ struct HeadAssignmentSheet: View {
     @State private var sortOrder = CharacterListSortOrder.similarity
     @State private var isAddCharacterAlertPresented = false
     @State private var newCharacterLabel = ""
+    @State private var rankings: [CharacterListRanking] = []
 
     var body: some View {
-        let referenceEmbedding = CharacterListSorter.referenceEmbedding(
-            for: selectedHeads
-        )
-        let rankings = CharacterListSorter.rankings(
-            store.characters,
-            by: sortOrder,
-            referenceEmbedding: referenceEmbedding
-        )
-
         NavigationStack {
             List {
                 Section("캐릭터") {
@@ -122,6 +114,14 @@ struct HeadAssignmentSheet: View {
                 }
             }
         }
+        .task(
+            id: CharacterRankingTaskID(
+                dataRevision: store.dataRevision,
+                sortOrder: sortOrder
+            )
+        ) {
+            await updateRankings()
+        }
         .presentationDetents([.medium, .large])
     }
 
@@ -154,6 +154,16 @@ struct HeadAssignmentSheet: View {
     private var isUnregisteredSelected: Bool {
         !selectedHeads.isEmpty
             && selectedHeads.allSatisfy { $0.characterID == nil }
+    }
+
+    private func updateRankings() async {
+        let nextRankings = await CharacterListSorter.rankings(
+            store.characters,
+            by: sortOrder,
+            referenceHeads: selectedHeads
+        )
+        guard !Task.isCancelled else { return }
+        rankings = nextRankings
     }
 
     private func assign(to characterID: UInt64?) {

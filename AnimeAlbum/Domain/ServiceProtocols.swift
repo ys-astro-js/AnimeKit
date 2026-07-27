@@ -1,9 +1,19 @@
 import UIKit
 
+struct PhotoThumbnailCacheRequest: Hashable, Sendable {
+    let assetIdentifier: String
+    let pixelWidth: Int
+    let pixelHeight: Int
+
+    var size: CGSize {
+        CGSize(width: pixelWidth, height: pixelHeight)
+    }
+}
+
 protocol InferenceEngine: Sendable {
     func detectHeads(in image: UIImage) async throws -> [HeadDetection]
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float]
-    func pairwiseDistances(for embeddings: [[Float]]) async throws -> [[Float]]
+    func pairwiseDistances(for embeddings: [[Float]]) async throws -> DistanceMatrix
     func distances(query: [Float], candidates: [[Float]]) async throws -> [Float]
     func prepareModels() async throws
 }
@@ -13,13 +23,19 @@ extension InferenceEngine {
 }
 
 protocol ClusteringService: Sendable {
-    func cluster(heads: [HeadDetection], distances: [[Float]]) async throws -> [ClusterResult]
+    func cluster(
+        heads: [HeadDetection],
+        distances: DistanceMatrix
+    ) async throws -> [ClusterResult]
 }
 
 protocol CharacterRepository: Sendable {
     func snapshot() async throws -> PersistenceSnapshot
     func savePhoto(_ photo: PhotoAssetRecord) async throws
     func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) async throws
+    func replaceDuplicateImageGroups(
+        _ groups: [DuplicateImageGroup]
+    ) async throws
     func saveCharacters(_ characters: [CharacterRecord]) async throws -> [CharacterRecord]
     func character(id: UInt64) async throws -> CharacterRecord?
     func heads(characterID: UInt64) async throws -> [HeadDetection]
@@ -45,6 +61,8 @@ protocol PhotoLibraryService: Sendable {
     func image(for assetIdentifier: String) async throws -> UIImage
     func startCachingImages(for assetIdentifiers: [String]) async
     func stopCachingImages(for assetIdentifiers: [String]) async
+    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
+    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage?
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
     func renameAlbum(_ identifier: String, to label: String) async throws
@@ -59,4 +77,6 @@ protocol PhotoLibraryService: Sendable {
 extension PhotoLibraryService {
     func startCachingImages(for assetIdentifiers: [String]) async {}
     func stopCachingImages(for assetIdentifiers: [String]) async {}
+    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
+    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
 }

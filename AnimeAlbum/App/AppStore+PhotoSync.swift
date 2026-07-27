@@ -4,7 +4,30 @@ import UIKit
 
 @MainActor
 extension AppStore {
-    func syncNewAssets() async {
+    func syncNewAssets(
+        allowDuringInitialPreparation: Bool = false
+    ) async {
+        guard allowDuringInitialPreparation
+                || !isPreparingInitialContent else {
+            syncRequestedWhileBusy = true
+            return
+        }
+        if let activeSyncTask {
+            syncRequestedWhileBusy = true
+            await activeSyncTask.value
+            return
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performSyncNewAssets()
+            self.activeSyncTask = nil
+        }
+        activeSyncTask = task
+        await task.value
+    }
+
+    private func performSyncNewAssets() async {
         let latestAccess = await photos.authorizationStatus()
         access = latestAccess
         guard latestAccess == .full else { return }
@@ -22,6 +45,8 @@ extension AppStore {
         do {
             guard !Task.isCancelled else { return }
             try await syncNewAssetsOnce()
+            guard !Task.isCancelled else { return }
+            await refreshDuplicateImages(afterPhotoOrganization: true)
         } catch is CancellationError {
             syncRequestedWhileBusy = false
         } catch {
@@ -113,6 +138,8 @@ extension AppStore {
                 identifiers: assetIdentifiers
             )
             try await processIncrementalAssets(assets)
+            guard !Task.isCancelled else { return }
+            await refreshDuplicateImages(afterPhotoOrganization: true)
         } catch {
             syncLogger.error("선택한 사진 추가에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
             errorMessage = "사진 추가 실패: \(error.localizedDescription)"
@@ -200,6 +227,7 @@ extension AppStore {
         await refreshUnresolvedClusters()
         if !reviewResults.isEmpty {
             syncResults = reviewResults
+            dataRevision &+= 1
         }
         syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
         analysisLifecycleEvent = .completed(UUID())

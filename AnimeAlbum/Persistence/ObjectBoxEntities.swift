@@ -54,3 +54,23 @@ final class PhotoSyncCursorEntity {
 
     required init() {}
 }
+
+// objectbox: entity
+final class DuplicateImageEntity {
+    var id: Id = 0
+    // objectbox: index
+    var groupIdentifier: String = ""
+    // objectbox: index
+    var assetIdentifier: String = ""
+    var groupPosition: Int = 0
+    var assetPosition: Int = 0
+    var pixelWidth: Int = 0
+    var pixelHeight: Int = 0
+    var format: String = ""
+    var creationTimestamp: Double = 0
+    var hasCreationDate: Bool = false
+    var minimumSimilarity: Float = 0
+    var detectorVersion: String = ""
+
+    required init() {}
+}

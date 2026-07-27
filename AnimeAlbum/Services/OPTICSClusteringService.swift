@@ -15,8 +15,11 @@ actor OPTICSClusteringService: ClusteringService {
         self.xi = xi
     }
 
-    func cluster(heads: [HeadDetection], distances: [[Float]]) throws -> [ClusterResult] {
-        guard heads.count == distances.count, distances.allSatisfy({ $0.count == heads.count }) else {
+    func cluster(
+        heads: [HeadDetection],
+        distances: DistanceMatrix
+    ) throws -> [ClusterResult] {
+        guard heads.count == distances.dimension else {
             throw AnalysisError.invalidModelOutput("거리 행렬 크기")
         }
         guard !heads.isEmpty else { return [] }
@@ -41,8 +44,19 @@ actor OPTICSClusteringService: ClusteringService {
         }
     }
 
+    func cluster(
+        heads: [HeadDetection],
+        distances: [[Float]]
+    ) throws -> [ClusterResult] {
+        try cluster(heads: heads, distances: DistanceMatrix(distances))
+    }
+
     func opticsLabels(distances: [[Float]]) -> [Int] {
-        let count = distances.count
+        opticsLabels(distances: DistanceMatrix(distances))
+    }
+
+    func opticsLabels(distances: DistanceMatrix) -> [Int] {
+        let count = distances.dimension
         guard count >= minimumSamples else { return [Int](repeating: -1, count: count) }
         var processed = [Bool](repeating: false, count: count)
         var reachability = [Float](repeating: .infinity, count: count)
@@ -50,13 +64,17 @@ actor OPTICSClusteringService: ClusteringService {
         var ordering: [Int] = []
 
         func neighbors(of point: Int) -> [Int] {
-            distances[point].indices.filter { $0 != point && distances[point][$0] <= maxEpsilon }
+            (0..<count).filter {
+                $0 != point && distances[point, $0] <= maxEpsilon
+            }
         }
         func coreDistance(of point: Int, neighbors: [Int]) -> Float? {
             let requiredNeighbors = minimumSamples - 1
             guard requiredNeighbors >= 0, neighbors.count >= requiredNeighbors else { return nil }
             if requiredNeighbors == 0 { return 0 }
-            return neighbors.map { distances[point][$0] }.sorted()[requiredNeighbors - 1]
+            return neighbors.map {
+                distances[point, $0]
+            }.sorted()[requiredNeighbors - 1]
         }
         func update(
             point: Int,
@@ -65,7 +83,7 @@ actor OPTICSClusteringService: ClusteringService {
             seeds: inout ReachabilityHeap
         ) {
             for neighbor in neighbors where !processed[neighbor] {
-                let candidate = max(coreDistance, distances[point][neighbor])
+                let candidate = max(coreDistance, distances[point, neighbor])
                 if candidate < reachability[neighbor] {
                     reachability[neighbor] = candidate
                     predecessor[neighbor] = point

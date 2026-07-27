@@ -7,6 +7,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     private let headBox: Box<DetectedHeadEntity>
     private let characterBox: Box<CharacterEntity>
     private let syncCursorBox: Box<PhotoSyncCursorEntity>
+    private let duplicateImageBox: Box<DuplicateImageEntity>
 
     init(directory: URL? = nil) throws {
         let resolvedDirectory: URL
@@ -27,6 +28,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         headBox = createdStore.box(for: DetectedHeadEntity.self)
         characterBox = createdStore.box(for: CharacterEntity.self)
         syncCursorBox = createdStore.box(for: PhotoSyncCursorEntity.self)
+        duplicateImageBox = createdStore.box(for: DuplicateImageEntity.self)
     }
 
     func snapshot() throws -> PersistenceSnapshot {
@@ -47,7 +49,10 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         return PersistenceSnapshot(
             characters: characters,
             heads: heads,
-            photos: try photoBox.all().map(makePhoto)
+            photos: try photoBox.all().map(makePhoto),
+            duplicateImageGroups: try makeDuplicateImageGroups(
+                duplicateImageBox.all()
+            )
         )
     }
 
@@ -68,6 +73,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
 
     func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) throws {
         try store.runInTransaction {
+            try removeDuplicateGroups(
+                containing: Set(updates.map(\.photo.id))
+            )
             for update in updates {
                 let oldQuery = try headBox.query {
                     DetectedHeadEntity.assetIdentifier == update.photo.id
@@ -77,6 +85,33 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                     try headBox.put(makeEntity(head))
                 }
                 try upsertPhoto(update.photo)
+            }
+        }
+    }
+
+    func replaceDuplicateImageGroups(
+        _ groups: [DuplicateImageGroup]
+    ) throws {
+        try store.runInTransaction {
+            _ = try duplicateImageBox.removeAll()
+            for (groupPosition, group) in groups.enumerated() {
+                for (assetPosition, asset) in group.assets.enumerated() {
+                    let entity = DuplicateImageEntity()
+                    entity.groupIdentifier = group.id
+                    entity.assetIdentifier = asset.assetIdentifier
+                    entity.groupPosition = groupPosition
+                    entity.assetPosition = assetPosition
+                    entity.pixelWidth = asset.pixelWidth
+                    entity.pixelHeight = asset.pixelHeight
+                    entity.format = asset.format
+                    entity.creationTimestamp =
+                        asset.creationDate?.timeIntervalSince1970 ?? 0
+                    entity.hasCreationDate = asset.creationDate != nil
+                    entity.minimumSimilarity = group.minimumSimilarity
+                    entity.detectorVersion =
+                        DuplicateImageDetector.persistenceVersion
+                    try duplicateImageBox.put(entity)
+                }
             }
         }
     }
@@ -144,6 +179,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         guard !identifiers.isEmpty else { return [] }
         let identifiers = Array(identifiers)
         return try store.runInTransaction {
+            try removeDuplicateGroups(containing: Set(identifiers))
             var affectedCharacterIDs = Set<UInt64>()
             let headQuery = try headBox.query {
                 DetectedHeadEntity.assetIdentifier.isIn(identifiers)
@@ -171,7 +207,11 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                 DetectedHeadEntity.uuid.isIn(uuidStrings)
                     && DetectedHeadEntity.characterID == 0
             }.build()
-            _ = try headBox.remove(try query.find())
+            let heads = try query.find()
+            try removeDuplicateGroups(
+                containing: Set(heads.map(\.assetIdentifier))
+            )
+            _ = try headBox.remove(heads)
         }
     }
 
@@ -183,6 +223,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         )
 
         try store.runInTransaction {
+            try removeDuplicateGroups(
+                containing: Set(unassignedHeads.map(\.assetIdentifier))
+            )
             for head in unassignedHeads {
                 try headBox.remove(head.id)
             }
@@ -282,6 +325,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             _ = try characterBox.removeAll()
             _ = try photoBox.removeAll()
             _ = try syncCursorBox.removeAll()
+            _ = try duplicateImageBox.removeAll()
 
             let entity = PhotoSyncCursorEntity()
             entity.creationTimestamp = cursor.creationDate.timeIntervalSince1970
@@ -331,6 +375,67 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             state: ProcessingState(rawValue: entity.stateRaw) ?? .failed,
             errorMessage: entity.errorMessage
         )
+    }
+
+    private func makeDuplicateImageGroups(
+        _ entities: [DuplicateImageEntity]
+    ) -> [DuplicateImageGroup] {
+        let currentEntities = entities.filter {
+            $0.detectorVersion == DuplicateImageDetector.persistenceVersion
+        }
+        return Dictionary(
+            grouping: currentEntities,
+            by: \.groupIdentifier
+        ).values
+            .sorted {
+                ($0.map(\.groupPosition).min() ?? .max)
+                    < ($1.map(\.groupPosition).min() ?? .max)
+            }
+            .compactMap { groupEntities in
+                let ordered = groupEntities.sorted {
+                    $0.assetPosition < $1.assetPosition
+                }
+                guard ordered.count > 1,
+                      let first = ordered.first else {
+                    return nil
+                }
+                return DuplicateImageGroup(
+                    assets: ordered.map {
+                        PhotoAssetDetails(
+                            assetIdentifier: $0.assetIdentifier,
+                            pixelWidth: $0.pixelWidth,
+                            pixelHeight: $0.pixelHeight,
+                            format: $0.format,
+                            creationDate: $0.hasCreationDate
+                                ? Date(
+                                    timeIntervalSince1970:
+                                        $0.creationTimestamp
+                                )
+                                : nil
+                        )
+                    },
+                    minimumSimilarity: first.minimumSimilarity
+                )
+            }
+    }
+
+    private func removeDuplicateGroups(
+        containing assetIdentifiers: Set<String>
+    ) throws {
+        guard !assetIdentifiers.isEmpty else { return }
+        let memberships = try duplicateImageBox.query {
+            DuplicateImageEntity.assetIdentifier.isIn(
+                Array(assetIdentifiers)
+            )
+        }.build().find()
+        let groupIdentifiers = Set(memberships.map(\.groupIdentifier))
+        guard !groupIdentifiers.isEmpty else { return }
+        let groups = try duplicateImageBox.query {
+            DuplicateImageEntity.groupIdentifier.isIn(
+                Array(groupIdentifiers)
+            )
+        }.build().find()
+        _ = try duplicateImageBox.remove(groups)
     }
 
     private func makeEntity(_ head: HeadDetection) -> DetectedHeadEntity {

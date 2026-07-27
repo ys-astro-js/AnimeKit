@@ -554,6 +554,80 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(snapshot.photos.first?.state, .processed)
     }
 
+    func testRepositoryPersistsDuplicateGroupsInSnapshot() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let group = DuplicateImageGroup(
+            assets: [
+                PhotoAssetDetails(
+                    assetIdentifier: "first",
+                    pixelWidth: 2_000,
+                    pixelHeight: 1_000,
+                    format: "HEIC",
+                    creationDate: Date(timeIntervalSince1970: 100)
+                ),
+                PhotoAssetDetails(
+                    assetIdentifier: "second",
+                    pixelWidth: 1_000,
+                    pixelHeight: 500,
+                    format: "JPEG",
+                    creationDate: nil
+                ),
+            ],
+            minimumSimilarity: 0.99
+        )
+
+        try await repository.replaceDuplicateImageGroups([group])
+
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(snapshot.duplicateImageGroups, [group])
+
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: ["first", "second"]
+            )
+        )
+        await store.reloadPersistedData()
+        XCTAssertEqual(store.duplicateImageGroups, [group])
+    }
+
+    func testRemovingDuplicateAssetInvalidatesPersistedGroup() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let group = DuplicateImageGroup(
+            assets: [
+                PhotoAssetDetails(
+                    assetIdentifier: "first",
+                    pixelWidth: 100,
+                    pixelHeight: 100,
+                    format: "HEIC",
+                    creationDate: nil
+                ),
+                PhotoAssetDetails(
+                    assetIdentifier: "second",
+                    pixelWidth: 100,
+                    pixelHeight: 100,
+                    format: "HEIC",
+                    creationDate: nil
+                ),
+            ],
+            minimumSimilarity: 1
+        )
+        try await repository.replaceDuplicateImageGroups([group])
+
+        _ = try await repository.removeAssets(["first"])
+
+        let snapshot = try await repository.snapshot()
+        XCTAssertTrue(snapshot.duplicateImageGroups.isEmpty)
+    }
+
     func testRepositoryResetAlbumDatabaseClearsRecordsAndStartsNewCursor() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
@@ -602,6 +676,27 @@ final class DomainModelTests: XCTestCase {
                 processedIdentifiersAtDate: ["asset"]
             )
         )
+        try await repository.replaceDuplicateImageGroups([
+            DuplicateImageGroup(
+                assets: [
+                    PhotoAssetDetails(
+                        assetIdentifier: "asset",
+                        pixelWidth: 100,
+                        pixelHeight: 100,
+                        format: "HEIC",
+                        creationDate: nil
+                    ),
+                    PhotoAssetDetails(
+                        assetIdentifier: "duplicate",
+                        pixelWidth: 100,
+                        pixelHeight: 100,
+                        format: "HEIC",
+                        creationDate: nil
+                    ),
+                ],
+                minimumSimilarity: 1
+            ),
+        ])
         let resetCursor = PhotoSyncCursor(
             creationDate: Date(timeIntervalSince1970: 200),
             processedIdentifiersAtDate: []
@@ -614,6 +709,7 @@ final class DomainModelTests: XCTestCase {
         XCTAssertTrue(snapshot.characters.isEmpty)
         XCTAssertTrue(snapshot.heads.isEmpty)
         XCTAssertTrue(snapshot.photos.isEmpty)
+        XCTAssertTrue(snapshot.duplicateImageGroups.isEmpty)
         XCTAssertEqual(storedCursor, resetCursor)
     }
 
@@ -797,7 +893,7 @@ private struct DeletedAssetTestInferenceEngine: InferenceEngine {
 
     func pairwiseDistances(
         for embeddings: [[Float]]
-    ) async throws -> [[Float]] {
+    ) async throws -> DistanceMatrix {
         throw AnalysisError.imageUnavailable
     }
 
@@ -812,7 +908,7 @@ private struct DeletedAssetTestInferenceEngine: InferenceEngine {
 private struct DeletedAssetTestClusteringService: ClusteringService {
     func cluster(
         heads: [HeadDetection],
-        distances: [[Float]]
+        distances: DistanceMatrix
     ) async throws -> [ClusterResult] {
         throw AnalysisError.imageUnavailable
     }

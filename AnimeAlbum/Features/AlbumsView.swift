@@ -243,7 +243,6 @@ struct AlbumsView: View {
     @MainActor
     private func refreshAlbums() async {
         await store.syncNewAssets()
-        await store.refreshDuplicateImages()
     }
 
     @MainActor
@@ -443,6 +442,14 @@ private struct DuplicateImageGroupSection: View {
         count: 3
     )
 
+    private var gridItems: [DuplicateImageGridItem] {
+        group.assets.compactMap { asset in
+            store.headsByAssetIdentifier[asset.assetIdentifier]?.first.map {
+                DuplicateImageGridItem(asset: asset, sourceID: $0.id)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -456,17 +463,13 @@ private struct DuplicateImageGroupSection: View {
             .padding(.horizontal, 16)
 
             LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(group.assets) { asset in
-                    if let sourceID = store.headsByAssetIdentifier[
-                        asset.assetIdentifier
-                    ]?.first?.id {
-                        DuplicateImageGridButton(
-                            photos: store.photos,
-                            asset: asset,
-                            sourceID: sourceID
-                        ) { image in
-                            onOpen(asset, sourceID, image)
-                        }
+                ForEach(gridItems) { item in
+                    DuplicateImageGridButton(
+                        photos: store.photos,
+                        asset: item.asset,
+                        sourceID: item.sourceID
+                    ) { image in
+                        onOpen(item.asset, item.sourceID, image)
                     }
                 }
             }
@@ -512,6 +515,12 @@ private struct DuplicateImageGroupSection: View {
         }
         Task { await onMerge(keeperIdentifier) }
     }
+}
+
+private struct DuplicateImageGridItem: Identifiable {
+    var id: String { asset.id }
+    let asset: PhotoAssetDetails
+    let sourceID: UUID
 }
 
 private struct DuplicateImageGridButton: View {

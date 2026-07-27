@@ -7,6 +7,7 @@ struct CharacterDetailView: View {
     @Binding var isBottomToolbarPresented: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var showsNavigationTitle = false
@@ -14,13 +15,16 @@ struct CharacterDetailView: View {
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
     @State private var proposedAlbumName = ""
-    @State private var selectionFrames: [String: CGRect] = [:]
     @State private var dragSelectionState: CharacterPhotoGridDragSelectionState?
     @State private var usesToolbarAssignmentTransition = false
     @State private var stableHeroHeight: CGFloat?
     @State private var heroLayoutWidth: CGFloat?
     @Namespace private var toolbarTransitionNamespace
     private let gridSpacing: CGFloat = 2
+    private let selectionGridGeometry = FixedColumnPhotoGridGeometry(
+        columnCount: 3,
+        spacing: 2
+    )
     private let navigationTitleRevealProgress: CGFloat = 0.72
     private let assignmentTransitionID = "character-assignment"
 
@@ -40,10 +44,9 @@ struct CharacterDetailView: View {
     }
 
     private var photoBrowserItems: [PhotoBrowserItem] {
-        memberAssets.compactMap { asset in
-            guard let sourceID = asset.heads.first?.id else { return nil }
-            return PhotoBrowserItem(
-                id: sourceID,
+        memberAssets.map { asset in
+            PhotoBrowserItem(
+                id: asset.sourceHeadID,
                 assetIdentifier: asset.assetIdentifier,
                 title: currentCharacter.label,
                 actionIDs: Set(asset.heads.map(\.id)),
@@ -82,6 +85,10 @@ struct CharacterDetailView: View {
         GeometryReader { proxy in
             let proposedHeroHeight = max(proxy.size.height / 2, 1)
             let heroHeight = stableHeroHeight ?? proposedHeroHeight
+            let preheatTargets = photoGridPreheatTargets(
+                width: proxy.size.width,
+                displayScale: displayScale
+            )
 
             ScrollView {
                 LazyVStack(spacing: gridSpacing) {
@@ -105,50 +112,28 @@ struct CharacterDetailView: View {
                     } else {
                         LazyVGrid(columns: columns, spacing: gridSpacing) {
                             ForEach(memberAssets) { asset in
-                                if let sourceID = asset.heads.first?.id {
-                                    SquarePhotoTransitionButton(
-                                        photos: store.photos,
-                                        assetIdentifier: asset.assetIdentifier,
-                                        sourceID: sourceID,
-                                        accessibilityLabel: "\(currentCharacter.label) 사진 보기",
-                                        isSelecting: isSelecting,
-                                        isSelected: selectedAssetIdentifiers.contains(
-                                            asset.assetIdentifier
-                                        ),
-                                        onToggleSelection: {
-                                            toggleSelection(asset.assetIdentifier)
-                                        }
-                                    ) { image in
-                                        photoBrowserRequest = PhotoBrowserRequest(
-                                            items: photoBrowserItems,
-                                            initialItemID: sourceID,
-                                            initialImage: image
-                                        )
+                                SquarePhotoTransitionButton(
+                                    photos: store.photos,
+                                    assetIdentifier: asset.assetIdentifier,
+                                    sourceID: asset.sourceHeadID,
+                                    accessibilityLabel: "\(currentCharacter.label) 사진 보기",
+                                    isSelecting: isSelecting,
+                                    isSelected: selectedAssetIdentifiers.contains(
+                                        asset.assetIdentifier
+                                    ),
+                                    onToggleSelection: {
+                                        toggleSelection(asset.assetIdentifier)
                                     }
-                                    .background {
-                                        if isSelecting {
-                                            GeometryReader { proxy in
-                                                Color.clear.preference(
-                                                    key: CharacterPhotoGridSelectionFramePreferenceKey.self,
-                                                    value: [
-                                                        asset.assetIdentifier: proxy.frame(
-                                                            in: .global
-                                                        )
-                                                    ]
-                                                )
-                                            }
-                                        }
-                                    }
+                                ) { image in
+                                    photoBrowserRequest = PhotoBrowserRequest(
+                                        items: photoBrowserItems,
+                                        initialItemID: asset.sourceHeadID,
+                                        initialImage: image
+                                    )
                                 }
                             }
                         }
-                        .padding(.bottom, gridSpacing)
-                        .onPreferenceChange(
-                            CharacterPhotoGridSelectionFramePreferenceKey.self
-                        ) {
-                            guard selectionFrames != $0 else { return }
-                            selectionFrames = $0
-                        }
+                        .scrollTargetLayout()
                         .background {
                             HorizontalPhotoSelectionInteraction(
                                 isEnabled: isSelecting,
@@ -158,9 +143,14 @@ struct CharacterDetailView: View {
                                 onEnded: { dragSelectionState = nil }
                             )
                         }
+                        .padding(.bottom, gridSpacing)
                     }
                 }
             }
+            .preheatPhotoThumbnails(
+                targets: preheatTargets,
+                photos: store.photos
+            )
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let offset = max(
                     0,
@@ -347,7 +337,9 @@ struct CharacterDetailView: View {
         }
     }
 
-    private func updateDragSelection(at location: CGPoint) {
+    private func updateDragSelection(
+        at location: PhotoGridSelectionLocation
+    ) {
         guard isSelecting else { return }
 
         guard let anchorIndex = dragSelectionState?.anchorIndex
@@ -385,12 +377,32 @@ struct CharacterDetailView: View {
         }
     }
 
-    private func assetIndex(at location: CGPoint) -> Int? {
-        guard let assetIdentifier = selectionFrames.first(where: { _, frame in
-            frame.contains(location)
-        })?.key else { return nil }
-        return memberAssets.firstIndex {
-            $0.assetIdentifier == assetIdentifier
+    private func assetIndex(
+        at location: PhotoGridSelectionLocation
+    ) -> Int? {
+        selectionGridGeometry.itemIndex(
+            at: location,
+            itemCount: memberAssets.count
+        )
+    }
+
+    private func photoGridPreheatTargets(
+        width: CGFloat,
+        displayScale: CGFloat
+    ) -> [PhotoThumbnailPreheatTarget<String>] {
+        let itemWidth = max((width - gridSpacing * 2) / 3, 1)
+        return memberAssets.compactMap { asset in
+            guard let request = PhotoThumbnailRequest(
+                assetIdentifier: asset.assetIdentifier,
+                viewSize: CGSize(width: itemWidth, height: itemWidth),
+                displayScale: displayScale
+            ) else {
+                return nil
+            }
+            return PhotoThumbnailPreheatTarget(
+                id: asset.assetIdentifier,
+                request: request.cacheRequest
+            )
         }
     }
 
@@ -497,17 +509,6 @@ private struct CharacterPhotoGridDragSelectionState {
     let initialSelection: Set<String>
     let shouldSelect: Bool
     var currentIndex: Int?
-}
-
-private struct CharacterPhotoGridSelectionFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-
-    static func reduce(
-        value: inout [String: CGRect],
-        nextValue: () -> [String: CGRect]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, newValue in newValue })
-    }
 }
 
 private struct NavigationPopGestureControl: UIViewControllerRepresentable {

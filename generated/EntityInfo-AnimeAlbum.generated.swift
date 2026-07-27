@@ -9,6 +9,7 @@ import Foundation
 
 extension CharacterEntity: ObjectBox.Entity {}
 extension DetectedHeadEntity: ObjectBox.Entity {}
+extension DuplicateImageEntity: ObjectBox.Entity {}
 extension PhotoAssetEntity: ObjectBox.Entity {}
 extension PhotoSyncCursorEntity: ObjectBox.Entity {}
 
@@ -443,6 +444,280 @@ internal final class DetectedHeadEntityBinding: ObjectBox.EntityBinding, Sendabl
 
 
 
+extension DuplicateImageEntity: ObjectBox.__EntityRelatable {
+    internal typealias EntityType = DuplicateImageEntity
+
+    internal var _id: EntityId<DuplicateImageEntity> {
+        return EntityId<DuplicateImageEntity>(self.id.value)
+    }
+}
+
+extension DuplicateImageEntity: ObjectBox.EntityInspectable {
+    internal typealias EntityBindingType = DuplicateImageEntityBinding
+
+    /// Generated metadata used by ObjectBox to persist the entity.
+    internal static let entityInfo = ObjectBox.EntityInfo(name: "DuplicateImageEntity", id: 6)
+
+    internal static let entityBinding = EntityBindingType()
+
+    fileprivate static func buildEntity(modelBuilder: ObjectBox.ModelBuilder) throws {
+        let entityBuilder = try modelBuilder.entityBuilder(for: DuplicateImageEntity.self, id: 6, uid: 5211606724952555008)
+        try entityBuilder.addProperty(name: "id", type: PropertyType.long, flags: [.id], id: 1, uid: 4080461616295325696)
+        try entityBuilder.addProperty(name: "groupIdentifier", type: PropertyType.string, flags: [.indexed, .indexHash], id: 2, uid: 7683638480617954560, indexId: 5, indexUid: 4236007415056881664)
+        try entityBuilder.addProperty(name: "assetIdentifier", type: PropertyType.string, flags: [.indexed, .indexHash], id: 3, uid: 192948213064445952, indexId: 6, indexUid: 1858114511964298752)
+        try entityBuilder.addProperty(name: "groupPosition", type: PropertyType.long, id: 4, uid: 5817273931871298048)
+        try entityBuilder.addProperty(name: "assetPosition", type: PropertyType.long, id: 5, uid: 1632764362024370944)
+        try entityBuilder.addProperty(name: "pixelWidth", type: PropertyType.long, id: 6, uid: 2632635713348377856)
+        try entityBuilder.addProperty(name: "pixelHeight", type: PropertyType.long, id: 7, uid: 2677976846986726144)
+        try entityBuilder.addProperty(name: "format", type: PropertyType.string, id: 8, uid: 609091914965959680)
+        try entityBuilder.addProperty(name: "creationTimestamp", type: PropertyType.double, id: 9, uid: 6529516965462998016)
+        try entityBuilder.addProperty(name: "hasCreationDate", type: PropertyType.bool, id: 12, uid: 241634876857201408)
+        try entityBuilder.addProperty(name: "minimumSimilarity", type: PropertyType.float, id: 10, uid: 3035798828570986240)
+        try entityBuilder.addProperty(name: "detectorVersion", type: PropertyType.string, id: 11, uid: 5403951658049056000)
+
+        try entityBuilder.lastProperty(id: 12, uid: 241634876857201408)
+    }
+}
+
+extension DuplicateImageEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.id == myId }
+    internal static var id: Property<DuplicateImageEntity, Id, Id> { return Property<DuplicateImageEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.groupIdentifier.startsWith("X") }
+    internal static var groupIdentifier: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 2, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.assetIdentifier.startsWith("X") }
+    internal static var assetIdentifier: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 3, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.groupPosition > 1234 }
+    internal static var groupPosition: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 4, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.assetPosition > 1234 }
+    internal static var assetPosition: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 5, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.pixelWidth > 1234 }
+    internal static var pixelWidth: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 6, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.pixelHeight > 1234 }
+    internal static var pixelHeight: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.format.startsWith("X") }
+    internal static var format: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 8, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.creationTimestamp > 1234 }
+    internal static var creationTimestamp: Property<DuplicateImageEntity, Double, Void> { return Property<DuplicateImageEntity, Double, Void>(propertyId: 9, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.hasCreationDate == true }
+    internal static var hasCreationDate: Property<DuplicateImageEntity, Bool, Void> { return Property<DuplicateImageEntity, Bool, Void>(propertyId: 12, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.minimumSimilarity > 1234 }
+    internal static var minimumSimilarity: Property<DuplicateImageEntity, Float, Void> { return Property<DuplicateImageEntity, Float, Void>(propertyId: 10, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageEntity.detectorVersion.startsWith("X") }
+    internal static var detectorVersion: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 11, isPrimaryKey: false) }
+
+    fileprivate func __setId(identifier: ObjectBox.Id) {
+        self.id = Id(identifier)
+    }
+}
+
+extension ObjectBox.Property where E == DuplicateImageEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .id == myId }
+
+    internal static var id: Property<DuplicateImageEntity, Id, Id> { return Property<DuplicateImageEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .groupIdentifier.startsWith("X") }
+
+    internal static var groupIdentifier: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 2, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .assetIdentifier.startsWith("X") }
+
+    internal static var assetIdentifier: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 3, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .groupPosition > 1234 }
+
+    internal static var groupPosition: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 4, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .assetPosition > 1234 }
+
+    internal static var assetPosition: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 5, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .pixelWidth > 1234 }
+
+    internal static var pixelWidth: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 6, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .pixelHeight > 1234 }
+
+    internal static var pixelHeight: Property<DuplicateImageEntity, Int, Void> { return Property<DuplicateImageEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .format.startsWith("X") }
+
+    internal static var format: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 8, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .creationTimestamp > 1234 }
+
+    internal static var creationTimestamp: Property<DuplicateImageEntity, Double, Void> { return Property<DuplicateImageEntity, Double, Void>(propertyId: 9, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hasCreationDate == true }
+
+    internal static var hasCreationDate: Property<DuplicateImageEntity, Bool, Void> { return Property<DuplicateImageEntity, Bool, Void>(propertyId: 12, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .minimumSimilarity > 1234 }
+
+    internal static var minimumSimilarity: Property<DuplicateImageEntity, Float, Void> { return Property<DuplicateImageEntity, Float, Void>(propertyId: 10, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .detectorVersion.startsWith("X") }
+
+    internal static var detectorVersion: Property<DuplicateImageEntity, String, Void> { return Property<DuplicateImageEntity, String, Void>(propertyId: 11, isPrimaryKey: false) }
+
+}
+
+
+/// Generated service type to handle persisting and reading entity data. Exposed through `DuplicateImageEntity.EntityBindingType`.
+internal final class DuplicateImageEntityBinding: ObjectBox.EntityBinding, Sendable {
+    internal typealias EntityType = DuplicateImageEntity
+    internal typealias IdType = Id
+
+    internal required init() {}
+
+    internal func generatorBindingVersion() -> Int { 1 }
+
+    internal func setEntityIdUnlessStruct(of entity: EntityType, to entityId: ObjectBox.Id) {
+        entity.__setId(identifier: entityId)
+    }
+
+    internal func entityId(of entity: EntityType) -> ObjectBox.Id {
+        return entity.id.value
+    }
+
+    internal func collect(fromEntity entity: EntityType, id: ObjectBox.Id,
+                                  propertyCollector: ObjectBox.FlatBufferBuilder, store: ObjectBox.Store) throws {
+        let propertyOffset_groupIdentifier = propertyCollector.prepare(string: entity.groupIdentifier)
+        let propertyOffset_assetIdentifier = propertyCollector.prepare(string: entity.assetIdentifier)
+        let propertyOffset_format = propertyCollector.prepare(string: entity.format)
+        let propertyOffset_detectorVersion = propertyCollector.prepare(string: entity.detectorVersion)
+
+        propertyCollector.collect(id, at: 2 + 2 * 1)
+        propertyCollector.collect(entity.groupPosition, at: 2 + 2 * 4)
+        propertyCollector.collect(entity.assetPosition, at: 2 + 2 * 5)
+        propertyCollector.collect(entity.pixelWidth, at: 2 + 2 * 6)
+        propertyCollector.collect(entity.pixelHeight, at: 2 + 2 * 7)
+        propertyCollector.collect(entity.creationTimestamp, at: 2 + 2 * 9)
+        propertyCollector.collect(entity.hasCreationDate, at: 2 + 2 * 12)
+        propertyCollector.collect(entity.minimumSimilarity, at: 2 + 2 * 10)
+        propertyCollector.collect(dataOffset: propertyOffset_groupIdentifier, at: 2 + 2 * 2)
+        propertyCollector.collect(dataOffset: propertyOffset_assetIdentifier, at: 2 + 2 * 3)
+        propertyCollector.collect(dataOffset: propertyOffset_format, at: 2 + 2 * 8)
+        propertyCollector.collect(dataOffset: propertyOffset_detectorVersion, at: 2 + 2 * 11)
+    }
+
+    internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
+        let entity = DuplicateImageEntity()
+
+        entity.id = entityReader.read(at: 2 + 2 * 1)
+        entity.groupIdentifier = entityReader.read(at: 2 + 2 * 2)
+        entity.assetIdentifier = entityReader.read(at: 2 + 2 * 3)
+        entity.groupPosition = entityReader.read(at: 2 + 2 * 4)
+        entity.assetPosition = entityReader.read(at: 2 + 2 * 5)
+        entity.pixelWidth = entityReader.read(at: 2 + 2 * 6)
+        entity.pixelHeight = entityReader.read(at: 2 + 2 * 7)
+        entity.format = entityReader.read(at: 2 + 2 * 8)
+        entity.creationTimestamp = entityReader.read(at: 2 + 2 * 9)
+        entity.hasCreationDate = entityReader.read(at: 2 + 2 * 12)
+        entity.minimumSimilarity = entityReader.read(at: 2 + 2 * 10)
+        entity.detectorVersion = entityReader.read(at: 2 + 2 * 11)
+
+        return entity
+    }
+}
+
+
+
 extension PhotoAssetEntity: ObjectBox.__EntityRelatable {
     internal typealias EntityType = PhotoAssetEntity
 
@@ -743,10 +1018,11 @@ fileprivate func cModel() throws -> OpaquePointer {
     let modelBuilder = try ObjectBox.ModelBuilder()
     try CharacterEntity.buildEntity(modelBuilder: modelBuilder)
     try DetectedHeadEntity.buildEntity(modelBuilder: modelBuilder)
+    try DuplicateImageEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoAssetEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoSyncCursorEntity.buildEntity(modelBuilder: modelBuilder)
-    modelBuilder.lastEntity(id: 5, uid: 5288208487234578176)
-    modelBuilder.lastIndex(id: 4, uid: 2036568966353907200)
+    modelBuilder.lastEntity(id: 6, uid: 5211606724952555008)
+    modelBuilder.lastIndex(id: 6, uid: 1858114511964298752)
     return modelBuilder.finish()
 }
 

@@ -1,11 +1,52 @@
 import SwiftUI
 import UIKit
 
+struct PhotoGridSelectionLocation {
+    let point: CGPoint
+    let containerSize: CGSize
+}
+
+struct FixedColumnPhotoGridGeometry {
+    let columnCount: Int
+    let spacing: CGFloat
+
+    func itemIndex(
+        at location: PhotoGridSelectionLocation,
+        itemCount: Int
+    ) -> Int? {
+        guard columnCount > 0,
+              itemCount > 0,
+              location.containerSize.width > 0 else {
+            return nil
+        }
+        let totalSpacing = spacing * CGFloat(columnCount - 1)
+        let itemLength = (
+            location.containerSize.width - totalSpacing
+        ) / CGFloat(columnCount)
+        guard itemLength > 0 else { return nil }
+
+        let point = location.point
+        guard point.x >= 0, point.y >= 0 else { return nil }
+        let stride = itemLength + spacing
+        let column = Int(point.x / stride)
+        let row = Int(point.y / stride)
+        guard column >= 0, column < columnCount else { return nil }
+        let positionInColumn = point.x - CGFloat(column) * stride
+        let positionInRow = point.y - CGFloat(row) * stride
+        guard positionInColumn <= itemLength,
+              positionInRow <= itemLength else {
+            return nil
+        }
+        let index = row * columnCount + column
+        return index < itemCount ? index : nil
+    }
+}
+
 struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
     let isEnabled: Bool
-    let canBegin: (CGPoint) -> Bool
-    let onBegan: (CGPoint) -> Void
-    let onChanged: (CGPoint) -> Void
+    let canBegin: (PhotoGridSelectionLocation) -> Bool
+    let onBegan: (PhotoGridSelectionLocation) -> Void
+    let onChanged: (PhotoGridSelectionLocation) -> Void
     let onEnded: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -48,6 +89,7 @@ struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
 
         private var parent: HorizontalPhotoSelectionInteraction
         private weak var scrollView: UIScrollView?
+        private weak var attachmentView: AttachmentView?
         private var displayLink: CADisplayLink?
         private var lastWindowLocation: CGPoint?
         private lazy var selectionPan: UIPanGestureRecognizer = {
@@ -82,11 +124,15 @@ struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
             while let current = ancestor, !(current is UIScrollView) {
                 ancestor = current.superview
             }
-            guard let scrollView = ancestor as? UIScrollView,
-                  self.scrollView !== scrollView else { return }
+            guard let scrollView = ancestor as? UIScrollView else { return }
+            if self.scrollView === scrollView {
+                attachmentView = view as? AttachmentView
+                return
+            }
 
             detach()
             self.scrollView = scrollView
+            attachmentView = view as? AttachmentView
             scrollView.addGestureRecognizer(selectionPan)
             scrollView.panGestureRecognizer.require(toFail: selectionPan)
             selectionPan.isEnabled = parent.isEnabled
@@ -96,16 +142,21 @@ struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
             stopAutoScroll()
             selectionPan.view?.removeGestureRecognizer(selectionPan)
             scrollView = nil
+            attachmentView = nil
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard parent.isEnabled,
                   gestureRecognizer === selectionPan,
                   let scrollView,
-                  let window = scrollView.window else { return false }
+                  let window = scrollView.window,
+                  let location = selectionLocation(
+                    fromWindowPoint: selectionPan.location(in: window)
+                  ) else {
+                return false
+            }
 
             let velocity = selectionPan.velocity(in: scrollView)
-            let location = selectionPan.location(in: window)
             return abs(velocity.x) > abs(velocity.y)
                 && parent.canBegin(location)
         }
@@ -117,12 +168,20 @@ struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 lastWindowLocation = location
-                parent.onBegan(location)
+                if let selectionLocation = selectionLocation(
+                    fromWindowPoint: location
+                ) {
+                    parent.onBegan(selectionLocation)
+                }
                 startAutoScroll()
 
             case .changed:
                 lastWindowLocation = location
-                parent.onChanged(location)
+                if let selectionLocation = selectionLocation(
+                    fromWindowPoint: location
+                ) {
+                    parent.onChanged(selectionLocation)
+                }
 
             case .ended, .cancelled, .failed:
                 stopAutoScroll()
@@ -189,8 +248,25 @@ struct HorizontalPhotoSelectionInteraction: UIViewRepresentable {
             )
             DispatchQueue.main.async { [weak self] in
                 guard let self, let location = self.lastWindowLocation else { return }
-                self.parent.onChanged(location)
+                guard let selectionLocation = self.selectionLocation(
+                    fromWindowPoint: location
+                ) else {
+                    return
+                }
+                self.parent.onChanged(selectionLocation)
             }
+        }
+
+        private func selectionLocation(
+            fromWindowPoint point: CGPoint
+        ) -> PhotoGridSelectionLocation? {
+            guard let attachmentView, let window = attachmentView.window else {
+                return nil
+            }
+            return PhotoGridSelectionLocation(
+                point: attachmentView.convert(point, from: window),
+                containerSize: attachmentView.bounds.size
+            )
         }
     }
 }

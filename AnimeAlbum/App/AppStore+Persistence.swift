@@ -10,8 +10,8 @@ extension AppStore {
             characters = snapshot.characters
             heads = snapshot.heads
             photoRecords = snapshot.photos
+            duplicateImageGroups = snapshot.duplicateImageGroups
             rebuildDerivedIndexes()
-            await refreshDuplicateImages()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -19,6 +19,7 @@ extension AppStore {
         let candidates = UnresolvedClustering.candidates(in: heads)
         guard !candidates.isEmpty else {
             unresolvedClusters = []
+            dataRevision &+= 1
             return
         }
 
@@ -69,8 +70,10 @@ extension AppStore {
             clusters = await clustersOrderedForDisplay(clusters)
             guard !Task.isCancelled else { return }
             unresolvedClusters = clusters
+            dataRevision &+= 1
         } catch {
             unresolvedClusters = []
+            dataRevision &+= 1
             errorMessage = "검토 필요 캐릭터 클러스터링 실패: \(error.localizedDescription)"
         }
     }
@@ -192,7 +195,14 @@ extension AppStore {
         return DuplicateImageScanSummary(groups: groups)
     }
 
-    func refreshDuplicateImages() async {
+    func refreshDuplicateImages(
+        afterPhotoOrganization: Bool = false
+    ) async {
+        guard !isAnalyzingAssets,
+              !isClusteringUnresolved,
+              !isSyncing || afterPhotoOrganization else {
+            return
+        }
         duplicateImageScanGeneration &+= 1
         let generation = duplicateImageScanGeneration
         guard access == .full else {
@@ -206,6 +216,11 @@ extension AppStore {
         hasDuplicateImageScanError = false
         do {
             let summary = try await duplicateImageScanSummary()
+            guard generation == duplicateImageScanGeneration,
+                  !Task.isCancelled else {
+                return
+            }
+            try await repository.replaceDuplicateImageGroups(summary.groups)
             guard generation == duplicateImageScanGeneration,
                   !Task.isCancelled else {
                 return
@@ -280,7 +295,7 @@ extension AppStore {
                 headsByAsset[head.assetIdentifier, default: []].append(head)
             }
             return assetOrder.compactMap { assetIdentifier in
-                headsByAsset[assetIdentifier].map {
+                headsByAsset[assetIdentifier].flatMap {
                     CharacterAlbumAsset(
                         assetIdentifier: assetIdentifier,
                         heads: $0
@@ -293,9 +308,11 @@ extension AppStore {
         characterLabelsByID = Dictionary(
             uniqueKeysWithValues: characters.map { ($0.id, $0.label) }
         )
+        dataRevision &+= 1
     }
 
     func scheduleQueuedSyncIfNeeded() {
+        guard !isPreparingInitialContent else { return }
         guard syncRequestedWhileBusy else { return }
         syncRequestedWhileBusy = false
         Task { @MainActor [weak self] in

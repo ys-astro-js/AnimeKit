@@ -19,6 +19,33 @@ enum AppConstants {
     static let modelVersion = "\(detectorRevision):\(ccipModelVersion):\(preprocessingVersion)"
 }
 
+struct DistanceMatrix: Sendable {
+    let dimension: Int
+    private let values: [Float]
+
+    init(dimension: Int, values: [Float]) {
+        precondition(dimension >= 0)
+        precondition(values.count == dimension * dimension)
+        self.dimension = dimension
+        self.values = values
+    }
+
+    init(_ rows: [[Float]]) {
+        let dimension = rows.count
+        precondition(rows.allSatisfy { $0.count == dimension })
+        self.init(dimension: dimension, values: rows.flatMap { $0 })
+    }
+
+    subscript(row: Int, column: Int) -> Float {
+        values[row * dimension + column]
+    }
+
+    func row(_ row: Int) -> ArraySlice<Float> {
+        let start = row * dimension
+        return values[start..<(start + dimension)]
+    }
+}
+
 enum ProcessingState: Int, Codable, Sendable {
     case pending
     case processing
@@ -113,6 +140,12 @@ struct DuplicateImageScanSummary: Sendable {
 enum DuplicateImageDetector {
     static let matchPercentageThreshold = 98
     static let maximumAspectRatioDifference = 0.005
+    static let persistenceVersion = [
+        "1",
+        AppConstants.modelVersion,
+        String(matchPercentageThreshold),
+        String(maximumAspectRatioDifference),
+    ].joined(separator: ":")
 
     static func groups(
         in heads: [HeadDetection],
@@ -316,6 +349,17 @@ struct CharacterAlbumAsset: Identifiable, Hashable, Sendable {
     var id: String { assetIdentifier }
     let assetIdentifier: String
     let heads: [HeadDetection]
+    let sourceHeadID: UUID
+
+    init?(
+        assetIdentifier: String,
+        heads: [HeadDetection]
+    ) {
+        guard let sourceHeadID = heads.first?.id else { return nil }
+        self.assetIdentifier = assetIdentifier
+        self.heads = heads
+        self.sourceHeadID = sourceHeadID
+    }
 }
 
 struct CharacterRecord: Identifiable, Hashable, Sendable {
@@ -328,7 +372,7 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     var memberHeadIDs: [UUID]
 }
 
-enum CharacterListSortOrder: String, CaseIterable, Identifiable {
+enum CharacterListSortOrder: String, CaseIterable, Identifiable, Sendable {
     case similarity
     case alphabetical
 
@@ -342,10 +386,15 @@ enum CharacterListSortOrder: String, CaseIterable, Identifiable {
     }
 }
 
-struct CharacterListRanking: Identifiable {
+struct CharacterListRanking: Identifiable, Sendable {
     var id: UInt64 { character.id }
     let character: CharacterRecord
     let matchPercentage: Int?
+}
+
+struct CharacterRankingTaskID: Hashable, Sendable {
+    let dataRevision: Int
+    let sortOrder: CharacterListSortOrder
 }
 
 enum CharacterListSorter {
@@ -415,6 +464,20 @@ enum CharacterListSorter {
             .map(\.embedding)
             .filter { $0.count == AppConstants.embeddingDimensions }
         return VectorMath.mergeCCIP(embeddings)
+    }
+
+    static func rankings(
+        _ characters: [CharacterRecord],
+        by order: CharacterListSortOrder,
+        referenceHeads: [HeadDetection]
+    ) async -> [CharacterListRanking] {
+        await Task.detached(priority: .userInitiated) {
+            rankings(
+                characters,
+                by: order,
+                referenceEmbedding: referenceEmbedding(for: referenceHeads)
+            )
+        }.value
     }
 
     static func matchPercentage(
@@ -628,6 +691,7 @@ struct PersistenceSnapshot: Sendable {
     let characters: [CharacterRecord]
     let heads: [HeadDetection]
     let photos: [PhotoAssetRecord]
+    let duplicateImageGroups: [DuplicateImageGroup]
 }
 
 struct PhotoAnalysisUpdate: Sendable {

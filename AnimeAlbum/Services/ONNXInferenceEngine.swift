@@ -98,8 +98,12 @@ actor ONNXInferenceEngine: InferenceEngine {
         return try await featureEmbedding(from: input)
     }
 
-    func pairwiseDistances(for embeddings: [[Float]]) async throws -> [[Float]] {
-        guard !embeddings.isEmpty else { return [] }
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        guard !embeddings.isEmpty else {
+            return DistanceMatrix(dimension: 0, values: [])
+        }
         let values = try validateAndFlatten(embeddings)
         let outputs = try await metricRunner.run(
             inputValues: values,
@@ -113,15 +117,16 @@ actor ONNXInferenceEngine: InferenceEngine {
         guard output.values.count == embeddings.count * embeddings.count else {
             throw AnalysisError.invalidModelOutput("CCIP 거리 행렬")
         }
-        return stride(from: 0, to: output.values.count, by: embeddings.count).map {
-            Array(output.values[$0..<($0 + embeddings.count)])
-        }
+        return DistanceMatrix(
+            dimension: embeddings.count,
+            values: output.values
+        )
     }
 
     func distances(query: [Float], candidates: [[Float]]) async throws -> [Float] {
         guard !candidates.isEmpty else { return [] }
         let matrix = try await pairwiseDistances(for: [query] + candidates)
-        return Array(matrix[0].dropFirst())
+        return Array(matrix.row(0).dropFirst())
     }
 
     func prepareModels() async throws {

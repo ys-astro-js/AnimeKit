@@ -4,8 +4,8 @@ struct AnalysisPreviewView: View {
     let photos: any PhotoLibraryService
     let assetIdentifier: String
     let heads: [HeadDetection]
-    let classifications: [LiveHeadClassification]
     let onSelectHead: ((HeadDetection) -> Void)?
+    private let classificationsByID: [UUID: LiveHeadClassification]
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var isLoading = true
@@ -20,12 +20,10 @@ struct AnalysisPreviewView: View {
         self.photos = photos
         self.assetIdentifier = assetIdentifier
         self.heads = heads
-        self.classifications = classifications
         self.onSelectHead = onSelectHead
-    }
-
-    private var classificationsByID: [UUID: LiveHeadClassification] {
-        Dictionary(uniqueKeysWithValues: classifications.map { ($0.id, $0) })
+        classificationsByID = Dictionary(
+            uniqueKeysWithValues: classifications.map { ($0.id, $0) }
+        )
     }
 
     var body: some View {

@@ -17,17 +17,9 @@ struct ExistingCharacterPickerView: View {
     @State private var isAddingCharacter = false
     @State private var isAddCharacterAlertPresented = false
     @State private var newCharacterLabel = ""
+    @State private var rankings: [CharacterListRanking] = []
 
     var body: some View {
-        let referenceEmbedding = CharacterListSorter.referenceEmbedding(
-            for: request.headIDs.compactMap { store.headsByID[$0] }
-        )
-        let rankings = CharacterListSorter.rankings(
-            store.characters,
-            by: sortOrder,
-            referenceEmbedding: referenceEmbedding
-        )
-
         NavigationStack {
             List {
                 Section("캐릭터") {
@@ -113,11 +105,29 @@ struct ExistingCharacterPickerView: View {
                 Text("선택한 사진을 새 캐릭터 앨범에 추가합니다.")
             }
         }
+        .task(
+            id: CharacterRankingTaskID(
+                dataRevision: store.dataRevision,
+                sortOrder: sortOrder
+            )
+        ) {
+            await updateRankings()
+        }
         .presentationDetents([.medium, .large])
     }
 
     private var isSaving: Bool {
         assigningCharacterID != nil || isAddingCharacter || store.isBusy
+    }
+
+    private func updateRankings() async {
+        let nextRankings = await CharacterListSorter.rankings(
+            store.characters,
+            by: sortOrder,
+            referenceHeads: request.headIDs.compactMap { store.headsByID[$0] }
+        )
+        guard !Task.isCancelled else { return }
+        rankings = nextRankings
     }
 
     private func assign(to characterID: UInt64) {

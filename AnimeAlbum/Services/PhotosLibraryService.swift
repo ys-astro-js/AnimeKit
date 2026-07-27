@@ -163,6 +163,32 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         )
     }
 
+    func startCachingThumbnails(
+        _ requests: [PhotoThumbnailCacheRequest]
+    ) async {
+        for group in thumbnailCacheGroups(for: requests) {
+            imageManager.startCachingImages(
+                for: group.assets,
+                targetSize: group.size,
+                contentMode: .aspectFit,
+                options: Self.thumbnailRequestOptions()
+            )
+        }
+    }
+
+    func stopCachingThumbnails(
+        _ requests: [PhotoThumbnailCacheRequest]
+    ) async {
+        for group in thumbnailCacheGroups(for: requests) {
+            imageManager.stopCachingImages(
+                for: group.assets,
+                targetSize: group.size,
+                contentMode: .aspectFit,
+                options: Self.thumbnailRequestOptions()
+            )
+        }
+    }
+
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage? {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { return nil }
         let targetSize = CGSize(
@@ -170,10 +196,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             height: min(size.height, CGFloat(asset.pixelHeight))
         )
         guard targetSize.width > 0, targetSize.height > 0 else { return nil }
-        let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
-        options.resizeMode = .fast
-        options.isNetworkAccessAllowed = false
+        let options = Self.thumbnailRequestOptions()
         let requestState = PhotoRequestCancellationState()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -336,6 +359,45 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
     }
 
+    private func thumbnailCacheGroups(
+        for requests: [PhotoThumbnailCacheRequest]
+    ) -> [ThumbnailCacheGroup] {
+        guard !requests.isEmpty else { return [] }
+        let identifiers = Array(Set(requests.map(\.assetIdentifier)))
+        let fetched = PHAsset.fetchAssets(
+            withLocalIdentifiers: identifiers,
+            options: nil
+        )
+        var assetsByIdentifier: [String: PHAsset] = [:]
+        fetched.enumerateObjects { asset, _, _ in
+            assetsByIdentifier[asset.localIdentifier] = asset
+        }
+
+        var assetsBySize: [ThumbnailCacheSize: [PHAsset]] = [:]
+        for request in Set(requests) {
+            guard let asset = assetsByIdentifier[request.assetIdentifier] else {
+                continue
+            }
+            let size = ThumbnailCacheSize(
+                width: min(request.pixelWidth, asset.pixelWidth),
+                height: min(request.pixelHeight, asset.pixelHeight)
+            )
+            guard size.width > 0, size.height > 0 else { continue }
+            assetsBySize[size, default: []].append(asset)
+        }
+        return assetsBySize.map {
+            ThumbnailCacheGroup(size: $0.key.cgSize, assets: $0.value)
+        }
+    }
+
+    private static func thumbnailRequestOptions() -> PHImageRequestOptions {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        return options
+    }
+
     private static func analysisRequestOptions() -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
@@ -359,6 +421,20 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         @unknown default: .denied
         }
     }
+}
+
+private struct ThumbnailCacheSize: Hashable {
+    let width: Int
+    let height: Int
+
+    var cgSize: CGSize {
+        CGSize(width: width, height: height)
+    }
+}
+
+private struct ThumbnailCacheGroup {
+    let size: CGSize
+    let assets: [PHAsset]
 }
 
 private final class ContinuationGate: @unchecked Sendable {

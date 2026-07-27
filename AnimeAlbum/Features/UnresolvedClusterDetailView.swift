@@ -5,6 +5,7 @@ struct UnresolvedClusterDetailView: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     let cluster: ClusterResult
     @Binding var isBottomToolbarPresented: Bool
     @State private var selectedHeadIDs: Set<UUID> = []
@@ -14,9 +15,12 @@ struct UnresolvedClusterDetailView: View {
     @State private var newCharacterLabel = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
-    @State private var selectionFrames: [UUID: CGRect] = [:]
     @State private var dragSelectionState: PhotoGridDragSelectionState?
     private let gridSpacing: CGFloat = 2
+    private let selectionGridGeometry = FixedColumnPhotoGridGeometry(
+        columnCount: 3,
+        spacing: 2
+    )
 
     private var columns: [GridItem] {
         Array(
@@ -66,48 +70,41 @@ struct UnresolvedClusterDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: gridSpacing) {
-                ForEach(members) { head in
-                    let isSelected = selectedHeadIDs.contains(head.id)
-                    UnresolvedHeadThumbnailButton(
-                        photos: store.photos,
-                        head: head,
-                        isSelecting: isSelecting,
-                        isSelected: isSelected,
-                        onToggleSelection: { toggleHeadSelection(head.id) },
-                        onOpen: { image in openPhoto(head, initialImage: image) }
-                    )
-                    .background {
-                        if isSelecting {
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: PhotoGridSelectionFramePreferenceKey.self,
-                                    value: [
-                                        head.id: proxy.frame(
-                                            in: .global
-                                        )
-                                    ]
-                                )
-                            }
-                        }
+        GeometryReader { proxy in
+            let preheatTargets = photoGridPreheatTargets(
+                width: proxy.size.width,
+                displayScale: displayScale
+            )
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: gridSpacing) {
+                    ForEach(members) { head in
+                        let isSelected = selectedHeadIDs.contains(head.id)
+                        UnresolvedHeadThumbnailButton(
+                            photos: store.photos,
+                            head: head,
+                            isSelecting: isSelecting,
+                            isSelected: isSelected,
+                            onToggleSelection: { toggleHeadSelection(head.id) },
+                            onOpen: { image in openPhoto(head, initialImage: image) }
+                        )
                     }
                 }
+                .scrollTargetLayout()
+                .background {
+                    HorizontalPhotoSelectionInteraction(
+                        isEnabled: isSelecting,
+                        canBegin: { headIndex(at: $0) != nil },
+                        onBegan: updateDragSelection,
+                        onChanged: updateDragSelection,
+                        onEnded: { dragSelectionState = nil }
+                    )
+                }
+                .padding(.vertical, gridSpacing)
             }
-            .padding(.vertical, gridSpacing)
-            .onPreferenceChange(PhotoGridSelectionFramePreferenceKey.self) {
-                guard selectionFrames != $0 else { return }
-                selectionFrames = $0
-            }
-            .background {
-                HorizontalPhotoSelectionInteraction(
-                    isEnabled: isSelecting,
-                    canBegin: { headIndex(at: $0) != nil },
-                    onBegan: updateDragSelection,
-                    onChanged: updateDragSelection,
-                    onEnded: { dragSelectionState = nil }
-                )
-            }
+            .preheatPhotoThumbnails(
+                targets: preheatTargets,
+                photos: store.photos
+            )
         }
         .scrollDismissesKeyboard(.interactively)
         .activeTopScrollEdgeEffect()
@@ -406,7 +403,9 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func updateDragSelection(at location: CGPoint) {
+    private func updateDragSelection(
+        at location: PhotoGridSelectionLocation
+    ) {
         guard isSelecting else { return }
 
         guard let anchorIndex = dragSelectionState?.anchorIndex
@@ -440,11 +439,33 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func headIndex(at location: CGPoint) -> Int? {
-        guard let headID = selectionFrames.first(where: { _, frame in
-            frame.contains(location)
-        })?.key else { return nil }
-        return members.firstIndex { $0.id == headID }
+    private func headIndex(
+        at location: PhotoGridSelectionLocation
+    ) -> Int? {
+        selectionGridGeometry.itemIndex(
+            at: location,
+            itemCount: members.count
+        )
+    }
+
+    private func photoGridPreheatTargets(
+        width: CGFloat,
+        displayScale: CGFloat
+    ) -> [PhotoThumbnailPreheatTarget<UUID>] {
+        let itemWidth = max((width - gridSpacing * 2) / 3, 1)
+        return members.compactMap { head in
+            guard let request = PhotoThumbnailRequest(
+                assetIdentifier: head.assetIdentifier,
+                viewSize: CGSize(width: itemWidth, height: itemWidth),
+                displayScale: displayScale
+            ) else {
+                return nil
+            }
+            return PhotoThumbnailPreheatTarget(
+                id: head.id,
+                request: request.cacheRequest(for: head.box)
+            )
+        }
     }
 
     private func toggleHeadSelection(_ headID: UUID) {
@@ -590,17 +611,6 @@ private struct PhotoGridDragSelectionState {
     let initialSelection: Set<UUID>
     let shouldSelect: Bool
     var currentIndex: Int?
-}
-
-private struct PhotoGridSelectionFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
-
-    static func reduce(
-        value: inout [UUID: CGRect],
-        nextValue: () -> [UUID: CGRect]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, newValue in newValue })
-    }
 }
 
 func performWithoutAnimation(_ changes: () -> Void) {

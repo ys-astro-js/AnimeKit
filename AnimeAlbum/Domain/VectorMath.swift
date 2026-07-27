@@ -108,14 +108,24 @@ enum VectorMath {
         return merged
     }
 
-    static func medoidIndex(in indices: [Int], distances: [[Float]]) -> Int {
+    static func medoidIndex(
+        in indices: [Int],
+        distances: DistanceMatrix
+    ) -> Int {
         precondition(!indices.isEmpty)
         let distanceSums = Dictionary(uniqueKeysWithValues: indices.map { row in
-            (row, indices.reduce(Float.zero) { $0 + distances[row][$1] })
+            (row, indices.reduce(Float.zero) { $0 + distances[row, $1] })
         })
         return indices.min {
             distanceSums[$0, default: .infinity]
                 < distanceSums[$1, default: .infinity]
         }!
+    }
+
+    static func medoidIndex(
+        in indices: [Int],
+        distances: [[Float]]
+    ) -> Int {
+        medoidIndex(in: indices, distances: DistanceMatrix(distances))
     }
 }
