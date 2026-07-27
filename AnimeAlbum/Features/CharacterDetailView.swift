@@ -282,7 +282,6 @@ struct CharacterDetailView: View {
                 }
             }
         }
-        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
         .onChange(of: isSelecting, initial: true) { _, isSelecting in
             isBottomToolbarPresented = isSelecting
         }

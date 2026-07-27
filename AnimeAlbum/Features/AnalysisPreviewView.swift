@@ -59,7 +59,7 @@ struct AnalysisPreviewView: View {
                             .buttonStyle(.plain)
                             .position(x: boxRect.midX, y: boxRect.midY)
                             .accessibilityLabel(
-                                "\(classificationsByID[head.id]?.matchedLabel ?? "미등록") 캐릭터 변경"
+                                "\(classificationsByID[head.id]?.matchedLabel ?? "검토 필요") 캐릭터 변경"
                             )
                         } else {
                             headOutline(

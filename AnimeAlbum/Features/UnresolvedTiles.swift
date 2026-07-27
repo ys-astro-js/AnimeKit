@@ -96,9 +96,9 @@ struct UnresolvedClusterButton: View {
         guard isSelecting else {
             guard let match = cluster.characterMatch,
                   let label = store.characterLabelsByID[match.characterID] else {
-                return "미등록 캐릭터 그룹 열기"
+                return "검토 필요 캐릭터 그룹 열기"
             }
-            return "\(label) 추정 \(match.matchPercentage)퍼센트, 미등록 캐릭터 그룹 열기"
+            return "\(label) 추정 \(match.matchPercentage)퍼센트, 검토 필요 캐릭터 그룹 열기"
         }
         return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
     }
@@ -189,7 +189,7 @@ struct UnresolvedHeadThumbnailButton: View {
     }
 
     private var accessibilityLabel: String {
-        guard isSelecting else { return "미등록 캐릭터 사진 보기" }
+        guard isSelecting else { return "검토 필요 캐릭터 사진 보기" }
         return isSelected ? "캐릭터 선택 해제" : "캐릭터 선택"
     }
 

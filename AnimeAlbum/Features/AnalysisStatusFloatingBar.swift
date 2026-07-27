@@ -1,26 +1,5 @@
 import SwiftUI
 
-@available(iOS 26.0, *)
-struct AnalysisStatusTabAccessory: View {
-    let store: AppStore
-    let onOpen: () -> Void
-    let onDismiss: () -> Void
-    let transitionSourceID: String
-    let transitionNamespace: Namespace.ID
-
-    var body: some View {
-        AnalysisStatusAccessoryButton(
-            store: store,
-            onOpen: onOpen
-        )
-        .analysisAccessoryDismissGesture(onDismiss: onDismiss)
-        .matchedTransitionSource(
-            id: transitionSourceID,
-            in: transitionNamespace
-        )
-    }
-}
-
 private struct AnalysisAccessoryDismissGestureModifier: ViewModifier {
     let onDismiss: () -> Void
     @GestureState private var dragOffset: CGFloat = 0
@@ -64,7 +43,6 @@ private struct AnalysisStatusAccessoryButton: View {
         Button(action: onOpen) {
             AnalysisStatusAccessoryLabel(store: store)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("사진 정리 현황")
         .accessibilityValue(AnalysisStatusAccessoryLabel.progressText(for: store))
     }
@@ -149,13 +127,29 @@ private struct AnalysisStatusBarModifier: ViewModifier {
     let store: AppStore
     let isPresented: Bool
     let onOpen: () -> Void
+    let onDismiss: () -> Void
     let transitionSourceID: String
     let transitionNamespace: Namespace.ID
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content
+            content.safeAreaBar(edge: .bottom, spacing: 0) {
+                if isPresented {
+                    AnalysisStatusAccessoryButton(
+                        store: store,
+                        onOpen: onOpen
+                    )
+                    .buttonStyle(.glass)
+                    .analysisAccessoryDismissGesture(onDismiss: onDismiss)
+                    .matchedTransitionSource(
+                        id: transitionSourceID,
+                        in: transitionNamespace
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+            }
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
                 if isPresented {
@@ -163,6 +157,8 @@ private struct AnalysisStatusBarModifier: ViewModifier {
                         store: store,
                         onOpen: onOpen
                     )
+                    .buttonStyle(.plain)
+                    .analysisAccessoryDismissGesture(onDismiss: onDismiss)
                     .matchedTransitionSource(
                         id: transitionSourceID,
                         in: transitionNamespace
@@ -191,6 +187,7 @@ extension View {
         store: AppStore,
         isPresented: Bool,
         onOpen: @escaping () -> Void,
+        onDismiss: @escaping () -> Void,
         transitionSourceID: String,
         transitionNamespace: Namespace.ID
     ) -> some View {
@@ -199,6 +196,7 @@ extension View {
                 store: store,
                 isPresented: isPresented,
                 onOpen: onOpen,
+                onDismiss: onDismiss,
                 transitionSourceID: transitionSourceID,
                 transitionNamespace: transitionNamespace
             )

@@ -70,7 +70,7 @@ extension AppStore {
             unresolvedClusters = clusters
         } catch {
             unresolvedClusters = []
-            errorMessage = "미등록 캐릭터 클러스터링 실패: \(error.localizedDescription)"
+            errorMessage = "검토 필요 캐릭터 클러스터링 실패: \(error.localizedDescription)"
         }
     }
 

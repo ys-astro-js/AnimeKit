@@ -180,7 +180,7 @@ struct AnalysisStatusView: View {
         groups: [UnresolvedReviewGroup]
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("미등록")
+            Text("검토 필요")
                 .font(.title2.bold())
 
             if store.isClusteringUnresolved || store.isUpdatingUnresolved {

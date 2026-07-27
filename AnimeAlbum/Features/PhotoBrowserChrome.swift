@@ -239,7 +239,9 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     private func titleContent(for pageIndex: Int) -> (name: String, position: String) {
-        let name = model.labels.indices.contains(pageIndex) ? model.labels[pageIndex] : "미등록"
+        let name = model.labels.indices.contains(pageIndex)
+            ? model.labels[pageIndex]
+            : "검토 필요"
         let displayedIndex = model.labels.isEmpty
             ? 0
             : min(max(pageIndex + 1, 1), model.labels.count)

@@ -55,7 +55,7 @@ struct HeadAssignmentSheet: View {
                         assign(to: nil)
                     } label: {
                         Label(
-                            "미등록",
+                            "검토 필요",
                             systemImage: isUnregisteredSelected
                                 ? "checkmark"
                                 : "person.crop.circle.badge.questionmark"

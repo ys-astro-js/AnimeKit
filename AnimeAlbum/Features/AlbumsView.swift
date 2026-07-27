@@ -4,57 +4,66 @@ import UIKit
 
 struct AlbumsView: View {
     let store: AppStore
-    @State private var selectedTab: AlbumTab = .characters
     @State private var selectedItems: [PhotosPickerItem] = []
-    @State private var characterPath = NavigationPath()
-    @State private var unresolvedPath = NavigationPath()
-    @State private var duplicatesPath = NavigationPath()
-    @State private var settingsPath = NavigationPath()
+    @State private var navigationPath = NavigationPath()
     @State private var duplicateGroups: [DuplicateImageGroup] = []
     @State private var isLoadingDuplicates = true
     @State private var hasDuplicateScanError = false
-    @State private var analysisStatusPresentation: AnalysisStatusPresentation?
+    @State private var presentedSheet: AlbumsSheetDestination?
     @State private var isAnalysisStatusDismissed = false
     @State private var isCharacterBottomToolbarPresented = false
     @State private var isUnresolvedBottomToolbarPresented = false
     @Namespace private var characterTransitionNamespace
     @Namespace private var analysisStatusTransitionNamespace
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
+    private static let analysisStatusTransitionID = "analysis-status"
 
     var body: some View {
-        Group {
-            if #available(iOS 26.1, *) {
-                minimizingTabs
-                    .tabViewBottomAccessory(
-                        isEnabled: showsAnalysisStatus
-                    ) {
-                        AnalysisStatusTabAccessory(
-                            store: store,
-                            onOpen: openAnalysisStatus,
-                            onDismiss: dismissAnalysisStatus,
-                            transitionSourceID: selectedTab.analysisStatusTransitionID,
-                            transitionNamespace: analysisStatusTransitionNamespace
-                        )
-                    }
-            } else if #available(iOS 26.0, *) {
-                if showsAnalysisStatus {
-                    minimizingTabs
-                        .tabViewBottomAccessory {
-                            AnalysisStatusTabAccessory(
-                                store: store,
-                                onOpen: openAnalysisStatus,
-                                onDismiss: dismissAnalysisStatus,
-                                transitionSourceID: selectedTab.analysisStatusTransitionID,
-                                transitionNamespace: analysisStatusTransitionNamespace
-                            )
+        NavigationStack(path: $navigationPath) {
+            albumsList
+                .navigationTitle("캐릭터")
+                .navigationBarTitleDisplayMode(.large)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            presentedSheet = .settings
+                        } label: {
+                            Label("설정", systemImage: "gearshape")
                         }
-                } else {
-                    minimizingTabs
+                    }
+
+                    ToolbarItem(placement: .topBarTrailing) {
+                        PhotosPicker(
+                            selection: $selectedItems,
+                            maxSelectionCount: AppConstants.maximumPhotoBatchSize,
+                            selectionBehavior: .default,
+                            matching: .images,
+                            photoLibrary: .shared()
+                        ) {
+                            Label("사진 추가", systemImage: "plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.isBusy)
+                    }
                 }
-            } else {
-                tabs
-            }
+                .onChange(of: selectedItems) { _, items in
+                    let assetIdentifiers = items.compactMap(\.itemIdentifier)
+                    guard !assetIdentifiers.isEmpty else { return }
+                    selectedItems.removeAll()
+
+                    Task {
+                        await store.addSelectedAssets(assetIdentifiers)
+                    }
+                }
         }
+        .analysisStatusBar(
+            store: store,
+            isPresented: showsAnalysisStatus,
+            onOpen: openAnalysisStatus,
+            onDismiss: dismissAnalysisStatus,
+            transitionSourceID: Self.analysisStatusTransitionID,
+            transitionNamespace: analysisStatusTransitionNamespace
+        )
         .task(id: store.analysisLifecycleEvent) {
             if store.analysisLifecycleEvent.isStarted {
                 isAnalysisStatusDismissed = false
@@ -62,193 +71,158 @@ struct AlbumsView: View {
             }
             await scanDuplicateImages()
         }
-        .sheet(item: $analysisStatusPresentation) { presentation in
-            NavigationStack {
-                AnalysisStatusView(store: store)
-                    .toolbarVisibility(.hidden, for: .navigationBar)
-            }
-            .navigationTransition(
-                .zoom(
-                    sourceID: presentation.sourceID,
-                    in: analysisStatusTransitionNamespace
+        .sheet(item: $presentedSheet) { destination in
+            switch destination {
+            case .analysisStatus(let sourceID):
+                NavigationStack {
+                    AnalysisStatusView(store: store)
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                }
+                .navigationTransition(
+                    .zoom(
+                        sourceID: sourceID,
+                        in: analysisStatusTransitionNamespace
+                    )
                 )
-            )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-        }
-    }
-
-    @available(iOS 26.0, *)
-    private var minimizingTabs: some View {
-        tabs
-            .tabBarMinimizeBehavior(.onScrollDown)
-    }
-
-    private var tabs: some View {
-        TabView(selection: $selectedTab) {
-            Tab("캐릭터", systemImage: "person.2", value: AlbumTab.characters) {
-                characterTab
-            }
-
-            Tab(
-                "미등록",
-                systemImage: "person.crop.circle.badge.questionmark",
-                value: AlbumTab.unresolved
-            ) {
-                unresolvedTab
-            }
-            .badge(store.unresolvedClusters.count)
-
-            Tab(
-                "중복됨",
-                systemImage: "square.on.square",
-                value: AlbumTab.duplicates
-            ) {
-                duplicatesTab
-            }
-            .badge(duplicateGroups.count)
-
-            Tab("설정", systemImage: "gearshape", value: AlbumTab.settings) {
-                settingsTab
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            case .settings:
+                NavigationStack {
+                    AlbumSettingsView(
+                        store: store,
+                        onReset: resetAlbumDatabase
+                    )
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
         }
     }
 
-    private var characterTab: some View {
-        NavigationStack(path: $characterPath) {
-            ScrollView {
-                VStack(spacing: 16) {
-                    if store.characters.isEmpty {
-                        ContentUnavailableView("아직 앨범이 없습니다", systemImage: "photo.stack")
-                            .padding(.top, 80)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(store.characters) { character in
-                                NavigationLink {
-                                    CharacterDetailView(
-                                        store: store,
-                                        character: character,
-                                        isBottomToolbarPresented:
-                                            $isCharacterBottomToolbarPresented
-                                    )
-                                        .navigationTransition(
-                                            .zoom(
-                                                sourceID: character.id,
-                                                in: characterTransitionNamespace
-                                            )
-                                        )
-                                } label: {
-                                    CharacterAlbumCard(
-                                        photos: store.photos,
-                                        character: character,
-                                        representativeHead: store.headsByID[
-                                            character.representativeHeadID
-                                        ]
-                                    )
-                                    .matchedTransitionSource(
-                                        id: character.id,
+    private var albumsList: some View {
+        ScrollView {
+            LazyVStack(spacing: 16) {
+                reviewNavigationRows
+
+                if store.characters.isEmpty {
+                    ContentUnavailableView(
+                        "아직 앨범이 없습니다",
+                        systemImage: "photo.stack"
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 320)
+                } else {
+                    LazyVGrid(columns: columns, spacing: 18) {
+                        ForEach(store.characters) { character in
+                            NavigationLink {
+                                CharacterDetailView(
+                                    store: store,
+                                    character: character,
+                                    isBottomToolbarPresented:
+                                        $isCharacterBottomToolbarPresented
+                                )
+                                .navigationTransition(
+                                    .zoom(
+                                        sourceID: character.id,
                                         in: characterTransitionNamespace
                                     )
-                                }
-                                .buttonStyle(.plain)
+                                )
+                            } label: {
+                                CharacterAlbumCard(
+                                    photos: store.photos,
+                                    character: character,
+                                    representativeHead: store.headsByID[
+                                        character.representativeHeadID
+                                    ]
+                                )
+                                .matchedTransitionSource(
+                                    id: character.id,
+                                    in: characterTransitionNamespace
+                                )
                             }
-                        }.padding()
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.horizontal, 16)
                 }
             }
-            .refreshable {
-                await store.syncNewAssets()
+            .padding(.vertical, 16)
+        }
+        .refreshable {
+            await refreshAlbums()
+        }
+        .navigationDestination(for: ReviewNavigationRoute.self) { route in
+            switch route {
+            case .unresolved:
+                UnresolvedView(
+                    store: store,
+                    isBottomToolbarPresented:
+                        $isUnresolvedBottomToolbarPresented
+                )
+            case .duplicates:
+                DuplicateImagesView(
+                    store: store,
+                    groups: $duplicateGroups,
+                    isLoading: $isLoadingDuplicates,
+                    hasError: $hasDuplicateScanError,
+                    onScan: scanDuplicateImages
+                )
             }
-            .navigationTitle("캐릭터")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    PhotosPicker(
-                        selection: $selectedItems,
-                        maxSelectionCount: AppConstants.maximumPhotoBatchSize,
-                        selectionBehavior: .default,
-                        matching: .images,
-                        photoLibrary: .shared()
-                    ) {
-                        Label("사진 추가", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isBusy)
+        }
+    }
+
+    @ViewBuilder
+    private var reviewNavigationRows: some View {
+        let items = reviewNavigationItems
+
+        if !items.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    ReviewNavigationCell(
+                        item: item,
+                        showsSeparator: item.id != items.last?.id
+                    )
                 }
             }
-            .onChange(of: selectedItems) { _, items in
-                let assetIdentifiers = items.compactMap(\.itemIdentifier)
-                guard !assetIdentifiers.isEmpty else { return }
-                selectedItems.removeAll()
-
-                Task {
-                    await store.addSelectedAssets(assetIdentifiers)
-                }
-            }
+            .background(
+                Color(uiColor: .secondarySystemBackground),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .padding(.horizontal, 16)
         }
-        .analysisStatusBar(
-            store: store,
-            isPresented: showsAnalysisStatus,
-            onOpen: openAnalysisStatus,
-            transitionSourceID: AlbumTab.characters.analysisStatusTransitionID,
-            transitionNamespace: analysisStatusTransitionNamespace
-        )
     }
 
-    private var unresolvedTab: some View {
-        NavigationStack(path: $unresolvedPath) {
-            UnresolvedView(
-                store: store,
-                isBottomToolbarPresented: $isUnresolvedBottomToolbarPresented
-            )
-        }
-        .analysisStatusBar(
-            store: store,
-            isPresented: showsAnalysisStatus,
-            onOpen: openAnalysisStatus,
-            transitionSourceID: AlbumTab.unresolved.analysisStatusTransitionID,
-            transitionNamespace: analysisStatusTransitionNamespace
-        )
-    }
+    private var reviewNavigationItems: [ReviewNavigationItem] {
+        var items: [ReviewNavigationItem] = []
 
-    private var duplicatesTab: some View {
-        NavigationStack(path: $duplicatesPath) {
-            DuplicateImagesView(
-                store: store,
-                groups: $duplicateGroups,
-                isLoading: $isLoadingDuplicates,
-                hasError: $hasDuplicateScanError,
-                onScan: scanDuplicateImages
+        if !store.unresolvedClusters.isEmpty {
+            items.append(
+                ReviewNavigationItem(
+                    id: .unresolved,
+                    title: "검토 필요",
+                    systemImage:
+                        "person.crop.circle.badge.questionmark",
+                    count: store.unresolvedClusters.count
+                )
             )
         }
-        .analysisStatusBar(
-            store: store,
-            isPresented: showsAnalysisStatus,
-            onOpen: openAnalysisStatus,
-            transitionSourceID: AlbumTab.duplicates.analysisStatusTransitionID,
-            transitionNamespace: analysisStatusTransitionNamespace
-        )
-    }
 
-    private var settingsTab: some View {
-        NavigationStack(path: $settingsPath) {
-            AlbumSettingsView(
-                store: store,
-                onReset: resetAlbumDatabase
+        if !duplicateGroups.isEmpty {
+            items.append(
+                ReviewNavigationItem(
+                    id: .duplicates,
+                    title: "중복됨",
+                    systemImage: "square.on.square",
+                    count: duplicateGroups.count
+                )
             )
         }
-        .analysisStatusBar(
-            store: store,
-            isPresented: showsAnalysisStatus,
-            onOpen: openAnalysisStatus,
-            transitionSourceID: AlbumTab.settings.analysisStatusTransitionID,
-            transitionNamespace: analysisStatusTransitionNamespace
-        )
+
+        return items
     }
 
     private func openAnalysisStatus() {
-        analysisStatusPresentation = AnalysisStatusPresentation(
-            sourceID: selectedTab.analysisStatusTransitionID
+        presentedSheet = .analysisStatus(
+            sourceID: Self.analysisStatusTransitionID
         )
     }
 
@@ -260,19 +234,15 @@ struct AlbumsView: View {
 
     private var showsAnalysisStatus: Bool {
         !isAnalysisStatusDismissed
-            && !isSelectedTabBottomToolbarPresented
+            && !isCharacterBottomToolbarPresented
+            && !isUnresolvedBottomToolbarPresented
             && (store.isAnalyzingAssets || store.hasAnalysisReview)
     }
 
-    private var isSelectedTabBottomToolbarPresented: Bool {
-        switch selectedTab {
-        case .characters:
-            isCharacterBottomToolbarPresented
-        case .unresolved:
-            isUnresolvedBottomToolbarPresented
-        case .duplicates, .settings:
-            false
-        }
+    @MainActor
+    private func refreshAlbums() async {
+        await store.syncNewAssets()
+        await scanDuplicateImages()
     }
 
     @MainActor
@@ -299,26 +269,81 @@ struct AlbumsView: View {
     }
 }
 
-private enum AlbumTab: Hashable {
-    case characters
-    case unresolved
-    case duplicates
+private enum AlbumsSheetDestination: Identifiable {
+    case analysisStatus(sourceID: String)
     case settings
 
-    var analysisStatusTransitionID: String {
+    var id: String {
         switch self {
-        case .characters: "analysis-status-characters"
-        case .unresolved: "analysis-status-unresolved"
-        case .duplicates: "analysis-status-duplicates"
-        case .settings: "analysis-status-settings"
+        case .analysisStatus:
+            "analysis-status"
+        case .settings:
+            "settings"
         }
     }
 }
 
-private struct AnalysisStatusPresentation: Identifiable {
-    let sourceID: String
+private enum ReviewNavigationRoute: Hashable {
+    case unresolved
+    case duplicates
+}
 
-    var id: String { sourceID }
+private struct ReviewNavigationItem: Identifiable {
+    let id: ReviewNavigationRoute
+    let title: String
+    let systemImage: String
+    let count: Int
+}
+
+private struct ReviewNavigationCell: View {
+    let item: ReviewNavigationItem
+    let showsSeparator: Bool
+
+    var body: some View {
+        NavigationLink(value: item.id) {
+            HStack(spacing: 12) {
+                Label(item.title, systemImage: item.systemImage)
+
+                Spacer(minLength: 8)
+
+                ReviewCountBadge(count: item.count)
+
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityValue("\(item.count)개")
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if showsSeparator {
+                Divider()
+                    .padding(.leading, 52)
+            }
+        }
+    }
+}
+
+private struct ReviewCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(count, format: .number)
+            .font(.caption.bold().monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 20, minHeight: 20)
+            .background(
+                Color(uiColor: .systemRed),
+                in: Capsule()
+            )
+            .accessibilityHidden(true)
+    }
 }
 
 private struct DuplicateImagesView: View {
@@ -598,6 +623,7 @@ private struct DuplicateImageGridButton: View {
 private struct AlbumSettingsView: View {
     let store: AppStore
     let onReset: @MainActor () async -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var isResetConfirmationPresented = false
 
     var body: some View {
@@ -613,6 +639,21 @@ private struct AlbumSettingsView: View {
         }
         .navigationTitle("설정")
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if #available(iOS 26.0, *) {
+                    Button(role: .close) {
+                        dismiss()
+                    }
+                } else {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("닫기", systemImage: "xmark")
+                    }
+                }
+            }
+        }
         .alert(
             "DB 앨범을 초기화할까요?",
             isPresented: $isResetConfirmationPresented

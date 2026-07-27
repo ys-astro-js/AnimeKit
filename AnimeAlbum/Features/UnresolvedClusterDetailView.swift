@@ -57,7 +57,7 @@ struct UnresolvedClusterDetailView: View {
             PhotoBrowserItem(
                 id: head.id,
                 assetIdentifier: head.assetIdentifier,
-                title: "미등록",
+                title: "검토 필요",
                 actionIDs: [head.id],
                 annotationHeads: [head],
                 transitionCropRect: head.box.cgRect
@@ -237,7 +237,6 @@ struct UnresolvedClusterDetailView: View {
                 }
             }
         }
-        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
@@ -369,7 +368,7 @@ struct UnresolvedClusterDetailView: View {
         }
         .disabled(selectedHeadIDs.isEmpty || store.isBusy)
         .confirmationDialog(
-            "선택한 미등록 캐릭터 삭제",
+            "선택한 검토 필요 캐릭터 삭제",
             isPresented: $isDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {

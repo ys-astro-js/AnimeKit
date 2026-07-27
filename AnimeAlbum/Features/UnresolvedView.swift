@@ -43,18 +43,18 @@ struct UnresolvedView: View {
                     ProgressView()
                 } else if !store.unresolvedHeads.isEmpty {
                     ContentUnavailableView(
-                        "미등록 캐릭터 처리 실패",
+                        "검토 필요 캐릭터 처리 실패",
                         systemImage: "exclamationmark.triangle"
                     )
                 } else {
                     ContentUnavailableView(
-                        "미등록 캐릭터 없음",
+                        "검토 필요 캐릭터 없음",
                         systemImage: "checkmark.circle"
                     )
                 }
             }
         }
-        .navigationTitle("미등록")
+        .navigationTitle("검토 필요")
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(item: $navigationCluster) { cluster in
             UnresolvedClusterDetailView(
@@ -108,7 +108,6 @@ struct UnresolvedView: View {
                 }
             }
         }
-        .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
         .onChange(of: isSelecting, initial: true) { _, isSelecting in
             isBottomToolbarPresented = isSelecting
         }
@@ -158,7 +157,7 @@ struct UnresolvedView: View {
         }
         .disabled(selectedClusterIDs.isEmpty || store.isBusy)
         .confirmationDialog(
-            "선택한 미등록 캐릭터 삭제",
+            "선택한 검토 필요 캐릭터 삭제",
             isPresented: $isDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {

@@ -52,13 +52,13 @@ struct AnalysisUnresolvedClusterDetailView: View {
                             photos: store.photos,
                             assetIdentifier: asset.assetIdentifier,
                             sourceID: initialHeadID,
-                            accessibilityLabel: "미등록 사진 보기"
+                            accessibilityLabel: "검토 필요 사진 보기"
                         ) { image in
                             photoBrowserRequest = PhotoBrowserRequest(
                                 heads: viewerHeads,
                                 initialHeadID: initialHeadID,
                                 initialImage: image,
-                                title: { _ in "미등록" },
+                                title: { _ in "검토 필요" },
                                 actionIDs: { _ in request.assignmentHeadIDs }
                             )
                         }
@@ -67,7 +67,7 @@ struct AnalysisUnresolvedClusterDetailView: View {
             }
             .padding(.vertical, gridSpacing)
         }
-        .navigationTitle("미등록")
+        .navigationTitle("검토 필요")
         .navigationBarTitleDisplayMode(.inline)
         .background {
             PhotoBrowserPresentationHost(
@@ -83,4 +83,3 @@ struct AnalysisUnresolvedClusterDetailView: View {
         }
     }
 }
-
