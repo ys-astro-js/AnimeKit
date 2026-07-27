@@ -75,10 +75,7 @@ private struct AnalysisStatusAccessoryLabel: View {
 
     static func progressText(for store: AppStore) -> String {
         guard store.syncProgress.total > 0 else { return "준비 중" }
-        let completedCount = store.syncProgress.processed
-            + store.syncProgress.skipped
-            + store.syncProgress.failed
-        return "\(completedCount)/\(store.syncProgress.total)"
+        return "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
     }
 }
 

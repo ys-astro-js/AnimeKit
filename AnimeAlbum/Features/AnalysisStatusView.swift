@@ -11,12 +11,6 @@ struct AnalysisStatusView: View {
     private let carouselSpacing: CGFloat = 12
     private let carouselNeighborPeek: CGFloat = 20
 
-    private var completedCount: Int {
-        store.syncProgress.processed
-            + store.syncProgress.skipped
-            + store.syncProgress.failed
-    }
-
     private var currentAssetIdentifier: String? {
         store.isAnalyzingAssets
             ? store.syncProgress.currentAssetIdentifier
@@ -336,7 +330,9 @@ struct AnalysisStatusView: View {
                     .font(.title2.bold())
                 Spacer()
                 if store.syncProgress.total > 0 {
-                    Text("\(completedCount)/\(store.syncProgress.total)")
+                    Text(
+                        "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
+                    )
                         .font(.headline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

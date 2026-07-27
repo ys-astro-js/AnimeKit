@@ -109,13 +109,10 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     private let registeredOutline = CAShapeLayer()
     private let unregisteredOutline = CAShapeLayer()
     private var labelViews: [ReviewPhotoAnnotationLabel] = []
-    private var changeButtons: [UIButton] = []
     private var heads: [HeadDetection] = []
-    private var onChange: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        imageView.isUserInteractionEnabled = true
         singleTapGesture.isEnabled = false
         configureOutlineLayer(
             registeredOutline,
@@ -135,25 +132,20 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         loadTask?.cancel()
         loadTask = nil
         heads = []
-        onChange = nil
         registeredOutline.path = nil
         unregisteredOutline.path = nil
         labelViews.forEach { $0.isHidden = true }
-        changeButtons.forEach { $0.isHidden = true }
         super.prepareForReuse()
     }
 
     func configure(
         heads: [HeadDetection],
-        label: String,
-        onChange: @escaping () -> Void
+        label: String
     ) {
         self.heads = heads
-        self.onChange = onChange
-        ensureAnnotationViewCount(heads.count)
+        ensureLabelViewCount(heads.count)
         for index in labelViews.indices {
             let isVisible = heads.indices.contains(index)
-            changeButtons[index].isHidden = !isVisible
             guard isVisible else {
                 labelViews[index].isHidden = true
                 continue
@@ -192,7 +184,6 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             } else {
                 registeredPath.addPath(path)
             }
-            changeButtons[index].frame = rect
             let labelView = labelViews[index]
             let availableFrame = bounds.inset(by: imageView.layoutMargins)
             let labelSize = labelView.sizeThatFits(
@@ -234,7 +225,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         imageView.layer.addSublayer(layer)
     }
 
-    private func ensureAnnotationViewCount(_ count: Int) {
+    private func ensureLabelViewCount(_ count: Int) {
         while labelViews.count < count {
             let labelView = ReviewPhotoAnnotationLabel()
             labelView.font = ReviewPhotoAnnotationLabel.preferredFont
@@ -247,19 +238,6 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             labelView.clipsToBounds = true
             imageView.addSubview(labelView)
             labelViews.append(labelView)
-
-            let changeButton = UIButton(type: .custom)
-            changeButton.addTarget(
-                self,
-                action: #selector(changeCharacter),
-                for: .touchUpInside
-            )
-            imageView.addSubview(changeButton)
-            changeButtons.append(changeButton)
         }
-    }
-
-    @objc private func changeCharacter() {
-        onChange?()
     }
 }

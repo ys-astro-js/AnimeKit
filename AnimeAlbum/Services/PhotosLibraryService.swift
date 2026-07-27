@@ -3,6 +3,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
+    private enum CachingAction {
+        case start
+        case stop
+    }
+
     private let imageManager = PHCachingImageManager()
     private let analysisImageManager = PHCachingImageManager()
     private let lock = NSLock()
@@ -132,61 +137,29 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     }
 
     func startCachingImages(for assetIdentifiers: [String]) async {
-        let assets = PHAsset.fetchAssets(
-            withLocalIdentifiers: assetIdentifiers,
-            options: nil
-        )
-        var fetched: [PHAsset] = []
-        assets.enumerateObjects { asset, _, _ in fetched.append(asset) }
-        guard !fetched.isEmpty else { return }
-        analysisImageManager.startCachingImages(
-            for: fetched,
-            targetSize: Self.analysisTargetSize,
-            contentMode: .aspectFit,
-            options: Self.analysisRequestOptions()
+        updateAnalysisImageCaching(
+            for: assetIdentifiers,
+            action: .start
         )
     }
 
     func stopCachingImages(for assetIdentifiers: [String]) async {
-        let assets = PHAsset.fetchAssets(
-            withLocalIdentifiers: assetIdentifiers,
-            options: nil
-        )
-        var fetched: [PHAsset] = []
-        assets.enumerateObjects { asset, _, _ in fetched.append(asset) }
-        guard !fetched.isEmpty else { return }
-        analysisImageManager.stopCachingImages(
-            for: fetched,
-            targetSize: Self.analysisTargetSize,
-            contentMode: .aspectFit,
-            options: Self.analysisRequestOptions()
+        updateAnalysisImageCaching(
+            for: assetIdentifiers,
+            action: .stop
         )
     }
 
     func startCachingThumbnails(
         _ requests: [PhotoThumbnailCacheRequest]
     ) async {
-        for group in thumbnailCacheGroups(for: requests) {
-            imageManager.startCachingImages(
-                for: group.assets,
-                targetSize: group.size,
-                contentMode: .aspectFit,
-                options: Self.thumbnailRequestOptions()
-            )
-        }
+        updateThumbnailCaching(for: requests, action: .start)
     }
 
     func stopCachingThumbnails(
         _ requests: [PhotoThumbnailCacheRequest]
     ) async {
-        for group in thumbnailCacheGroups(for: requests) {
-            imageManager.stopCachingImages(
-                for: group.assets,
-                targetSize: group.size,
-                contentMode: .aspectFit,
-                options: Self.thumbnailRequestOptions()
-            )
-        }
+        updateThumbnailCaching(for: requests, action: .stop)
     }
 
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage? {
@@ -357,6 +330,64 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
     private func fetchAsset(identifier: String) -> PHAsset? {
         PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+    }
+
+    private func updateAnalysisImageCaching(
+        for assetIdentifiers: [String],
+        action: CachingAction
+    ) {
+        let assets = fetchedAssets(identifiers: assetIdentifiers)
+        guard !assets.isEmpty else { return }
+        switch action {
+        case .start:
+            analysisImageManager.startCachingImages(
+                for: assets,
+                targetSize: Self.analysisTargetSize,
+                contentMode: .aspectFit,
+                options: Self.analysisRequestOptions()
+            )
+        case .stop:
+            analysisImageManager.stopCachingImages(
+                for: assets,
+                targetSize: Self.analysisTargetSize,
+                contentMode: .aspectFit,
+                options: Self.analysisRequestOptions()
+            )
+        }
+    }
+
+    private func updateThumbnailCaching(
+        for requests: [PhotoThumbnailCacheRequest],
+        action: CachingAction
+    ) {
+        for group in thumbnailCacheGroups(for: requests) {
+            switch action {
+            case .start:
+                imageManager.startCachingImages(
+                    for: group.assets,
+                    targetSize: group.size,
+                    contentMode: .aspectFit,
+                    options: Self.thumbnailRequestOptions()
+                )
+            case .stop:
+                imageManager.stopCachingImages(
+                    for: group.assets,
+                    targetSize: group.size,
+                    contentMode: .aspectFit,
+                    options: Self.thumbnailRequestOptions()
+                )
+            }
+        }
+    }
+
+    private func fetchedAssets(identifiers: [String]) -> [PHAsset] {
+        let result = PHAsset.fetchAssets(
+            withLocalIdentifiers: identifiers,
+            options: nil
+        )
+        var assets: [PHAsset] = []
+        result.enumerateObjects { asset, _, _ in assets.append(asset) }
+        return assets
     }
 
     private func thumbnailCacheGroups(

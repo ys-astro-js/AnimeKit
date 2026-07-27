@@ -200,13 +200,11 @@ extension AppStore {
         headIDs selectedHeadIDs: Set<UUID>,
         label: String
     ) async -> Bool {
-        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasDuplicateLabel = characters.contains {
-            $0.label.compare(
-                label,
-                options: [.caseInsensitive, .diacriticInsensitive]
-            ) == .orderedSame
-        }
+        let label = CharacterRecord.normalizedLabel(label)
+        let hasDuplicateLabel = CharacterRecord.hasDuplicateLabel(
+            label,
+            among: characters
+        )
         guard !isBusy,
               !label.isEmpty,
               !hasDuplicateLabel else {

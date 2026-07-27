@@ -10,6 +10,21 @@ struct FixedColumnPhotoGridGeometry {
     let columnCount: Int
     let spacing: CGFloat
 
+    var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: spacing),
+            count: columnCount
+        )
+    }
+
+    func itemLength(containerWidth: CGFloat) -> CGFloat {
+        let totalSpacing = spacing * CGFloat(max(columnCount - 1, 0))
+        return max(
+            (containerWidth - totalSpacing) / CGFloat(max(columnCount, 1)),
+            1
+        )
+    }
+
     func itemIndex(
         at location: PhotoGridSelectionLocation,
         itemCount: Int
@@ -19,11 +34,9 @@ struct FixedColumnPhotoGridGeometry {
               location.containerSize.width > 0 else {
             return nil
         }
-        let totalSpacing = spacing * CGFloat(columnCount - 1)
-        let itemLength = (
-            location.containerSize.width - totalSpacing
-        ) / CGFloat(columnCount)
-        guard itemLength > 0 else { return nil }
+        let itemLength = itemLength(
+            containerWidth: location.containerSize.width
+        )
 
         let point = location.point
         guard point.x >= 0, point.y >= 0 else { return nil }
@@ -39,6 +52,45 @@ struct FixedColumnPhotoGridGeometry {
         }
         let index = row * columnCount + column
         return index < itemCount ? index : nil
+    }
+}
+
+struct PhotoGridDragSelectionState<ID: Hashable> {
+    let anchorIndex: Int
+    let initialSelection: Set<ID>
+    let shouldSelect: Bool
+    var currentIndex: Int?
+
+    static func update(
+        existing state: Self?,
+        currentIndex: Int,
+        itemIDs: [ID],
+        selection: Set<ID>
+    ) -> (state: Self, selection: Set<ID>)? {
+        guard itemIDs.indices.contains(currentIndex) else { return nil }
+        let state = state ?? Self(
+            anchorIndex: currentIndex,
+            initialSelection: selection,
+            shouldSelect: !selection.contains(itemIDs[currentIndex])
+        )
+        guard itemIDs.indices.contains(state.anchorIndex),
+              state.currentIndex != currentIndex else {
+            return nil
+        }
+
+        let lowerBound = min(state.anchorIndex, currentIndex)
+        let upperBound = max(state.anchorIndex, currentIndex)
+        let activeRange = Set(itemIDs[lowerBound...upperBound])
+        var nextSelection = state.initialSelection
+        if state.shouldSelect {
+            nextSelection.formUnion(activeRange)
+        } else {
+            nextSelection.subtract(activeRange)
+        }
+
+        var nextState = state
+        nextState.currentIndex = currentIndex
+        return (nextState, nextSelection)
     }
 }
 

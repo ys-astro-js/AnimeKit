@@ -111,19 +111,17 @@ extension AppStore {
     }
 
     func renameCharacter(_ characterID: UInt64, to proposedLabel: String) async -> Bool {
-        let label = proposedLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = CharacterRecord.normalizedLabel(proposedLabel)
         guard !isBusy,
               !label.isEmpty,
               var character = characters.first(where: { $0.id == characterID }) else {
             return false
         }
-        let hasDuplicateLabel = characters.contains {
-            $0.id != characterID
-                && $0.label.compare(
-                    label,
-                    options: [.caseInsensitive, .diacriticInsensitive]
-                ) == .orderedSame
-        }
+        let hasDuplicateLabel = CharacterRecord.hasDuplicateLabel(
+            label,
+            among: characters,
+            excluding: characterID
+        )
         guard !hasDuplicateLabel else {
             errorMessage = "이미 등록된 이름입니다."
             return false

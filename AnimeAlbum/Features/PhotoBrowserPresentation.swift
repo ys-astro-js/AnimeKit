@@ -200,11 +200,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         let item = items[index]
         cell.configure(
             heads: item.annotationHeads,
-            label: item.title,
-            onChange: { [weak self, weak browser] in
-                guard let self, let browser = browser as? ReviewPhotoBrowserController else { return }
-                browser.dismissViewer { self.onPerformAction(item.actionIDs) }
-            }
+            label: item.title
         )
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
             over: cell.scrollView

@@ -72,6 +72,29 @@ struct PhotoThumbnailRequest: Hashable, Sendable {
 struct PhotoThumbnailPreheatTarget<ID: Hashable> {
     let id: ID
     let request: PhotoThumbnailCacheRequest
+
+    static func square(
+        id: ID,
+        assetIdentifier: String,
+        crop: NormalizedBox? = nil,
+        geometry: FixedColumnPhotoGridGeometry,
+        containerWidth: CGFloat,
+        displayScale: CGFloat
+    ) -> Self? {
+        let itemLength = geometry.itemLength(
+            containerWidth: containerWidth
+        )
+        guard let request = PhotoThumbnailRequest(
+            assetIdentifier: assetIdentifier,
+            viewSize: CGSize(width: itemLength, height: itemLength),
+            displayScale: displayScale
+        ) else {
+            return nil
+        }
+        let cacheRequest = crop.map(request.cacheRequest(for:))
+            ?? request.cacheRequest
+        return Self(id: id, request: cacheRequest)
+    }
 }
 
 @MainActor

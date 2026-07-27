@@ -286,22 +286,7 @@ extension AppStore {
             by: \.0
         ).mapValues { $0.map(\.1) }
         assetsByCharacterID = headsByCharacterID.mapValues { members in
-            var assetOrder: [String] = []
-            var headsByAsset: [String: [HeadDetection]] = [:]
-            for head in members {
-                if headsByAsset[head.assetIdentifier] == nil {
-                    assetOrder.append(head.assetIdentifier)
-                }
-                headsByAsset[head.assetIdentifier, default: []].append(head)
-            }
-            return assetOrder.compactMap { assetIdentifier in
-                headsByAsset[assetIdentifier].flatMap {
-                    CharacterAlbumAsset(
-                        assetIdentifier: assetIdentifier,
-                        heads: $0
-                    )
-                }
-            }
+            CharacterAlbumAsset.groupedPreservingOrder(from: members)
         }
         headsByAssetIdentifier = Dictionary(grouping: heads, by: \.assetIdentifier)
         characterImageCounts = assetsByCharacterID.mapValues(\.count)

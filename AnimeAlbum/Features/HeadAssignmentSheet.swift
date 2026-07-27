@@ -20,12 +20,16 @@ struct HeadAssignmentSheet: View {
                         Button {
                             assign(to: character.id)
                         } label: {
-                            CharacterAssignmentRow(
+                            CharacterListRow(
                                 store: store,
                                 character: character,
-                                matchPercentage: ranking.matchPercentage,
-                                isSelected: selectedCharacterID == character.id
-                            )
+                                matchPercentage: ranking.matchPercentage
+                            ) {
+                                if selectedCharacterID == character.id {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                     }
@@ -188,50 +192,5 @@ struct HeadAssignmentSheet: View {
                 dismiss()
             }
         }
-    }
-}
-
-struct CharacterAssignmentRow: View {
-    let store: AppStore
-    let character: CharacterRecord
-    let matchPercentage: Int?
-    let isSelected: Bool
-
-    private var representative: HeadDetection? {
-        store.headsByID[character.representativeHeadID]
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                if let representative {
-                    CroppedHeadThumbnailView(
-                        photos: store.photos,
-                        head: representative
-                    )
-                } else {
-                    PhotoThumbnailView(
-                        photos: store.photos,
-                        assetIdentifier: character.representativeAssetIdentifier
-                    )
-                }
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            Text(character.label)
-            Spacer()
-            if let matchPercentage {
-                Text("\(matchPercentage)% 일치")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            if isSelected {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(Color.accentColor)
-            }
-        }
-        .contentShape(Rectangle())
     }
 }

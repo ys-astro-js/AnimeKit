@@ -8,36 +8,17 @@ struct AnalysisUnresolvedClusterDetailView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
     private let gridSpacing: CGFloat = 2
-
-    private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: gridSpacing),
-            count: 3
-        )
-    }
+    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
+        columnCount: 3,
+        spacing: 2
+    )
 
     private var clusterHeads: [HeadDetection] {
         request.heads.map { store.headsByID[$0.id] ?? $0 }
     }
 
     private var memberAssets: [CharacterAlbumAsset] {
-        var assetOrder: [String] = []
-        var headsByAsset: [String: [HeadDetection]] = [:]
-
-        for head in clusterHeads {
-            if headsByAsset[head.assetIdentifier] == nil {
-                assetOrder.append(head.assetIdentifier)
-            }
-            headsByAsset[head.assetIdentifier, default: []].append(head)
-        }
-
-        return assetOrder.compactMap { assetIdentifier in
-            guard let heads = headsByAsset[assetIdentifier] else { return nil }
-            return CharacterAlbumAsset(
-                assetIdentifier: assetIdentifier,
-                heads: heads
-            )
-        }
+        CharacterAlbumAsset.groupedPreservingOrder(from: clusterHeads)
     }
 
     var body: some View {
@@ -50,7 +31,10 @@ struct AnalysisUnresolvedClusterDetailView: View {
                 displayScale: displayScale
             )
             ScrollView {
-                LazyVGrid(columns: columns, spacing: gridSpacing) {
+                LazyVGrid(
+                    columns: photoGridGeometry.columns,
+                    spacing: gridSpacing
+                ) {
                     ForEach(assets) { asset in
                         SquarePhotoTransitionButton(
                             photos: store.photos,
@@ -97,18 +81,14 @@ struct AnalysisUnresolvedClusterDetailView: View {
         width: CGFloat,
         displayScale: CGFloat
     ) -> [PhotoThumbnailPreheatTarget<String>] {
-        let itemWidth = max((width - gridSpacing * 2) / 3, 1)
         return assets.compactMap { asset in
-            PhotoThumbnailRequest(
+            PhotoThumbnailPreheatTarget.square(
+                id: asset.id,
                 assetIdentifier: asset.assetIdentifier,
-                viewSize: CGSize(width: itemWidth, height: itemWidth),
+                geometry: photoGridGeometry,
+                containerWidth: width,
                 displayScale: displayScale
-            ).map {
-                PhotoThumbnailPreheatTarget(
-                    id: asset.id,
-                    request: $0.cacheRequest
-                )
-            }
+            )
         }
     }
 }

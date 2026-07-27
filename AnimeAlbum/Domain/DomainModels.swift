@@ -98,7 +98,9 @@ struct DuplicateEmbeddingGroup: Identifiable, Hashable, Sendable {
     let minimumSimilarity: Float
 
     var minimumMatchPercentage: Int {
-        VectorMath.ccipMatchPercentage(for: 1 - minimumSimilarity)
+        VectorMath.ccipMatchPercentage(
+            forSimilarity: minimumSimilarity
+        )
     }
 }
 
@@ -111,7 +113,9 @@ struct DuplicateImageGroup: Identifiable, Hashable, Sendable {
     let minimumSimilarity: Float
 
     var minimumMatchPercentage: Int {
-        VectorMath.ccipMatchPercentage(for: 1 - minimumSimilarity)
+        VectorMath.ccipMatchPercentage(
+            forSimilarity: minimumSimilarity
+        )
     }
 
     var recommendedKeeperIdentifier: String? {
@@ -360,6 +364,24 @@ struct CharacterAlbumAsset: Identifiable, Hashable, Sendable {
         self.heads = heads
         self.sourceHeadID = sourceHeadID
     }
+
+    static func groupedPreservingOrder(
+        from heads: [HeadDetection]
+    ) -> [Self] {
+        var assetOrder: [String] = []
+        var headsByAsset: [String: [HeadDetection]] = [:]
+        for head in heads {
+            if headsByAsset[head.assetIdentifier] == nil {
+                assetOrder.append(head.assetIdentifier)
+            }
+            headsByAsset[head.assetIdentifier, default: []].append(head)
+        }
+        return assetOrder.compactMap { assetIdentifier in
+            headsByAsset[assetIdentifier].flatMap {
+                Self(assetIdentifier: assetIdentifier, heads: $0)
+            }
+        }
+    }
 }
 
 struct CharacterRecord: Identifiable, Hashable, Sendable {
@@ -370,6 +392,24 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     var mergedEmbedding: [Float]
     var albumIdentifier: String?
     var memberHeadIDs: [UUID]
+
+    static func normalizedLabel(_ label: String) -> String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func hasDuplicateLabel(
+        _ label: String,
+        among characters: [Self],
+        excluding excludedID: UInt64? = nil
+    ) -> Bool {
+        characters.contains {
+            $0.id != excludedID
+                && $0.label.compare(
+                    label,
+                    options: [.caseInsensitive, .diacriticInsensitive]
+                ) == .orderedSame
+        }
+    }
 }
 
 enum CharacterListSortOrder: String, CaseIterable, Identifiable, Sendable {
@@ -527,9 +567,13 @@ struct AnalysisProgress: Equatable, Sendable {
     var failed = 0
     var currentAssetIdentifier: String?
 
+    var completedCount: Int {
+        processed + skipped + failed
+    }
+
     var fraction: Double {
         guard total > 0 else { return 0 }
-        return Double(processed + skipped + failed) / Double(total)
+        return Double(completedCount) / Double(total)
     }
 }
 

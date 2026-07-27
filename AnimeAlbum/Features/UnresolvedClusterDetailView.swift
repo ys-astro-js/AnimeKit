@@ -15,19 +15,12 @@ struct UnresolvedClusterDetailView: View {
     @State private var newCharacterLabel = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
-    @State private var dragSelectionState: PhotoGridDragSelectionState?
+    @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     private let gridSpacing: CGFloat = 2
-    private let selectionGridGeometry = FixedColumnPhotoGridGeometry(
+    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
         spacing: 2
     )
-
-    private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: gridSpacing),
-            count: 3
-        )
-    }
 
     private var members: [HeadDetection] {
         cluster.headIDs.compactMap { store.headsByID[$0] }
@@ -76,7 +69,10 @@ struct UnresolvedClusterDetailView: View {
                 displayScale: displayScale
             )
             ScrollView {
-                LazyVGrid(columns: columns, spacing: gridSpacing) {
+                LazyVGrid(
+                    columns: photoGridGeometry.columns,
+                    spacing: gridSpacing
+                ) {
                     ForEach(members) { head in
                         let isSelected = selectedHeadIDs.contains(head.id)
                         UnresolvedHeadThumbnailButton(
@@ -406,43 +402,27 @@ struct UnresolvedClusterDetailView: View {
     private func updateDragSelection(
         at location: PhotoGridSelectionLocation
     ) {
-        guard isSelecting else { return }
-
-        guard let anchorIndex = dragSelectionState?.anchorIndex
-            ?? headIndex(at: location),
+        guard isSelecting,
               let currentIndex = headIndex(at: location),
-              members.indices.contains(anchorIndex) else { return }
-
-        let state = dragSelectionState ?? PhotoGridDragSelectionState(
-            anchorIndex: anchorIndex,
-            initialSelection: selectedHeadIDs,
-            shouldSelect: !selectedHeadIDs.contains(members[anchorIndex].id)
-        )
-        guard state.currentIndex != currentIndex else { return }
-
-        let lowerBound = min(state.anchorIndex, currentIndex)
-        let upperBound = max(state.anchorIndex, currentIndex)
-        let activeRange = Set(members[lowerBound...upperBound].map(\.id))
-        var selection = state.initialSelection
-        if state.shouldSelect {
-            selection.formUnion(activeRange)
-        } else {
-            selection.subtract(activeRange)
+              let update = PhotoGridDragSelectionState<UUID>.update(
+                existing: dragSelectionState,
+                currentIndex: currentIndex,
+                itemIDs: members.map(\.id),
+                selection: selectedHeadIDs
+              ) else {
+            return
         }
-
-        var updatedState = state
-        updatedState.currentIndex = currentIndex
-        dragSelectionState = updatedState
-        guard selection != selectedHeadIDs else { return }
+        dragSelectionState = update.state
+        guard update.selection != selectedHeadIDs else { return }
         performWithoutAnimation {
-            selectedHeadIDs = selection
+            selectedHeadIDs = update.selection
         }
     }
 
     private func headIndex(
         at location: PhotoGridSelectionLocation
     ) -> Int? {
-        selectionGridGeometry.itemIndex(
+        photoGridGeometry.itemIndex(
             at: location,
             itemCount: members.count
         )
@@ -452,18 +432,14 @@ struct UnresolvedClusterDetailView: View {
         width: CGFloat,
         displayScale: CGFloat
     ) -> [PhotoThumbnailPreheatTarget<UUID>] {
-        let itemWidth = max((width - gridSpacing * 2) / 3, 1)
         return members.compactMap { head in
-            guard let request = PhotoThumbnailRequest(
-                assetIdentifier: head.assetIdentifier,
-                viewSize: CGSize(width: itemWidth, height: itemWidth),
-                displayScale: displayScale
-            ) else {
-                return nil
-            }
-            return PhotoThumbnailPreheatTarget(
+            PhotoThumbnailPreheatTarget.square(
                 id: head.id,
-                request: request.cacheRequest(for: head.box)
+                assetIdentifier: head.assetIdentifier,
+                crop: head.box,
+                geometry: photoGridGeometry,
+                containerWidth: width,
+                displayScale: displayScale
             )
         }
     }
@@ -604,13 +580,6 @@ private extension View {
             self
         }
     }
-}
-
-private struct PhotoGridDragSelectionState {
-    let anchorIndex: Int
-    let initialSelection: Set<UUID>
-    let shouldSelect: Bool
-    var currentIndex: Int?
 }
 
 func performWithoutAnimation(_ changes: () -> Void) {

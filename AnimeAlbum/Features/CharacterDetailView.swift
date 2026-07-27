@@ -15,25 +15,18 @@ struct CharacterDetailView: View {
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
     @State private var proposedAlbumName = ""
-    @State private var dragSelectionState: CharacterPhotoGridDragSelectionState?
+    @State private var dragSelectionState: PhotoGridDragSelectionState<String>?
     @State private var usesToolbarAssignmentTransition = false
     @State private var stableHeroHeight: CGFloat?
     @State private var heroLayoutWidth: CGFloat?
     @Namespace private var toolbarTransitionNamespace
     private let gridSpacing: CGFloat = 2
-    private let selectionGridGeometry = FixedColumnPhotoGridGeometry(
+    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
         spacing: 2
     )
     private let navigationTitleRevealProgress: CGFloat = 0.72
     private let assignmentTransitionID = "character-assignment"
-
-    private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: gridSpacing),
-            count: 3
-        )
-    }
 
     private var currentCharacter: CharacterRecord {
         store.characters.first(where: { $0.id == character.id }) ?? character
@@ -110,7 +103,10 @@ struct CharacterDetailView: View {
                         )
                         .padding(.top, 80)
                     } else {
-                        LazyVGrid(columns: columns, spacing: gridSpacing) {
+                        LazyVGrid(
+                            columns: photoGridGeometry.columns,
+                            spacing: gridSpacing
+                        ) {
                             ForEach(memberAssets) { asset in
                                 SquarePhotoTransitionButton(
                                     photos: store.photos,
@@ -340,47 +336,27 @@ struct CharacterDetailView: View {
     private func updateDragSelection(
         at location: PhotoGridSelectionLocation
     ) {
-        guard isSelecting else { return }
-
-        guard let anchorIndex = dragSelectionState?.anchorIndex
-            ?? assetIndex(at: location),
+        guard isSelecting,
               let currentIndex = assetIndex(at: location),
-              memberAssets.indices.contains(anchorIndex) else { return }
-
-        let state = dragSelectionState ?? CharacterPhotoGridDragSelectionState(
-            anchorIndex: anchorIndex,
-            initialSelection: selectedAssetIdentifiers,
-            shouldSelect: !selectedAssetIdentifiers.contains(
-                memberAssets[anchorIndex].assetIdentifier
-            )
-        )
-        guard state.currentIndex != currentIndex else { return }
-
-        let lowerBound = min(state.anchorIndex, currentIndex)
-        let upperBound = max(state.anchorIndex, currentIndex)
-        let activeRange = Set(
-            memberAssets[lowerBound...upperBound].map(\.assetIdentifier)
-        )
-        var selection = state.initialSelection
-        if state.shouldSelect {
-            selection.formUnion(activeRange)
-        } else {
-            selection.subtract(activeRange)
+              let update = PhotoGridDragSelectionState<String>.update(
+                existing: dragSelectionState,
+                currentIndex: currentIndex,
+                itemIDs: memberAssets.map(\.assetIdentifier),
+                selection: selectedAssetIdentifiers
+              ) else {
+            return
         }
-
-        var updatedState = state
-        updatedState.currentIndex = currentIndex
-        dragSelectionState = updatedState
-        guard selection != selectedAssetIdentifiers else { return }
+        dragSelectionState = update.state
+        guard update.selection != selectedAssetIdentifiers else { return }
         performWithoutAnimation {
-            selectedAssetIdentifiers = selection
+            selectedAssetIdentifiers = update.selection
         }
     }
 
     private func assetIndex(
         at location: PhotoGridSelectionLocation
     ) -> Int? {
-        selectionGridGeometry.itemIndex(
+        photoGridGeometry.itemIndex(
             at: location,
             itemCount: memberAssets.count
         )
@@ -390,18 +366,13 @@ struct CharacterDetailView: View {
         width: CGFloat,
         displayScale: CGFloat
     ) -> [PhotoThumbnailPreheatTarget<String>] {
-        let itemWidth = max((width - gridSpacing * 2) / 3, 1)
         return memberAssets.compactMap { asset in
-            guard let request = PhotoThumbnailRequest(
-                assetIdentifier: asset.assetIdentifier,
-                viewSize: CGSize(width: itemWidth, height: itemWidth),
-                displayScale: displayScale
-            ) else {
-                return nil
-            }
-            return PhotoThumbnailPreheatTarget(
+            PhotoThumbnailPreheatTarget.square(
                 id: asset.assetIdentifier,
-                request: request.cacheRequest
+                assetIdentifier: asset.assetIdentifier,
+                geometry: photoGridGeometry,
+                containerWidth: width,
+                displayScale: displayScale
             )
         }
     }
@@ -502,13 +473,6 @@ struct CharacterDetailView: View {
         }
         .disabled(selectedHeadIDs.isEmpty || store.isBusy)
     }
-}
-
-private struct CharacterPhotoGridDragSelectionState {
-    let anchorIndex: Int
-    let initialSelection: Set<String>
-    let shouldSelect: Bool
-    var currentIndex: Int?
 }
 
 private struct NavigationPopGestureControl: UIViewControllerRepresentable {

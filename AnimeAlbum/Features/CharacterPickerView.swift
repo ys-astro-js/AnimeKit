@@ -28,12 +28,15 @@ struct ExistingCharacterPickerView: View {
                         Button {
                             assign(to: character.id)
                         } label: {
-                            ExistingCharacterRow(
+                            CharacterListRow(
                                 store: store,
                                 character: character,
-                                matchPercentage: ranking.matchPercentage,
-                                isAssigning: assigningCharacterID == character.id
-                            )
+                                matchPercentage: ranking.matchPercentage
+                            ) {
+                                if assigningCharacterID == character.id {
+                                    ProgressView()
+                                }
+                            }
                         }
                         .buttonStyle(.plain)
                         .disabled(isSaving)
@@ -164,14 +167,26 @@ struct ExistingCharacterPickerView: View {
     }
 }
 
-private struct ExistingCharacterRow: View {
+struct CharacterListRow<Accessory: View>: View {
     let store: AppStore
     let character: CharacterRecord
     let matchPercentage: Int?
-    let isAssigning: Bool
+    let accessory: Accessory
 
     private var representative: HeadDetection? {
         store.headsByID[character.representativeHeadID]
+    }
+
+    init(
+        store: AppStore,
+        character: CharacterRecord,
+        matchPercentage: Int?,
+        @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.store = store
+        self.character = character
+        self.matchPercentage = matchPercentage
+        self.accessory = accessory()
     }
 
     var body: some View {
@@ -190,7 +205,7 @@ private struct ExistingCharacterRow: View {
                 }
             }
             .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
 
             Text(character.label)
                 .foregroundStyle(.primary)
@@ -204,9 +219,7 @@ private struct ExistingCharacterRow: View {
                     .foregroundStyle(.secondary)
             }
 
-            if isAssigning {
-                ProgressView()
-            }
+            accessory
         }
         .contentShape(Rectangle())
     }
