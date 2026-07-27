@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 
 enum AppConstants {
-    static let maximumPhotoBatchSize = 1_000
     static let analysisMaxPixelDimension: CGFloat = 2_048
     static let embeddingDimensions = 768
     static let detectorConfidence: Float = 0.368

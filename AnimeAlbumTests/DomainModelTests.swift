@@ -826,8 +826,7 @@ private struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     func requestFullAccess() async -> PhotoLibraryAccess { access }
 
     func assetsCreated(
-        after cursor: PhotoSyncCursor,
-        limit: Int
+        after cursor: PhotoSyncCursor
     ) async throws -> [PhotoAssetRecord] { [] }
 
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord] { [] }

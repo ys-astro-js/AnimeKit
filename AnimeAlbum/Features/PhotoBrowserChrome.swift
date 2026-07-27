@@ -40,7 +40,6 @@ struct ReviewPhotoBrowserTitleView: View {
             Text(name)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
             Text(position)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -63,32 +62,10 @@ struct ReviewPhotoBrowserTitleView: View {
 }
 
 @MainActor
-final class ReviewPhotoBrowserTitleContainer: UIView {
-    private var measuredSize = CGSize(width: 1, height: 44)
-
-    override var intrinsicContentSize: CGSize {
-        measuredSize
-    }
-
-    func updateMeasuredSize(_ size: CGSize) {
-        let nextSize = CGSize(
-            width: max(1, ceil(size.width)),
-            height: max(1, ceil(size.height))
-        )
-        guard nextSize != measuredSize else { return }
-        measuredSize = nextSize
-        invalidateIntrinsicContentSize()
-    }
-}
-
-@MainActor
 final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
     private let model: ReviewPhotoBrowserChromeModel
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
-    private let titleContainer = ReviewPhotoBrowserTitleContainer()
-    private var titleHostingController: UIHostingController<ReviewPhotoBrowserTitleView>?
-    private weak var browserView: UIView?
 
     init(
         labels: [String],
@@ -121,9 +98,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             trailingAnchor.constraint(equalTo: browser.view.trailingAnchor),
             bottomAnchor.constraint(equalTo: browser.view.bottomAnchor)
         ])
-
-        browserView = browser.view
-        configureTitle(in: browser)
 
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
@@ -172,7 +146,8 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         ])
 
         browser.view.layoutIfNeeded()
-        updateTitleSize()
+        navigationBar.layoutIfNeeded()
+        configureTitle(for: model.pageIndex)
     }
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
@@ -184,12 +159,17 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     func show(animated: Bool) {
+        let targetAlpha: CGFloat = animated ? 1 : 0
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            alpha = targetAlpha
+            return
+        }
         UIView.animate(
-            withDuration: animated ? 0.2 : 0.12,
+            withDuration: 0.2,
             delay: 0,
             options: [.beginFromCurrentState, .allowUserInteraction]
         ) {
-            self.alpha = animated ? 1 : 0
+            self.alpha = targetAlpha
         }
     }
 
@@ -207,27 +187,19 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func updateTitle(for pageIndex: Int) {
         model.pageIndex = pageIndex
-        titleHostingController?.rootView = makeTitleView(for: pageIndex)
-        updateTitleSize()
+        configureTitle(for: pageIndex)
         navigationBar.setNeedsLayout()
     }
 
-    private func configureTitle(in browser: JXPhotoBrowserViewController) {
-        let host = UIHostingController(rootView: makeTitleView(for: model.pageIndex))
-        host.view.backgroundColor = .clear
-        host.view.isUserInteractionEnabled = false
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        browser.addChild(host)
-        titleContainer.addSubview(host.view)
-        NSLayoutConstraint.activate([
-            host.view.topAnchor.constraint(equalTo: titleContainer.topAnchor),
-            host.view.leadingAnchor.constraint(equalTo: titleContainer.leadingAnchor),
-            host.view.trailingAnchor.constraint(equalTo: titleContainer.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: titleContainer.bottomAnchor)
-        ])
-        host.didMove(toParent: browser)
-        navigationItem.titleView = titleContainer
-        titleHostingController = host
+    private func configureTitle(for pageIndex: Int) {
+        let contentView = UIHostingConfiguration {
+            makeTitleView(for: pageIndex)
+        }
+        .margins(.all, 0)
+        .makeContentView()
+        contentView.backgroundColor = .clear
+        contentView.isUserInteractionEnabled = false
+        navigationItem.titleView = contentView
     }
 
     private func makeTitleView(for pageIndex: Int) -> ReviewPhotoBrowserTitleView {
@@ -252,21 +224,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             name,
             subtitle ?? "\(displayedIndex)/\(model.labels.count)"
         )
-    }
-
-    private func updateTitleSize() {
-        guard let host = titleHostingController else { return }
-        let containerWidth = bounds.width > 0 ? bounds.width : browserView?.bounds.width ?? 0
-        let maximumWidth = max(1, containerWidth - 160)
-        let fittedSize = host.sizeThatFits(in: CGSize(width: maximumWidth, height: 44))
-        titleContainer.updateMeasuredSize(
-            CGSize(width: min(fittedSize.width, maximumWidth), height: 44)
-        )
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        updateTitleSize()
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {

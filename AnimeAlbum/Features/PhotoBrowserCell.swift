@@ -5,6 +5,9 @@ import UIKit
 enum CharacterAnnotationStyle {
     static let cornerRadius: CGFloat = 4
     static let lineWidth: CGFloat = 3
+    static let labelHorizontalPadding: CGFloat = 8
+    static let labelVerticalPadding: CGFloat = 4
+    static let labelCenterOffset: CGFloat = 15
 
     static func uiColor(isRegistered: Bool) -> UIColor {
         isRegistered ? .systemYellow : .white
@@ -62,13 +65,50 @@ struct RoundedBoundingBoxCorners: Shape {
 }
 
 @MainActor
+private final class ReviewPhotoAnnotationLabel: UILabel {
+    private var textInsets: UIEdgeInsets {
+        return UIEdgeInsets(
+            top: CharacterAnnotationStyle.labelVerticalPadding,
+            left: CharacterAnnotationStyle.labelHorizontalPadding,
+            bottom: CharacterAnnotationStyle.labelVerticalPadding,
+            right: CharacterAnnotationStyle.labelHorizontalPadding
+        )
+    }
+
+    static var preferredFont: UIFont {
+        let font = UIFont.preferredFont(forTextStyle: .caption1)
+        guard let descriptor = font.fontDescriptor.withSymbolicTraits(.traitBold) else {
+            return font
+        }
+        return UIFont(descriptor: descriptor, size: 0)
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let insets = textInsets
+        let availableSize = CGSize(
+            width: max(0, size.width - insets.left - insets.right),
+            height: max(0, size.height - insets.top - insets.bottom)
+        )
+        let textSize = super.sizeThatFits(availableSize)
+        return CGSize(
+            width: textSize.width + insets.left + insets.right,
+            height: textSize.height + insets.top + insets.bottom
+        )
+    }
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: textInsets))
+    }
+}
+
+@MainActor
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
     var loadTask: Task<Void, Never>?
 
     private let registeredOutline = CAShapeLayer()
     private let unregisteredOutline = CAShapeLayer()
-    private var labelViews: [UILabel] = []
+    private var labelViews: [ReviewPhotoAnnotationLabel] = []
     private var changeButtons: [UIButton] = []
     private var heads: [HeadDetection] = []
     private var onChange: (() -> Void)?
@@ -154,16 +194,29 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             }
             changeButtons[index].frame = rect
             let labelView = labelViews[index]
+            let availableFrame = bounds.inset(by: imageView.layoutMargins)
             let labelSize = labelView.sizeThatFits(
-                CGSize(width: 130, height: 24)
+                CGSize(
+                    width: availableFrame.width,
+                    height: .greatestFiniteMagnitude
+                )
             )
-            let width = min(max(labelSize.width + 16, 52), 130)
+            let width = min(ceil(labelSize.width), availableFrame.width)
+            let height = min(ceil(labelSize.height), availableFrame.height)
             let x = min(
-                max(rect.midX - width / 2, 0),
-                max(0, bounds.width - width)
+                max(rect.midX, availableFrame.minX + width / 2),
+                max(availableFrame.minX + width / 2, availableFrame.maxX - width / 2)
             )
-            let y = min(rect.maxY + 5, max(0, bounds.height - 24))
-            labelView.frame = CGRect(x: x, y: y, width: width, height: 24)
+            let y = min(
+                rect.maxY + CharacterAnnotationStyle.labelCenterOffset,
+                max(availableFrame.minY + height / 2, availableFrame.maxY - height / 2)
+            )
+            labelView.frame = CGRect(
+                x: x - width / 2,
+                y: y - height / 2,
+                width: width,
+                height: height
+            )
         }
         registeredOutline.path = registeredPath
         unregisteredOutline.path = unregisteredPath
@@ -183,10 +236,13 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
 
     private func ensureAnnotationViewCount(_ count: Int) {
         while labelViews.count < count {
-            let labelView = UILabel()
-            labelView.font = .boldSystemFont(ofSize: 12)
+            let labelView = ReviewPhotoAnnotationLabel()
+            labelView.font = ReviewPhotoAnnotationLabel.preferredFont
+            labelView.adjustsFontForContentSizeCategory = true
             labelView.textColor = .black
             labelView.textAlignment = .center
+            labelView.numberOfLines = 1
+            labelView.lineBreakMode = .byTruncatingTail
             labelView.layer.cornerRadius = CharacterAnnotationStyle.cornerRadius
             labelView.clipsToBounds = true
             imageView.addSubview(labelView)

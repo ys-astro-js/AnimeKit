@@ -46,7 +46,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
 
     func dismissViewer(completion: (() -> Void)? = nil) {
         chromeOverlay?.show(animated: false)
-        dismiss(animated: true) { [weak self] in
+        dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
             self?.restoreInteractionState()
             self?.notifyDidDismiss()
             completion?()
@@ -116,6 +116,13 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
 
     private func cancelDismissInteraction() {
         let imageView = draggedImageView
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            imageView?.transform = .identity
+            view.backgroundColor = .systemBackground
+            onDismissProgress?(0)
+            restoreInteractionState()
+            return
+        }
         UIView.animate(
             withDuration: 0.26,
             delay: 0,
@@ -157,7 +164,8 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     }
 
     func canBeginDismiss(using gestureRecognizer: UIPanGestureRecognizer) -> Bool {
-        guard gestureRecognizer === dismissPan,
+        guard !UIAccessibility.isReduceMotionEnabled,
+              gestureRecognizer === dismissPan,
               let cell = visibleZoomImageCell() else { return false }
         let velocity = dismissPan.velocity(in: view)
         let isAtMinimumZoom = cell.scrollView.zoomScale <= cell.scrollView.minimumZoomScale + 0.01

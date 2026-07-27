@@ -13,26 +13,40 @@ extension AppStore {
             return
         }
         isSyncing = true
-        repeat {
+        syncRequestedWhileBusy = false
+        defer {
+            isSyncing = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            guard !Task.isCancelled else { return }
+            try await syncNewAssetsOnce()
+        } catch is CancellationError {
             syncRequestedWhileBusy = false
-            do {
-                try await syncNewAssetsOnce()
-            } catch {
-                syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
-                errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
-            }
-        } while syncRequestedWhileBusy
-        isSyncing = false
+        } catch {
+            syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
+            errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
+        }
     }
 
     func syncNewAssetsOnce() async throws {
+        guard !Task.isCancelled else { return }
         try await reconcileDeletedAssets()
 
         let retryIdentifiers = photoRecords.compactMap { photo in
-            photo.state == .processed ? nil : photo.id
+            switch photo.state {
+            case .pending, .processing:
+                photo.id
+            case .processed, .skippedCloudOnly, .failed:
+                nil
+            }
         }
         if !retryIdentifiers.isEmpty {
-            let retryAssets = try await photos.assets(identifiers: retryIdentifiers)
+            guard !Task.isCancelled else { return }
+            let retryAssets = try await photos.assets(
+                identifiers: retryIdentifiers
+            )
             try await processIncrementalAssets(retryAssets)
         }
 
@@ -42,9 +56,9 @@ extension AppStore {
         }
 
         while true {
+            guard !Task.isCancelled else { return }
             let assets = try await photos.assetsCreated(
-                after: cursor,
-                limit: AppConstants.maximumPhotoBatchSize
+                after: cursor
             )
             guard !assets.isEmpty else { break }
             try await processIncrementalAssets(assets)
@@ -53,7 +67,6 @@ extension AppStore {
             }
             cursor = advanced
             try await repository.saveSyncCursor(cursor)
-            if assets.count < AppConstants.maximumPhotoBatchSize { break }
         }
     }
 
@@ -95,7 +108,10 @@ extension AppStore {
         }
         do {
             try await reconcileDeletedAssets()
-            let assets = try await photos.assets(identifiers: assetIdentifiers)
+            guard !Task.isCancelled else { return }
+            let assets = try await photos.assets(
+                identifiers: assetIdentifiers
+            )
             try await processIncrementalAssets(assets)
         } catch {
             syncLogger.error("선택한 사진 추가에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")

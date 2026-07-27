@@ -76,11 +76,15 @@ final class AppStore {
         access = await photos.authorizationStatus()
         await reloadPersistedData()
         await establishSyncBaselineIfNeeded()
-        await refreshUnresolvedClusters()
         await photos.startObservingChanges { [weak self] in
-            Task { @MainActor in await self?.syncNewAssets() }
+            Task { @MainActor in
+                await self?.syncNewAssets()
+            }
         }
-        if access == .full { await syncNewAssets() }
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            await self?.refreshUnresolvedClusters()
+        }
     }
 
     func requestAccess() async {

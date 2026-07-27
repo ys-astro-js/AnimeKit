@@ -40,7 +40,12 @@ extension AppStore {
 
         do {
             while let window = await detectedWindows.next() {
-                try Task.checkCancellation()
+                if Task.isCancelled {
+                    detectionTask.cancel()
+                    await detectedWindows.finish()
+                    await detectionTask.value
+                    return
+                }
                 let detectedByID = Dictionary(
                     uniqueKeysWithValues: window.detected.map { ($0.asset.id, $0) }
                 )
@@ -122,8 +127,8 @@ extension AppStore {
         var failures: [String: AssetAnalysisFailure] = [:]
 
         for asset in assets {
+            if Task.isCancelled { break }
             do {
-                try Task.checkCancellation()
                 let image = try await photos.image(for: asset.id)
                 loaded.append((asset, image))
             } catch {
@@ -238,4 +243,3 @@ extension AppStore {
     }
 
 }
-

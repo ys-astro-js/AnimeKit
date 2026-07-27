@@ -39,7 +39,7 @@ protocol CharacterRepository: Sendable {
 protocol PhotoLibraryService: Sendable {
     func authorizationStatus() async -> PhotoLibraryAccess
     func requestFullAccess() async -> PhotoLibraryAccess
-    func assetsCreated(after cursor: PhotoSyncCursor, limit: Int) async throws -> [PhotoAssetRecord]
+    func assetsCreated(after cursor: PhotoSyncCursor) async throws -> [PhotoAssetRecord]
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord]
     func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails]
     func image(for assetIdentifier: String) async throws -> UIImage

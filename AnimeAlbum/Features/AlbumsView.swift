@@ -4,6 +4,7 @@ import UIKit
 
 struct AlbumsView: View {
     let store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var navigationPath = NavigationPath()
     @State private var presentedSheet: AlbumsSheetDestination?
@@ -32,7 +33,7 @@ struct AlbumsView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         PhotosPicker(
                             selection: $selectedItems,
-                            maxSelectionCount: AppConstants.maximumPhotoBatchSize,
+                            maxSelectionCount: nil,
                             selectionBehavior: .default,
                             matching: .images,
                             photoLibrary: .shared()
@@ -227,7 +228,7 @@ struct AlbumsView: View {
     }
 
     private func dismissAnalysisStatus() {
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             isAnalysisStatusDismissed = true
         }
     }

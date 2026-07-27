@@ -4,7 +4,9 @@ import UIKit
 
 @MainActor
 enum ReviewPhotoTransitionAnimation {
-    static let duration: TimeInterval = 0.38
+    static var duration: TimeInterval {
+        UIAccessibility.isReduceMotionEnabled ? 0 : 0.38
+    }
 
     static func animator() -> UIViewPropertyAnimator {
         UIViewPropertyAnimator(
@@ -62,6 +64,11 @@ final class ReviewPhotoPresentAnimator: NSObject, UIViewControllerAnimatedTransi
         destinationView.layoutIfNeeded()
         browser.scrollToInitialIndexIfNeeded()
         browser.collectionView.layoutIfNeeded()
+
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            fadeIn(destinationView, using: transitionContext)
+            return
+        }
 
         guard let thumbnail = browser.delegate?.photoBrowser(
             browser,
@@ -157,6 +164,11 @@ final class ReviewPhotoDismissAnimator: NSObject, UIViewControllerAnimatedTransi
             container.insertSubview(destinationView, belowSubview: sourceView)
             destinationView.alpha = 1
             destinationView.layoutIfNeeded()
+        }
+
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            fadeOut(sourceView, browser: browser, using: transitionContext)
+            return
         }
 
         guard let sourceImageView = browser.visibleCell()?.transitionImageView,

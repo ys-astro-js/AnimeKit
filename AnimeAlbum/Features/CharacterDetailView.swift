@@ -169,7 +169,7 @@ struct CharacterDetailView: View {
                 return offset / heroHeight >= navigationTitleRevealProgress
             } action: { _, shouldShowTitle in
                 guard showsNavigationTitle != shouldShowTitle else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     showsNavigationTitle = shouldShowTitle
                 }
             }
@@ -589,6 +589,8 @@ private struct CharacterHeroSlideshow: View {
     let assetIdentifiers: [String]
     let characterName: String
     let imageCount: Int
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentIndex = 0
     @State private var images: [String: UIImage] = [:]
 
@@ -599,6 +601,16 @@ private struct CharacterHeroSlideshow: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let request = PhotoThumbnailRequest(
+                assetIdentifier: assetIdentifiers.first ?? "",
+                viewSize: proxy.size,
+                displayScale: displayScale
+            )
+            let taskID = CharacterHeroSlideshowTaskID(
+                assetIdentifiers: assetIdentifiers,
+                request: request,
+                reduceMotion: reduceMotion
+            )
             ZStack {
                 Rectangle()
                     .fill(.quaternary)
@@ -645,24 +657,34 @@ private struct CharacterHeroSlideshow: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
+            .task(id: taskID) {
+                guard let request else {
+                    images.removeAll()
+                    return
+                }
+                await playSlideshow(
+                    requestSize: request.size,
+                    reduceMotion: reduceMotion
+                )
+            }
         }
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(characterName)
         .accessibilityValue("이미지 \(imageCount)장")
-        .task(id: assetIdentifiers) {
-            await playSlideshow()
-        }
     }
 
     @MainActor
-    private func playSlideshow() async {
+    private func playSlideshow(
+        requestSize: CGSize,
+        reduceMotion: Bool
+    ) async {
         currentIndex = 0
         images.removeAll(keepingCapacity: true)
         guard !assetIdentifiers.isEmpty else { return }
 
-        await loadImage(at: currentIndex)
-        guard assetIdentifiers.count > 1 else { return }
+        await loadImage(at: currentIndex, requestSize: requestSize)
+        guard !reduceMotion, assetIdentifiers.count > 1 else { return }
 
         while !Task.isCancelled {
             do {
@@ -673,24 +695,27 @@ private struct CharacterHeroSlideshow: View {
 
             retainOnlyCurrentImage()
             let nextIndex = (currentIndex + 1) % assetIdentifiers.count
-            await loadImage(at: nextIndex)
+            await loadImage(at: nextIndex, requestSize: requestSize)
             guard !Task.isCancelled else { return }
 
-            withAnimation(.easeInOut(duration: 0.65)) {
+            withAnimation(.easeInOut) {
                 currentIndex = nextIndex
             }
         }
     }
 
     @MainActor
-    private func loadImage(at index: Int) async {
+    private func loadImage(
+        at index: Int,
+        requestSize: CGSize
+    ) async {
         guard assetIdentifiers.indices.contains(index) else { return }
         let identifier = assetIdentifiers[index]
         guard images[identifier] == nil else { return }
 
         let image = await photos.thumbnail(
             for: identifier,
-            size: CGSize(width: 1_600, height: 1_600)
+            size: requestSize
         )
         guard !Task.isCancelled, let image else { return }
         images[identifier] = image
@@ -708,6 +733,12 @@ private struct CharacterHeroSlideshow: View {
     }
 }
 
+private struct CharacterHeroSlideshowTaskID: Hashable {
+    let assetIdentifiers: [String]
+    let request: PhotoThumbnailRequest?
+    let reduceMotion: Bool
+}
+
 struct SquarePhotoTransitionButton: View {
     let photos: any PhotoLibraryService
     let assetIdentifier: String
@@ -717,6 +748,7 @@ struct SquarePhotoTransitionButton: View {
     let isSelected: Bool
     let onToggleSelection: () -> Void
     let onOpen: (UIImage?) -> Void
+    @Environment(\.displayScale) private var displayScale
     @State private var transitionImage: UIImage?
 
     init(
@@ -748,6 +780,11 @@ struct SquarePhotoTransitionButton: View {
             }
         } label: {
             GeometryReader { proxy in
+                let request = PhotoThumbnailRequest(
+                    assetIdentifier: assetIdentifier,
+                    viewSize: proxy.size,
+                    displayScale: displayScale
+                )
                 ZStack {
                     Rectangle().fill(.quaternary)
                     if let transitionImage {
@@ -773,6 +810,16 @@ struct SquarePhotoTransitionButton: View {
                         isSelected: isSelecting && isSelected
                     )
                 }
+                .task(id: request) {
+                    guard let request else {
+                        transitionImage = nil
+                        return
+                    }
+                    transitionImage = await photos.thumbnail(
+                        for: request.assetIdentifier,
+                        size: request.size
+                    )
+                }
             }
             .aspectRatio(1, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -784,11 +831,5 @@ struct SquarePhotoTransitionButton: View {
                 ? (isSelected ? "사진 선택 해제" : "사진 선택")
                 : accessibilityLabel
         )
-        .task(id: assetIdentifier) {
-            transitionImage = await photos.thumbnail(
-                for: assetIdentifier,
-                size: CGSize(width: 900, height: 900)
-            )
-        }
     }
 }

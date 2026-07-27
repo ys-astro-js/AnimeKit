@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RootView: View {
     let store: AppStore
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -13,9 +12,6 @@ struct RootView: View {
             }
         }
         .task { await store.start() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.syncNewAssets() } }
-        }
         .sensoryFeedback(
             .impact(weight: .medium),
             trigger: store.analysisLifecycleEvent
@@ -39,7 +35,10 @@ private struct PermissionView: View {
     let store: AppStore
     var body: some View {
         VStack(spacing: 20) {
-            Image(systemName: "photo.stack").font(.system(size: 58)).foregroundStyle(.purple)
+            Image(systemName: "photo.stack")
+                .font(.largeTitle)
+                .imageScale(.large)
+                .foregroundStyle(.purple)
             Text("사진을 캐릭터별 앨범으로 정리합니다").font(.title2.bold()).multilineTextAlignment(.center)
             Text("사진과 정리 정보는 기기 밖으로 전송되지 않습니다. 전체 라이브러리 접근이 있어야 새 사진을 찾아 앨범을 구성할 수 있습니다.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)

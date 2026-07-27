@@ -212,10 +212,17 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         cell.imageView.image = item.id == request.initialItemID
             ? request.initialImage
             : nil
+        guard let thumbnailRequest = PhotoThumbnailRequest(
+            assetIdentifier: item.assetIdentifier,
+            viewSize: browser.view.bounds.size,
+            displayScale: browser.traitCollection.displayScale
+        ) else {
+            return
+        }
         cell.loadTask = Task { [weak cell, photos] in
             let image = await photos.thumbnail(
-                for: item.assetIdentifier,
-                size: CGSize(width: 1_600, height: 1_600)
+                for: thumbnailRequest.assetIdentifier,
+                size: thumbnailRequest.size
             )
             guard !Task.isCancelled, let image else { return }
             cell?.imageView.image = image

@@ -5,14 +5,9 @@ import UniformTypeIdentifiers
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private let imageManager = PHCachingImageManager()
     private let analysisImageManager = PHCachingImageManager()
-    private let thumbnailCache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 300
-        cache.totalCostLimit = 128 * 1_024 * 1_024
-        return cache
-    }()
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
+    private var observedAssets: PHFetchResult<PHAsset>?
 
     func authorizationStatus() async -> PhotoLibraryAccess {
         Self.mapAuthorization(PHPhotoLibrary.authorizationStatus(for: .readWrite))
@@ -23,10 +18,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return Self.mapAuthorization(status)
     }
 
-    func assetsCreated(
-        after cursor: PhotoSyncCursor,
-        limit: Int
-    ) async throws -> [PhotoAssetRecord] {
+    func assetsCreated(after cursor: PhotoSyncCursor) async throws -> [PhotoAssetRecord] {
         guard await authorizationStatus() == .full else { throw AnalysisError.fullPhotoAccessRequired }
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
@@ -36,11 +28,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         )
         let result = PHAsset.fetchAssets(with: .image, options: options)
         var assets: [PhotoAssetRecord] = []
-        result.enumerateObjects { asset, _, stop in
-            guard assets.count < limit else {
-                stop.pointee = true
-                return
-            }
+        result.enumerateObjects { asset, _, _ in
             guard let creationDate = asset.creationDate else { return }
             if creationDate == cursor.creationDate,
                cursor.processedIdentifiersAtDate.contains(asset.localIdentifier) {
@@ -58,8 +46,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord] {
         guard await authorizationStatus() == .full else { throw AnalysisError.fullPhotoAccessRequired }
-        let limitedIdentifiers = Array(identifiers.prefix(AppConstants.maximumPhotoBatchSize))
-        let result = PHAsset.fetchAssets(withLocalIdentifiers: limitedIdentifiers, options: nil)
+        let result = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
         var recordsByIdentifier: [String: PhotoAssetRecord] = [:]
         result.enumerateObjects { asset, _, _ in
             recordsByIdentifier[asset.localIdentifier] = PhotoAssetRecord(
@@ -69,7 +56,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
                 state: .pending
             )
         }
-        return limitedIdentifiers.compactMap { recordsByIdentifier[$0] }
+        return identifiers.compactMap { recordsByIdentifier[$0] }
     }
 
     func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails] {
@@ -77,46 +64,35 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             throw AnalysisError.fullPhotoAccessRequired
         }
         var detailsByIdentifier: [String: PhotoAssetDetails] = [:]
-        for startIndex in stride(
-            from: 0,
-            to: identifiers.count,
-            by: AppConstants.maximumPhotoBatchSize
-        ) {
-            let endIndex = min(
-                startIndex + AppConstants.maximumPhotoBatchSize,
-                identifiers.count
-            )
-            let batch = Array(identifiers[startIndex..<endIndex])
-            let result = PHAsset.fetchAssets(
-                withLocalIdentifiers: batch,
-                options: nil
-            )
-            result.enumerateObjects { asset, _, _ in
-                let resource = PHAssetResource.assetResources(for: asset)
-                    .first {
-                        $0.type == .photo
-                            || $0.type == .fullSizePhoto
-                            || $0.type == .adjustmentBasePhoto
-                    }
-                let filenameExtension = resource.map {
-                    URL(fileURLWithPath: $0.originalFilename)
-                        .pathExtension
-                        .uppercased()
+        let result = PHAsset.fetchAssets(
+            withLocalIdentifiers: identifiers,
+            options: nil
+        )
+        result.enumerateObjects { asset, _, _ in
+            let resource = PHAssetResource.assetResources(for: asset)
+                .first {
+                    $0.type == .photo
+                        || $0.type == .fullSizePhoto
+                        || $0.type == .adjustmentBasePhoto
                 }
-                let preferredExtension = resource
-                    .flatMap { UTType($0.uniformTypeIdentifier) }
-                    .flatMap(\.preferredFilenameExtension)?
+            let filenameExtension = resource.map {
+                URL(fileURLWithPath: $0.originalFilename)
+                    .pathExtension
                     .uppercased()
-                detailsByIdentifier[asset.localIdentifier] = PhotoAssetDetails(
-                    assetIdentifier: asset.localIdentifier,
-                    pixelWidth: asset.pixelWidth,
-                    pixelHeight: asset.pixelHeight,
-                    format: filenameExtension.flatMap {
-                        $0.isEmpty ? nil : $0
-                    } ?? preferredExtension ?? "이미지",
-                    creationDate: asset.creationDate
-                )
             }
+            let preferredExtension = resource
+                .flatMap { UTType($0.uniformTypeIdentifier) }
+                .flatMap(\.preferredFilenameExtension)?
+                .uppercased()
+            detailsByIdentifier[asset.localIdentifier] = PhotoAssetDetails(
+                assetIdentifier: asset.localIdentifier,
+                pixelWidth: asset.pixelWidth,
+                pixelHeight: asset.pixelHeight,
+                format: filenameExtension.flatMap {
+                    $0.isEmpty ? nil : $0
+                } ?? preferredExtension ?? "이미지",
+                creationDate: asset.creationDate
+            )
         }
         return identifiers.compactMap { detailsByIdentifier[$0] }
     }
@@ -188,14 +164,12 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     }
 
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage? {
-        let cacheKey = Self.thumbnailCacheKey(
-            assetIdentifier: assetIdentifier,
-            size: size
-        )
-        if let cached = thumbnailCache.object(forKey: cacheKey) {
-            return cached
-        }
         guard let asset = fetchAsset(identifier: assetIdentifier) else { return nil }
+        let targetSize = CGSize(
+            width: min(size.width, CGFloat(asset.pixelWidth)),
+            height: min(size.height, CGFloat(asset.pixelHeight))
+        )
+        guard targetSize.width > 0, targetSize.height > 0 else { return nil }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
@@ -206,29 +180,20 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
                 let gate = ContinuationGate()
                 let requestID = imageManager.requestImage(
                     for: asset,
-                    targetSize: size,
+                    targetSize: targetSize,
                     contentMode: .aspectFit,
                     options: options
-                ) { [thumbnailCache] image, info in
+                ) { image, info in
                     let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
                     let failed = info?[PHImageCancelledKey] as? Bool == true
                         || info?[PHImageErrorKey] != nil
                         || info?[PHImageResultIsInCloudKey] as? Bool == true
                     if (!degraded || failed), gate.claim() {
-                        let normalized = failed
-                            ? nil
-                            : image?.normalizedForPixelCoordinates()
-                        if let normalized {
-                            let pixelCount = normalized.cgImage.map {
-                                $0.width * $0.height
-                            } ?? 0
-                            thumbnailCache.setObject(
-                                normalized,
-                                forKey: cacheKey,
-                                cost: pixelCount * 4
-                            )
-                        }
-                        continuation.resume(returning: normalized)
+                        continuation.resume(
+                            returning: failed
+                                ? nil
+                                : image?.normalizedForPixelCoordinates()
+                        )
                     }
                 }
                 requestState.set(requestID, manager: imageManager)
@@ -326,21 +291,45 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     }
 
     func startObservingChanges(_ handler: @escaping @Sendable () -> Void) async {
-        lock.withLock { changeHandler = handler }
+        let options = PHFetchOptions()
+        options.wantsIncrementalChangeDetails = true
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        lock.withLock {
+            changeHandler = handler
+            observedAssets = assets
+        }
         PHPhotoLibrary.shared().register(self)
     }
 
     func stopObservingChanges() async {
         PHPhotoLibrary.shared().unregisterChangeObserver(self)
-        lock.withLock { changeHandler = nil }
+        lock.withLock {
+            changeHandler = nil
+            observedAssets = nil
+        }
     }
 
     func photoLibraryDidChange(_ changeInstance: PHChange) {
-        thumbnailCache.removeAllObjects()
+        guard let observedAssets = lock.withLock({ observedAssets }),
+              let details = changeInstance.changeDetails(
+                for: observedAssets
+              ) else {
+            return
+        }
+        let handler = lock.withLock {
+            guard self.observedAssets === observedAssets else {
+                return nil as (@Sendable () -> Void)?
+            }
+            self.observedAssets = details.fetchResultAfterChanges
+            let hasRelevantChanges = !details.hasIncrementalChanges
+                || !details.insertedObjects.isEmpty
+                || !details.removedObjects.isEmpty
+            return hasRelevantChanges ? changeHandler : nil
+        }
+        guard let handler else { return }
         imageManager.stopCachingImagesForAllAssets()
         analysisImageManager.stopCachingImagesForAllAssets()
-        let handler = lock.withLock { changeHandler }
-        handler?()
+        handler()
     }
 
     private func fetchAsset(identifier: String) -> PHAsset? {
@@ -360,13 +349,6 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         width: AppConstants.analysisMaxPixelDimension,
         height: AppConstants.analysisMaxPixelDimension
     )
-
-    private static func thumbnailCacheKey(
-        assetIdentifier: String,
-        size: CGSize
-    ) -> NSString {
-        "\(assetIdentifier):\(Int(size.width.rounded()))x\(Int(size.height.rounded()))" as NSString
-    }
 
     private static func mapAuthorization(_ status: PHAuthorizationStatus) -> PhotoLibraryAccess {
         switch status {

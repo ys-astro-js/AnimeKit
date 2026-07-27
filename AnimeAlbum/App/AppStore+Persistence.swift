@@ -297,7 +297,9 @@ extension AppStore {
 
     func scheduleQueuedSyncIfNeeded() {
         guard syncRequestedWhileBusy else { return }
-        Task { [weak self] in
+        syncRequestedWhileBusy = false
+        Task { @MainActor [weak self] in
+            await Task.yield()
             await self?.syncNewAssets()
         }
     }

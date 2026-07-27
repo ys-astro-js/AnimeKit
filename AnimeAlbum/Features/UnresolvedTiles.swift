@@ -210,16 +210,12 @@ struct SelectionThumbnailOverlay: View {
             RoundedRectangle(cornerRadius: 4)
                 .fill(.black.opacity(isSelected ? 0.45 : 0))
 
-            ZStack {
-                Circle()
-                    .fill(.white)
-                    .frame(width: 28, height: 28)
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(.blue)
-            }
-            .padding(6)
-            .opacity(isSelected ? 1 : 0)
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(.blue)
+                .background(.white, in: Circle())
+                .padding(6)
+                .opacity(isSelected ? 1 : 0)
         }
         .allowsHitTesting(false)
         .transaction { transaction in

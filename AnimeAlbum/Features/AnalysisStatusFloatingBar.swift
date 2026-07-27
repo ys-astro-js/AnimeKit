@@ -85,6 +85,7 @@ private struct AnalysisStatusAccessoryLabel: View {
 private struct CircularAnalysisProgressView: View {
     let progress: AnalysisProgress
     let isComplete: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var fraction: Double {
         min(max(progress.fraction, 0), 1)
@@ -97,10 +98,14 @@ private struct CircularAnalysisProgressView: View {
                     Circle()
                         .fill(.primary)
                     Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.caption.bold())
                         .foregroundStyle(.background)
                 }
-                .transition(.scale.combined(with: .opacity))
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale.combined(with: .opacity)
+                )
             } else {
                 ZStack {
                     Circle()
@@ -112,13 +117,23 @@ private struct CircularAnalysisProgressView: View {
                             style: StrokeStyle(lineWidth: 3, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
-                        .animation(.easeInOut(duration: 0.25), value: fraction)
+                        .animation(
+                            reduceMotion ? nil : .easeInOut(duration: 0.25),
+                            value: fraction
+                        )
                 }
-                .transition(.scale.combined(with: .opacity))
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale.combined(with: .opacity)
+                )
             }
         }
         .frame(width: 26, height: 26)
-        .animation(.easeInOut(duration: 0.2), value: isComplete)
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: isComplete
+        )
         .accessibilityHidden(true)
     }
 }

@@ -6,6 +6,7 @@ struct AnalysisPreviewView: View {
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
     let onSelectHead: ((HeadDetection) -> Void)?
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var isLoading = true
 
@@ -29,6 +30,11 @@ struct AnalysisPreviewView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let request = PhotoThumbnailRequest(
+                assetIdentifier: assetIdentifier,
+                viewSize: proxy.size,
+                displayScale: displayScale
+            )
             ZStack {
                 Rectangle().fill(Color(uiColor: .systemBackground))
                 if let image {
@@ -71,13 +77,22 @@ struct AnalysisPreviewView: View {
 
                         if let matchedLabel = classification?.matchedLabel {
                             let labelX = min(max(boxRect.midX, 65), proxy.size.width - 65)
-                            let labelY = min(boxRect.maxY + 15, proxy.size.height - 15)
+                            let labelY = min(
+                                boxRect.maxY + CharacterAnnotationStyle.labelCenterOffset,
+                                proxy.size.height - CharacterAnnotationStyle.labelCenterOffset
+                            )
                             Text(matchedLabel)
                                 .font(.caption.bold())
                                 .foregroundStyle(.black)
                                 .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
+                                .padding(
+                                    .horizontal,
+                                    CharacterAnnotationStyle.labelHorizontalPadding
+                                )
+                                .padding(
+                                    .vertical,
+                                    CharacterAnnotationStyle.labelVerticalPadding
+                                )
                                 .background(
                                     annotationColor,
                                     in: RoundedRectangle(
@@ -96,17 +111,21 @@ struct AnalysisPreviewView: View {
                         .foregroundStyle(.primary)
                 }
             }
-        }
-        .task(id: assetIdentifier) {
-            image = nil
-            isLoading = true
-            let loadedImage = await photos.thumbnail(
-                for: assetIdentifier,
-                size: CGSize(width: 1_200, height: 1_200)
-            )
-            guard !Task.isCancelled else { return }
-            image = loadedImage
-            isLoading = false
+            .task(id: request) {
+                image = nil
+                isLoading = true
+                guard let request else {
+                    isLoading = false
+                    return
+                }
+                let loadedImage = await photos.thumbnail(
+                    for: request.assetIdentifier,
+                    size: request.size
+                )
+                guard !Task.isCancelled else { return }
+                image = loadedImage
+                isLoading = false
+            }
         }
     }
 
