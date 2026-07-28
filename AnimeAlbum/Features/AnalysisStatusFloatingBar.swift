@@ -137,34 +137,26 @@ private struct AnalysisStatusBarModifier: ViewModifier {
     let onDismiss: () -> Void
     let transitionSourceID: String
     let transitionNamespace: Namespace.ID
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
-                GlassEffectContainer(spacing: 0) {
-                    if isPresented {
-                        AnalysisStatusAccessoryButton(
-                            store: store,
-                            onOpen: onOpen
-                        )
-                        .buttonStyle(.glass)
-                        .glassEffectTransition(.materialize)
-                        .analysisAccessoryDismissGesture(onDismiss: onDismiss)
-                        .matchedTransitionSource(
-                            id: transitionSourceID,
-                            in: transitionNamespace
-                        )
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 4)
-                    }
+                if isPresented {
+                    AnalysisStatusAccessoryButton(
+                        store: store,
+                        onOpen: onOpen
+                    )
+                    .buttonStyle(.glass)
+                    .analysisAccessoryDismissGesture(onDismiss: onDismiss)
+                    .matchedTransitionSource(
+                        id: transitionSourceID,
+                        in: transitionNamespace
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
                 }
             }
-            .animation(
-                reduceMotion ? nil : .default,
-                value: isPresented
-            )
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
                 if isPresented {
@@ -183,10 +175,6 @@ private struct AnalysisStatusBarModifier: ViewModifier {
                     .background(.bar)
                 }
             }
-            .animation(
-                reduceMotion ? nil : .default,
-                value: isPresented
-            )
         }
     }
 }
