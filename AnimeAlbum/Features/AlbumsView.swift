@@ -4,13 +4,10 @@ import UIKit
 
 struct AlbumsView: View {
     let store: AppStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var navigationPath = NavigationPath()
     @State private var presentedSheet: AlbumsSheetDestination?
     @State private var isAnalysisStatusDismissed = false
-    @State private var isCharacterBottomToolbarPresented = false
-    @State private var isUnresolvedBottomToolbarPresented = false
     @Namespace private var characterTransitionNamespace
     @Namespace private var analysisStatusTransitionNamespace
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
@@ -53,15 +50,15 @@ struct AlbumsView: View {
                         await store.addSelectedAssets(assetIdentifiers)
                     }
                 }
+                .analysisStatusBar(
+                    store: store,
+                    isPresented: showsAnalysisStatus,
+                    onOpen: openAnalysisStatus,
+                    onDismiss: dismissAnalysisStatus,
+                    transitionSourceID: Self.analysisStatusTransitionID,
+                    transitionNamespace: analysisStatusTransitionNamespace
+                )
         }
-        .analysisStatusBar(
-            store: store,
-            isPresented: showsAnalysisStatus,
-            onOpen: openAnalysisStatus,
-            onDismiss: dismissAnalysisStatus,
-            transitionSourceID: Self.analysisStatusTransitionID,
-            transitionNamespace: analysisStatusTransitionNamespace
-        )
         .onChange(of: store.analysisLifecycleEvent) { _, event in
             if event.isStarted {
                 isAnalysisStatusDismissed = false
@@ -117,11 +114,7 @@ struct AlbumsView: View {
         .navigationDestination(for: AlbumsNavigationRoute.self) { route in
             switch route {
             case .unresolved:
-                UnresolvedView(
-                    store: store,
-                    isBottomToolbarPresented:
-                        $isUnresolvedBottomToolbarPresented
-                )
+                UnresolvedView(store: store)
             case .duplicates:
                 DuplicateImagesView(store: store)
             case .character(let characterID):
@@ -130,9 +123,7 @@ struct AlbumsView: View {
                 ) {
                     CharacterDetailView(
                         store: store,
-                        character: character,
-                        isBottomToolbarPresented:
-                            $isCharacterBottomToolbarPresented
+                        character: character
                     )
                     .navigationTransition(
                         .zoom(
@@ -227,15 +218,11 @@ struct AlbumsView: View {
     }
 
     private func dismissAnalysisStatus() {
-        withAnimation(reduceMotion ? nil : .snappy) {
-            isAnalysisStatusDismissed = true
-        }
+        isAnalysisStatusDismissed = true
     }
 
     private var showsAnalysisStatus: Bool {
         !isAnalysisStatusDismissed
-            && !isCharacterBottomToolbarPresented
-            && !isUnresolvedBottomToolbarPresented
             && (store.isAnalyzingAssets || store.hasAnalysisReview)
     }
 

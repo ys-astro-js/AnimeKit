@@ -2,7 +2,6 @@ import SwiftUI
 
 struct UnresolvedView: View {
     let store: AppStore
-    @Binding var isBottomToolbarPresented: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
@@ -59,8 +58,7 @@ struct UnresolvedView: View {
         .navigationDestination(item: $navigationCluster) { cluster in
             UnresolvedClusterDetailView(
                 store: store,
-                cluster: cluster,
-                isBottomToolbarPresented: $isBottomToolbarPresented
+                cluster: cluster
             )
         }
         .toolbar {
@@ -107,12 +105,6 @@ struct UnresolvedView: View {
                     }
                 }
             }
-        }
-        .onChange(of: isSelecting, initial: true) { _, isSelecting in
-            isBottomToolbarPresented = isSelecting
-        }
-        .onDisappear {
-            isBottomToolbarPresented = false
         }
         .onChange(of: Set(store.unresolvedClusters.map(\.id))) {
             _, availableClusterIDs in

@@ -4,7 +4,6 @@ import UIKit
 struct CharacterDetailView: View {
     let store: AppStore
     let character: CharacterRecord
-    @Binding var isBottomToolbarPresented: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -263,12 +262,6 @@ struct CharacterDetailView: View {
                     }
                 }
             }
-        }
-        .onChange(of: isSelecting, initial: true) { _, isSelecting in
-            isBottomToolbarPresented = isSelecting
-        }
-        .onDisappear {
-            isBottomToolbarPresented = false
         }
         .background {
             PhotoBrowserPresentationHost(

@@ -52,7 +52,7 @@ private struct AnalysisStatusAccessoryLabel: View {
     let store: AppStore
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             CircularAnalysisProgressView(
                 progress: store.syncProgress,
                 isComplete: !store.isAnalyzingAssets
@@ -62,14 +62,14 @@ private struct AnalysisStatusAccessoryLabel: View {
                 .font(.headline)
                 .lineLimit(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             Text(Self.progressText(for: store))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, minHeight: 56)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
 
@@ -121,7 +121,7 @@ private struct CircularAnalysisProgressView: View {
                 )
             }
         }
-        .frame(width: 26, height: 26)
+        .frame(width: 22, height: 22)
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.2),
             value: isComplete
@@ -137,26 +137,34 @@ private struct AnalysisStatusBarModifier: ViewModifier {
     let onDismiss: () -> Void
     let transitionSourceID: String
     let transitionNamespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.safeAreaBar(edge: .bottom, spacing: 0) {
-                if isPresented {
-                    AnalysisStatusAccessoryButton(
-                        store: store,
-                        onOpen: onOpen
-                    )
-                    .buttonStyle(.glass)
-                    .analysisAccessoryDismissGesture(onDismiss: onDismiss)
-                    .matchedTransitionSource(
-                        id: transitionSourceID,
-                        in: transitionNamespace
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                GlassEffectContainer(spacing: 0) {
+                    if isPresented {
+                        AnalysisStatusAccessoryButton(
+                            store: store,
+                            onOpen: onOpen
+                        )
+                        .buttonStyle(.glass)
+                        .glassEffectTransition(.materialize)
+                        .analysisAccessoryDismissGesture(onDismiss: onDismiss)
+                        .matchedTransitionSource(
+                            id: transitionSourceID,
+                            in: transitionNamespace
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                    }
                 }
             }
+            .animation(
+                reduceMotion ? nil : .default,
+                value: isPresented
+            )
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
                 if isPresented {
@@ -171,10 +179,14 @@ private struct AnalysisStatusBarModifier: ViewModifier {
                         in: transitionNamespace
                     )
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 4)
                     .background(.bar)
                 }
             }
+            .animation(
+                reduceMotion ? nil : .default,
+                value: isPresented
+            )
         }
     }
 }

@@ -7,7 +7,6 @@ struct UnresolvedClusterDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     let cluster: ClusterResult
-    @Binding var isBottomToolbarPresented: Bool
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var isAddCharacterAlertPresented = false
@@ -17,6 +16,7 @@ struct UnresolvedClusterDetailView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     private let gridSpacing: CGFloat = 2
+    private let suggestedBarSpacing: CGFloat = 12
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
         spacing: 2
@@ -168,24 +168,20 @@ struct UnresolvedClusterDetailView: View {
                 }
 
                 ToolbarSpacer(.flexible, placement: .bottomBar)
-
-                if let suggestedCharacter = visibleSuggestedCharacter {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        suggestedCharacterIdentity(suggestedCharacter)
-                        acceptSuggestedCharacterButton
-                    }
-                }
             } else {
                 ToolbarItemGroup(placement: .bottomBar) {
                     addCharacterButton
                     moveButton
                     Spacer()
-
-                    if let suggestedCharacter = visibleSuggestedCharacter {
-                        suggestedCharacterIdentity(suggestedCharacter)
-                        acceptSuggestedCharacterButton
-                    }
                 }
+            }
+        }
+        .suggestedCharacterBar(
+            isPresented: visibleSuggestedCharacter != nil,
+            animation: reduceMotion ? nil : .default
+        ) {
+            if let suggestedCharacter = visibleSuggestedCharacter {
+                suggestedCharacterAccessoryBar(suggestedCharacter)
             }
         }
         .background {
@@ -228,12 +224,8 @@ struct UnresolvedClusterDetailView: View {
             selectedHeadIDs.formIntersection(availableHeadIDs)
             if availableHeadIDs.isEmpty { dismiss() }
         }
-        .onChange(of: isSelecting, initial: true) { _, _ in
+        .onChange(of: isSelecting) { _, _ in
             dragSelectionState = nil
-            isBottomToolbarPresented = true
-        }
-        .onDisappear {
-            isBottomToolbarPresented = false
         }
     }
 
@@ -245,37 +237,45 @@ struct UnresolvedClusterDetailView: View {
     }
 
     @ViewBuilder
-    private var acceptSuggestedCharacterButton: some View {
-        if #available(iOS 26.0, *) {
-            acceptSuggestedCharacterControl
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-        } else {
-            acceptSuggestedCharacterControl
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
-        }
-    }
-
-    private var acceptSuggestedCharacterControl: some View {
-        Button(action: acceptSuggestedCharacter) {
-            Label("제안 수락", systemImage: "checkmark")
-                .labelStyle(.iconOnly)
-        }
-        .disabled(store.isBusy)
-    }
-
-    private func suggestedCharacterIdentity(
+    private func suggestedCharacterAccessoryBar(
         _ character: CharacterRecord
     ) -> some View {
-        HStack(spacing: 6) {
+        if #available(iOS 26.0, *) {
+            HStack(spacing: suggestedBarSpacing) {
+                suggestedCharacterInformation(character)
+
+                acceptSuggestedCharacterControl
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.circle)
+            }
+            .padding(6)
+            .frame(minHeight: 44)
+            .glassEffect(.regular, in: .capsule)
+            .glassEffectTransition(.materialize)
+        } else {
+            HStack(spacing: suggestedBarSpacing) {
+                suggestedCharacterInformation(character)
+
+                acceptSuggestedCharacterControl
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.circle)
+            }
+            .padding(6)
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func suggestedCharacterInformation(
+        _ character: CharacterRecord
+    ) -> some View {
+        HStack(spacing: suggestedBarSpacing) {
             suggestedCharacterThumbnail(character)
-                .frame(width: 28, height: 28)
+                .frame(width: 32, height: 32)
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: character.label)
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -284,10 +284,18 @@ struct UnresolvedClusterDetailView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            .frame(maxWidth: 72, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("제안 캐릭터 \(character.label)")
+        .accessibilityLabel("제안 캐릭터")
+        .accessibilityValue(character.label)
+    }
+
+    private var acceptSuggestedCharacterControl: some View {
+        Button(action: acceptSuggestedCharacter) {
+            Label("제안 수락", systemImage: "checkmark")
+                .labelStyle(.iconOnly)
+        }
+        .disabled(store.isBusy)
     }
 
     @ViewBuilder
@@ -533,6 +541,36 @@ struct UnresolvedClusterDetailView: View {
 }
 
 private extension View {
+    @ViewBuilder
+    func suggestedCharacterBar<BarContent: View>(
+        isPresented: Bool,
+        animation: Animation?,
+        @ViewBuilder barContent: () -> BarContent
+    ) -> some View {
+        if #available(iOS 26.0, *) {
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                GlassEffectContainer(spacing: 0) {
+                    if isPresented {
+                        barContent()
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 4)
+                    }
+                }
+            }
+            .animation(animation, value: isPresented)
+        } else {
+            safeAreaInset(edge: .bottom, spacing: 0) {
+                if isPresented {
+                    barContent()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                        .background(.bar)
+                }
+            }
+            .animation(animation, value: isPresented)
+        }
+    }
+
     @ViewBuilder
     func activeTopScrollEdgeEffect() -> some View {
         if #available(iOS 26.0, *) {
