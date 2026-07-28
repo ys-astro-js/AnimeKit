@@ -104,10 +104,7 @@ struct UnresolvedClusterDetailView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .activeTopScrollEdgeEffect()
-        .navigationTitle(visibleSuggestedCharacter?.label ?? "")
-        .suggestedCharacterNavigationSubtitle(
-            visibleSuggestedCharacter == nil ? "" : "제안됨"
-        )
+        .navigationTitle("")
         .toolbarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
@@ -119,83 +116,19 @@ struct UnresolvedClusterDetailView: View {
                 }
             }
 
-            if let suggestedCharacter = visibleSuggestedCharacter {
-                if #unavailable(iOS 26.0) {
-                    ToolbarItem(
-                        placement: .principal
-                    ) {
-                        LegacySuggestedCharacterNavigationTitle(
-                            character: suggestedCharacter
-                        )
-                    }
-                }
-            }
-
             if #available(iOS 26.0, *) {
-                if visibleSuggestedCharacter != nil {
-                    ToolbarItem(
-                        placement: .automatic
-                    ) {
-                        acceptSuggestedCharacterButton
-                    }
-                }
-
-                ToolbarSpacer(.flexible, placement: .automatic)
-
-                if !isSelecting {
-                    if visibleSuggestedCharacter != nil {
-                        ToolbarItem(
-                            placement: .automatic
-                        ) {
-                            clusterActionsMenu
-                        }
-                    } else {
-                        ToolbarItemGroup(placement: .automatic) {
-                            addCharacterButton
-                            moveButton
-                        }
-                    }
-                }
-
-                if !isSelecting {
-                    ToolbarSpacer(.fixed, placement: .automatic)
-                }
-
                 if isSelecting {
-                    ToolbarItem(placement: .automatic) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button(role: .close) {
                             toggleSelecting()
                         }
                     }
                 } else {
-                    ToolbarItem(placement: .automatic) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         beginSelectionButton
                     }
                 }
             } else {
-                if visibleSuggestedCharacter != nil {
-                    ToolbarItem(
-                        placement: .topBarTrailing
-                    ) {
-                        acceptSuggestedCharacterButton
-                    }
-                }
-
-                if !isSelecting {
-                    if visibleSuggestedCharacter != nil {
-                        ToolbarItem(
-                            placement: .topBarTrailing
-                        ) {
-                            clusterActionsMenu
-                        }
-                    } else {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            addCharacterButton
-                            moveButton
-                        }
-                    }
-                }
-
                 ToolbarItem(
                     placement: .topBarTrailing
                 ) {
@@ -226,6 +159,31 @@ struct UnresolvedClusterDetailView: View {
                         splitButton
                         Spacer()
                         deleteSelectionButton
+                    }
+                }
+            } else if #available(iOS 26.0, *) {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    addCharacterButton
+                    moveButton
+                }
+
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                if let suggestedCharacter = visibleSuggestedCharacter {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        suggestedCharacterIdentity(suggestedCharacter)
+                        acceptSuggestedCharacterButton
+                    }
+                }
+            } else {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    addCharacterButton
+                    moveButton
+                    Spacer()
+
+                    if let suggestedCharacter = visibleSuggestedCharacter {
+                        suggestedCharacterIdentity(suggestedCharacter)
+                        acceptSuggestedCharacterButton
                     }
                 }
             }
@@ -270,9 +228,9 @@ struct UnresolvedClusterDetailView: View {
             selectedHeadIDs.formIntersection(availableHeadIDs)
             if availableHeadIDs.isEmpty { dismiss() }
         }
-        .onChange(of: isSelecting, initial: true) { _, isSelecting in
+        .onChange(of: isSelecting, initial: true) { _, _ in
             dragSelectionState = nil
-            isBottomToolbarPresented = isSelecting
+            isBottomToolbarPresented = true
         }
         .onDisappear {
             isBottomToolbarPresented = false
@@ -286,36 +244,68 @@ struct UnresolvedClusterDetailView: View {
         .disabled(allHeadIDs.isEmpty || store.isBusy)
     }
 
+    @ViewBuilder
     private var acceptSuggestedCharacterButton: some View {
+        if #available(iOS 26.0, *) {
+            acceptSuggestedCharacterControl
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+        } else {
+            acceptSuggestedCharacterControl
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
+        }
+    }
+
+    private var acceptSuggestedCharacterControl: some View {
         Button(action: acceptSuggestedCharacter) {
             Label("제안 수락", systemImage: "checkmark")
                 .labelStyle(.iconOnly)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.circle)
         .disabled(store.isBusy)
     }
 
-    private var clusterActionsMenu: some View {
-        Menu {
-            Button(action: presentAddCharacterAlert) {
-                Label(
-                    "캐릭터 추가",
-                    systemImage: "person.badge.plus"
-                )
-            }
-            .disabled(targetHeadIDs.isEmpty || store.isBusy)
+    private func suggestedCharacterIdentity(
+        _ character: CharacterRecord
+    ) -> some View {
+        HStack(spacing: 6) {
+            suggestedCharacterThumbnail(character)
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
 
-            Button(action: presentCharacterPicker) {
-                Label("이동", systemImage: "folder")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: character.label)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text("제안됨")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .disabled(
-                targetHeadIDs.isEmpty
-                    || store.characters.isEmpty
-                    || store.isBusy
+            .frame(maxWidth: 72, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("제안 캐릭터 \(character.label)")
+    }
+
+    @ViewBuilder
+    private func suggestedCharacterThumbnail(
+        _ character: CharacterRecord
+    ) -> some View {
+        if let representativeHead = store.headsByID[
+            character.representativeHeadID
+        ] {
+            CroppedHeadThumbnailView(
+                photos: store.photos,
+                head: representativeHead
             )
-        } label: {
-            Label("더 보기", systemImage: "ellipsis")
+        } else {
+            PhotoThumbnailView(
+                photos: store.photos,
+                assetIdentifier: character.representativeAssetIdentifier
+            )
         }
     }
 
@@ -538,35 +528,6 @@ struct UnresolvedClusterDetailView: View {
             ) {
                 dismiss()
             }
-        }
-    }
-}
-
-private struct LegacySuggestedCharacterNavigationTitle: View {
-    let character: CharacterRecord
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(verbatim: character.label)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            Text("제안됨")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func suggestedCharacterNavigationSubtitle(_ subtitle: String) -> some View {
-        if #available(iOS 26.0, *) {
-            navigationSubtitle(subtitle)
-        } else {
-            self
         }
     }
 }
