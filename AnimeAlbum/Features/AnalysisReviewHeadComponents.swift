@@ -60,7 +60,6 @@ struct ReviewHeadThumbnail: View {
             onCroppedImageLoaded: { thumbnailImage = $0 }
         )
             .frame(width: 104, height: 104)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay {
                 PhotoBrowserThumbnailSource(
                     id: head.id,
@@ -71,15 +70,10 @@ struct ReviewHeadThumbnail: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if let count {
-                    Text(count, format: .number)
-                        .font(.caption.bold())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.7), in: Capsule())
-                        .padding(6)
+                    countOverlay(count)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
             .contentShape(RoundedRectangle(cornerRadius: 16))
             .gesture(
                 LongPressGesture(minimumDuration: 0.5, maximumDistance: 10)
@@ -101,6 +95,34 @@ struct ReviewHeadThumbnail: View {
             .accessibilityAction { onOpen(transitionImage) }
             .accessibilityAction(named: "캐릭터 변경") { onChange() }
     }
+
+    private func countOverlay(_ count: Int) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.55)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            Text(count, format: .number)
+                .font(.headline)
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .frame(
+                    minWidth: 0,
+                    maxWidth: .infinity,
+                    minHeight: 0,
+                    maxHeight: .infinity,
+                    alignment: .bottomTrailing
+                )
+                .padding(.leading, 16)
+                .padding(.trailing, 12)
+                .padding(.bottom, 12)
+                .shadow(color: .black.opacity(0.4), radius: 1, y: 1)
+        }
+        .frame(height: 72)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
 }
-
-

@@ -3,6 +3,7 @@ import UIKit
 
 struct AnalysisStatusView: View {
     let store: AppStore
+    @Environment(\.dismiss) private var dismiss
     @State private var visibleAssetIdentifier: String?
     @State private var assignmentRequest: HeadAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
@@ -32,6 +33,21 @@ struct AnalysisStatusView: View {
         }
         .navigationTitle("사진 정리")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if #available(iOS 26.0, *) {
+                    Button(role: .close) {
+                        dismiss()
+                    }
+                } else {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("닫기", systemImage: "xmark")
+                    }
+                }
+            }
+        }
         .navigationDestination(item: $unresolvedClusterRequest) { request in
             AnalysisUnresolvedClusterDetailView(store: store, request: request)
         }
@@ -100,48 +116,43 @@ struct AnalysisStatusView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("정리 결과")
-                    .font(.title2.bold())
+            GeometryReader { geometry in
+                let sideInset = carouselNeighborPeek + carouselSpacing
+                let cardWidth = max(geometry.size.width - (sideInset * 2), 1)
 
-                GeometryReader { geometry in
-                    let sideInset = carouselNeighborPeek + carouselSpacing
-                    let cardWidth = max(geometry.size.width - (sideInset * 2), 1)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: carouselSpacing) {
-                            ForEach(cards) { card in
-                                AnalysisPreviewView(
-                                    photos: store.photos,
-                                    assetIdentifier: card.assetIdentifier,
-                                    heads: card.heads,
-                                    classifications: card.classifications
-                                ) { head in
-                                    assignmentRequest = HeadAssignmentRequest(
-                                        headIDs: [head.id]
-                                    )
-                                }
-                                .frame(width: cardWidth, height: 280)
-                                .clipShape(RoundedRectangle(cornerRadius: 20))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20)
-                                        .strokeBorder(
-                                            Color.primary.opacity(0.18),
-                                            lineWidth: 1
-                                        )
-                                }
-                                .id(card.id)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: carouselSpacing) {
+                        ForEach(cards) { card in
+                            AnalysisPreviewView(
+                                photos: store.photos,
+                                assetIdentifier: card.assetIdentifier,
+                                heads: card.heads,
+                                classifications: card.classifications
+                            ) { head in
+                                assignmentRequest = HeadAssignmentRequest(
+                                    headIDs: [head.id]
+                                )
                             }
+                            .frame(width: cardWidth, height: 280)
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 20)
+                                    .strokeBorder(
+                                        Color.primary.opacity(0.18),
+                                        lineWidth: 1
+                                    )
+                            }
+                            .id(card.id)
                         }
-                        .scrollTargetLayout()
                     }
-                    .contentMargins(.horizontal, sideInset, for: .scrollContent)
-                    .scrollClipDisabled()
-                    .scrollTargetBehavior(CenteredViewAlignedScrollTargetBehavior())
-                    .scrollPosition(id: $visibleAssetIdentifier, anchor: .center)
+                    .scrollTargetLayout()
                 }
-                .frame(height: 280)
+                .contentMargins(.horizontal, sideInset, for: .scrollContent)
+                .scrollClipDisabled()
+                .scrollTargetBehavior(CenteredViewAlignedScrollTargetBehavior())
+                .scrollPosition(id: $visibleAssetIdentifier, anchor: .center)
             }
+            .frame(height: 280)
         }
     }
 
@@ -323,32 +334,93 @@ struct AnalysisStatusView: View {
         )
     }
 
+    private var analysisFraction: Double {
+        min(max(store.syncProgress.fraction, 0), 1)
+    }
+
     private var statusSummary: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(store.isAnalyzingAssets ? "정리 중" : "정리 완료")
-                    .font(.title2.bold())
-                Spacer()
-                if store.syncProgress.total > 0 {
-                    Text(
-                        "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
-                    )
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
+        HStack(alignment: .top, spacing: 12) {
+            AnalysisSheetCircularProgressView(
+                progress: store.syncProgress,
+                isComplete: !store.isAnalyzingAssets
+            )
 
-            ProgressView(value: store.syncProgress.fraction)
-                .tint(.accentColor)
+            Text(store.isAnalyzingAssets ? "정리 중" : "정리 완료")
+                .font(.title2.bold())
+                .lineLimit(1)
 
-            HStack(spacing: 20) {
-                StatusCount(title: "완료", value: store.syncProgress.processed)
-                StatusCount(title: "건너뜀", value: store.syncProgress.skipped)
-                StatusCount(title: "실패", value: store.syncProgress.failed)
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(
+                    analysisFraction,
+                    format: .percent.precision(.fractionLength(0))
+                )
+                    .font(.headline.monospacedDigit())
+
+                Text(
+                    "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
+                )
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(18)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+private struct AnalysisSheetCircularProgressView: View {
+    let progress: AnalysisProgress
+    let isComplete: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var fraction: Double {
+        min(max(progress.fraction, 0), 1)
+    }
+
+    var body: some View {
+        Group {
+            if isComplete {
+                ZStack {
+                    Circle()
+                        .fill(.primary)
+                    Image(systemName: "checkmark")
+                        .font(.caption.bold())
+                        .foregroundStyle(.background)
+                }
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale.combined(with: .opacity)
+                )
+            } else {
+                ZStack {
+                    Circle()
+                        .stroke(.primary.opacity(0.25), lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: fraction)
+                        .stroke(
+                            Color.primary,
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(
+                            reduceMotion ? nil : .easeInOut(duration: 0.25),
+                            value: fraction
+                        )
+                }
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .scale.combined(with: .opacity)
+                )
+            }
+        }
+        .frame(width: 26, height: 26)
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: isComplete
+        )
+        .accessibilityHidden(true)
     }
 }
 

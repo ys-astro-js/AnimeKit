@@ -72,7 +72,6 @@ struct AlbumsView: View {
             case .analysisStatus(let sourceID):
                 NavigationStack {
                     AnalysisStatusView(store: store)
-                        .toolbarVisibility(.hidden, for: .navigationBar)
                 }
                 .navigationTransition(
                     .zoom(
