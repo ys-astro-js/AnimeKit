@@ -144,7 +144,7 @@ struct UnresolvedView: View {
         Button {
             mergeSelection()
         } label: {
-            Label("병합", systemImage: "square.stack.3d.up")
+            Label("병합", systemImage: "arrow.trianglehead.merge")
         }
         .disabled(selectedClusterIDs.count < 2 || store.isBusy)
     }

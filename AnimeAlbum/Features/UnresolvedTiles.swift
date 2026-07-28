@@ -19,13 +19,7 @@ struct UnresolvedClusterTile: View {
     var body: some View {
         thumbnail
             .overlay(alignment: .bottomLeading) {
-                if let matchedCharacterLabel,
-                   let matchPercentage = cluster.characterMatch?.matchPercentage {
-                    characterMatchOverlay(
-                        label: matchedCharacterLabel,
-                        matchPercentage: matchPercentage
-                    )
-                }
+                clusterMetadataOverlay
             }
     }
 
@@ -42,10 +36,7 @@ struct UnresolvedClusterTile: View {
         }
     }
 
-    private func characterMatchOverlay(
-        label: String,
-        matchPercentage: Int
-    ) -> some View {
+    private var clusterMetadataOverlay: some View {
         ZStack(alignment: .bottomLeading) {
             LinearGradient(
                 colors: [.clear, .black.opacity(0.55)],
@@ -54,15 +45,24 @@ struct UnresolvedClusterTile: View {
             )
 
             HStack(spacing: 8) {
-                Text(verbatim: "\(label)?")
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if let matchedCharacterLabel,
+                   let matchPercentage = cluster.characterMatch?.matchPercentage {
+                    Text(verbatim: matchedCharacterLabel)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
-                Spacer(minLength: 8)
+                    Spacer(minLength: 8)
 
-                Text("\(matchPercentage)%")
-                    .monospacedDigit()
-                    .fixedSize(horizontal: true, vertical: false)
+                    Text("\(matchPercentage)%")
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    Spacer(minLength: 8)
+
+                    Text(cluster.headIDs.count, format: .number)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
             .font(.headline)
             .foregroundStyle(.white)
@@ -96,7 +96,7 @@ struct UnresolvedClusterButton: View {
         guard isSelecting else {
             guard let match = cluster.characterMatch,
                   let label = store.characterLabelsByID[match.characterID] else {
-                return "검토 필요 캐릭터 그룹 열기"
+                return "\(cluster.headIDs.count)개 항목, 검토 필요 캐릭터 그룹 열기"
             }
             return "\(label) 추정 \(match.matchPercentage)퍼센트, 검토 필요 캐릭터 그룹 열기"
         }

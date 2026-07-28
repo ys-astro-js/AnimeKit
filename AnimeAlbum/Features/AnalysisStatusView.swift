@@ -339,7 +339,7 @@ struct AnalysisStatusView: View {
     }
 
     private var statusSummary: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             AnalysisSheetCircularProgressView(
                 progress: store.syncProgress,
                 isComplete: !store.isAnalyzingAssets
@@ -361,7 +361,7 @@ struct AnalysisStatusView: View {
                 Text(
                     "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
                 )
-                    .font(.subheadline.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }

@@ -58,7 +58,7 @@ private struct AnalysisStatusAccessoryLabel: View {
                 isComplete: !store.isAnalyzingAssets
             )
 
-            Text(store.isAnalyzingAssets ? "사진 정리 중" : "사진 정리 완료")
+            Text(store.isAnalyzingAssets ? "정리 중" : "정리 완료")
                 .font(.headline)
                 .lineLimit(1)
 
@@ -91,13 +91,8 @@ private struct CircularAnalysisProgressView: View {
     var body: some View {
         Group {
             if isComplete {
-                ZStack {
-                    Circle()
-                        .fill(.primary)
-                    Image(systemName: "checkmark")
-                        .font(.caption.bold())
-                        .foregroundStyle(.background)
-                }
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
                 .transition(
                     reduceMotion
                         ? .opacity
