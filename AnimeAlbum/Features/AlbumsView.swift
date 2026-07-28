@@ -295,71 +295,71 @@ private struct DuplicateImagesView: View {
     let store: AppStore
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var viewerGroup: DuplicateImageGroup?
+    @State private var mergingGroupID: DuplicateImageGroup.ID?
 
     var body: some View {
-        Group {
-            if store.isLoadingDuplicateImages {
-                ProgressView()
-                    .accessibilityLabel("중복 이미지 확인 중")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if store.hasDuplicateImageScanError {
-                ContentUnavailableView {
-                    Label(
-                        "중복 이미지를 확인할 수 없습니다",
-                        systemImage: "exclamationmark.triangle"
-                    )
-                } actions: {
-                    Button("다시 시도") {
-                        Task { await store.refreshDuplicateImages() }
-                    }
-                }
-            } else if store.duplicateImageGroups.isEmpty {
-                ContentUnavailableView {
-                    Label("중복 이미지가 없습니다", systemImage: "checkmark.circle")
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 24) {
-                        ForEach(store.duplicateImageGroups) { group in
-                            DuplicateImageGroupSection(
-                                store: store,
-                                group: group,
-                                onOpen: { asset, sourceID, image in
-                                    openViewer(
-                                        group: group,
-                                        asset: asset,
-                                        sourceID: sourceID,
-                                        image: image
-                                    )
-                                },
-                                onMerge: { keeperIdentifier in
-                                    await merge(
-                                        group,
-                                        keeping: keeperIdentifier
-                                    )
+        ScrollView {
+            LazyVStack(spacing: 24) {
+                if store.duplicateImageGroups.isEmpty {
+                    if store.hasDuplicateImageScanError {
+                        ContentUnavailableView {
+                            Label(
+                                "중복 이미지를 확인할 수 없습니다",
+                                systemImage: "exclamationmark.triangle"
+                            )
+                        } actions: {
+                            Button("다시 시도") {
+                                Task {
+                                    await store.refreshDuplicateImages()
                                 }
+                            }
+                            .disabled(
+                                store.isLoadingDuplicateImages
+                                    || store.isBusy
                             )
                         }
+                        .containerRelativeFrame(.vertical)
+                    } else {
+                        ContentUnavailableView {
+                            Label(
+                                "중복 이미지가 없습니다",
+                                systemImage: "checkmark.circle"
+                            )
+                        }
+                        .containerRelativeFrame(.vertical)
                     }
-                    .padding(.vertical, 16)
-                }
-                .refreshable {
-                    await store.refreshDuplicateImages()
+                } else {
+                    ForEach(store.duplicateImageGroups) { group in
+                        DuplicateImageGroupSection(
+                            store: store,
+                            group: group,
+                            isMerging: mergingGroupID == group.id,
+                            onOpen: { asset, sourceID, image in
+                                openViewer(
+                                    group: group,
+                                    asset: asset,
+                                    sourceID: sourceID,
+                                    image: image
+                                )
+                            },
+                            onMerge: { keeperIdentifier in
+                                await merge(
+                                    group,
+                                    keeping: keeperIdentifier
+                                )
+                            }
+                        )
+                    }
                 }
             }
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            await store.refreshDuplicateImages()
         }
         .navigationTitle("중복됨")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await store.refreshDuplicateImages() }
-                } label: {
-                    Label("다시 확인", systemImage: "arrow.clockwise")
-                }
-                .disabled(store.isLoadingDuplicateImages || store.isBusy)
-            }
-        }
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
@@ -419,6 +419,17 @@ private struct DuplicateImagesView: View {
         _ group: DuplicateImageGroup,
         keeping keeperIdentifier: String
     ) async {
+        guard mergingGroupID == nil,
+              !store.isLoadingDuplicateImages else {
+            return
+        }
+        mergingGroupID = group.id
+        defer {
+            if mergingGroupID == group.id {
+                mergingGroupID = nil
+            }
+        }
+
         let didMerge = await store.mergeDuplicateImages(
             in: group,
             keeping: keeperIdentifier
@@ -433,6 +444,7 @@ private struct DuplicateImagesView: View {
 private struct DuplicateImageGroupSection: View {
     let store: AppStore
     let group: DuplicateImageGroup
+    let isMerging: Bool
     let onOpen: (PhotoAssetDetails, UUID, UIImage?) -> Void
     let onMerge: @MainActor (String) async -> Void
     @State private var isConfirmationPresented = false
@@ -477,22 +489,26 @@ private struct DuplicateImageGroupSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
     private var mergeButton: some View {
-        if store.isMergingDuplicateImages {
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityLabel("병합 중")
-        } else {
-            mergeActionSheetTrigger
-                .buttonStyle(.bordered)
-        }
+        mergeActionSheetTrigger
+            .buttonStyle(.bordered)
+            .disabled(store.isBusy)
     }
 
     private var mergeActionSheetTrigger: some View {
-        Button("병합") {
+        Button {
             isConfirmationPresented = true
+        } label: {
+            Text("병합")
+                .opacity(isMerging ? 0 : 1)
+                .overlay {
+                    if isMerging {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
         }
+        .accessibilityLabel(isMerging ? "병합 중" : "병합")
         .actionSheet(isPresented: $isConfirmationPresented) {
             ActionSheet(
                 title: Text(

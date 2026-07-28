@@ -6,21 +6,22 @@
     {
       "layers" : [
         {
+          "blend-mode" : "normal",
           "fill-specializations" : [
             {
               "value" : {
-                "automatic-gradient" : "extended-srgb:1.00000,0.80000,0.00000,0.90000"
+                "automatic-gradient" : "extended-srgb:1.00000,0.80000,0.00000,1.00000"
               }
             },
             {
               "appearance" : "tinted",
               "value" : {
-                "automatic-gradient" : "extended-gray:1.00000,0.30000"
+                "automatic-gradient" : "extended-srgb:1.00000,0.80000,0.00000,0.75000"
               }
             }
           ],
-          "image-name" : "Frame 8-2.png",
-          "name" : "Frame 8-2",
+          "image-name" : "Frame 8.png",
+          "name" : "Frame 8",
           "position" : {
             "scale" : 0.9,
             "translation-in-points" : [
@@ -45,17 +46,17 @@
             {
               "appearance" : "tinted",
               "value" : {
-                "automatic-gradient" : "extended-gray:1.00000,0.90000"
+                "automatic-gradient" : "extended-gray:1.00000,1.00000"
               }
             }
           ],
-          "image-name" : "Frame 9-2.png",
-          "name" : "Frame 9-2",
+          "image-name" : "Frame 10.png",
+          "name" : "Frame 10",
           "position" : {
-            "scale" : 0.9,
+            "scale" : 0.85,
             "translation-in-points" : [
               0,
-              0
+              19
             ]
           }
         }

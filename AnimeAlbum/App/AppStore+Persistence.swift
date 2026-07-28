@@ -213,7 +213,6 @@ extension AppStore {
         }
 
         isLoadingDuplicateImages = true
-        hasDuplicateImageScanError = false
         do {
             let summary = try await duplicateImageScanSummary()
             guard generation == duplicateImageScanGeneration,
@@ -225,7 +224,10 @@ extension AppStore {
                   !Task.isCancelled else {
                 return
             }
-            duplicateImageGroups = summary.groups
+            if duplicateImageGroups != summary.groups {
+                duplicateImageGroups = summary.groups
+            }
+            hasDuplicateImageScanError = false
             isLoadingDuplicateImages = false
         } catch is CancellationError {
             guard generation == duplicateImageScanGeneration else { return }
