@@ -14,6 +14,8 @@ struct CharacterDetailView: View {
     @State private var isSelecting = false
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
+    @State private var isCharacterDeleteConfirmationPresented = false
+    @State private var selectionDeletionConfirmation: SelectionDeletionAction?
     @State private var proposedAlbumName = ""
     @State private var dragSelectionState: PhotoGridDragSelectionState<String>?
     @State private var usesToolbarAssignmentTransition = false
@@ -230,6 +232,13 @@ struct CharacterDetailView: View {
                         in: toolbarTransitionNamespace
                     )
                     ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                    ToolbarItem(
+                        id: "delete-selected-assets",
+                        placement: .bottomBar
+                    ) {
+                        deleteSelectionButton
+                    }
                 }
             } else {
                 if !isSelecting {
@@ -250,6 +259,7 @@ struct CharacterDetailView: View {
                     ToolbarItemGroup(placement: .bottomBar) {
                         changeCharacterButton
                         Spacer()
+                        deleteSelectionButton
                     }
                 }
             }
@@ -296,13 +306,14 @@ struct CharacterDetailView: View {
                     _ = await store.renameCharacter(character.id, to: label)
                 }
             }
+            .keyboardShortcut(.defaultAction)
             .disabled(
                 proposedAlbumName
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .isEmpty
             )
         } message: {
-            Text("앱과 사진 앱의 앨범 이름을 함께 변경합니다.")
+            Text("사진 앱의 앨범 이름도 함께 변경합니다.")
         }
         .onChange(of: store.characters.contains(where: { $0.id == character.id })) {
             _, isAvailable in
@@ -411,8 +422,26 @@ struct CharacterDetailView: View {
             } label: {
                 Label("앨범 이름 변경", systemImage: "pencil")
             }
+
+            Divider()
+
+            Button(role: .destructive) {
+                isCharacterDeleteConfirmationPresented = true
+            } label: {
+                Label("캐릭터 삭제", systemImage: "trash")
+            }
         } label: {
             Label("앨범 더 보기", systemImage: "ellipsis")
+        }
+        .confirmationDialog(
+            "캐릭터와 사진 앱의 앨범을 삭제할까요?",
+            isPresented: $isCharacterDeleteConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("캐릭터 삭제", role: .destructive) {
+                deleteCharacter()
+            }
+            Button("취소", role: .cancel) {}
         }
         .disabled(store.isBusy)
     }
@@ -469,6 +498,99 @@ struct CharacterDetailView: View {
             Label("캐릭터 변경", systemImage: "person.2")
         }
         .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+    }
+
+    private var deleteSelectionButton: some View {
+        Menu {
+            Button(role: .destructive) {
+                selectionDeletionConfirmation = .character
+            } label: {
+                Label(
+                    "캐릭터 삭제",
+                    systemImage: "person.crop.circle.badge.minus"
+                )
+            }
+            .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+
+            Button(role: .destructive) {
+                selectionDeletionConfirmation = .photo
+            } label: {
+                Label("사진 삭제", systemImage: "trash")
+            }
+            .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
+        } label: {
+            Label("삭제", systemImage: "trash")
+        }
+        .confirmationDialog(
+            selectionDeletionConfirmation?.confirmationTitle ?? "",
+            item: $selectionDeletionConfirmation,
+            titleVisibility: .visible
+        ) { action in
+            Button(action.buttonTitle, role: .destructive) {
+                deleteSelection(action)
+            }
+            Button("취소", role: .cancel) {}
+        }
+        .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
+    }
+
+    private func deleteCharacter() {
+        Task {
+            if await store.deleteCharacterAlbum(character.id) {
+                dismiss()
+            }
+        }
+    }
+
+    private func deleteSelection(_ action: SelectionDeletionAction) {
+        switch action {
+        case .character:
+            let headIDs = selectedHeadIDs
+            Task {
+                if await store.reassignHeads(headIDs, to: nil) {
+                    finishSelectionDeletion()
+                }
+            }
+        case .photo:
+            let assetIdentifiers = selectedAssetIdentifiers
+            Task {
+                if await store.deleteCharacterAssets(assetIdentifiers) {
+                    finishSelectionDeletion()
+                }
+            }
+        }
+    }
+
+    private func finishSelectionDeletion() {
+        performWithoutAnimation {
+            selectedAssetIdentifiers.removeAll()
+            isSelecting = false
+        }
+    }
+}
+
+private enum SelectionDeletionAction: Hashable, Identifiable {
+    case character
+    case photo
+
+    var id: Self { self }
+
+    var confirmationTitle: String {
+        switch self {
+        case .character:
+            "선택한 사진에서 캐릭터를 삭제할까요?"
+        case .photo:
+            "선택한 사진을 사진 앱에서 삭제할까요?"
+        }
+    }
+
+    var buttonTitle: String {
+        switch self {
+        case .character:
+            "캐릭터 삭제"
+        case .photo:
+            "사진 삭제"
+        }
     }
 }
 

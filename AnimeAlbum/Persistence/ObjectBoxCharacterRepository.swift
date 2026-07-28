@@ -242,7 +242,19 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     }
 
     func deleteCharacter(_ id: UInt64) throws {
-        if try characterBox.get(id) != nil { try characterBox.remove(id) }
+        try store.runInTransaction {
+            let query = try headBox.query {
+                DetectedHeadEntity.characterID == id
+            }.build()
+            for head in try query.find() {
+                head.characterID = 0
+                head.unresolvedGroupUUID = nil
+                try headBox.put(head)
+            }
+            if try characterBox.get(id) != nil {
+                try characterBox.remove(id)
+            }
+        }
     }
 
     func nearestCharacters(to embedding: [Float], count: Int) throws -> [(CharacterRecord, Float)] {

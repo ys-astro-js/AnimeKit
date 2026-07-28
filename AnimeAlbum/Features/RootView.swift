@@ -34,7 +34,7 @@ struct RootView: View {
         .alert("오류", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }
-        )) { Button("확인", role: .cancel) {} } message: { Text(store.errorMessage ?? "") }
+        )) { Button("확인") {} } message: { Text(store.errorMessage ?? "") }
     }
 }
 

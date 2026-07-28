@@ -154,4 +154,81 @@ extension AppStore {
         }
     }
 
+    func deleteCharacterAlbum(_ characterID: UInt64) async -> Bool {
+        guard !isBusy,
+              let character = characters.first(where: {
+                  $0.id == characterID
+              }) else {
+            return false
+        }
+
+        let memberHeadIDs = Set(
+            headsByCharacterID[characterID, default: []].map(\.id)
+        )
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await repository.deleteCharacter(characterID)
+            do {
+                if let albumIdentifier = character.albumIdentifier {
+                    try await photos.deleteAlbum(albumIdentifier)
+                }
+            } catch {
+                _ = try? await repository.saveCharacters([character])
+                try? await repository.replaceCharacterAssignments(
+                    Dictionary(
+                        uniqueKeysWithValues: memberHeadIDs.map {
+                            ($0, Optional(characterID))
+                        }
+                    )
+                )
+                throw error
+            }
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = "캐릭터 삭제 실패: \(error.localizedDescription)"
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return false
+        }
+    }
+
+    func deleteCharacterAssets(_ assetIdentifiers: Set<String>) async -> Bool {
+        guard !isBusy, !assetIdentifiers.isEmpty else { return false }
+
+        isUpdatingUnresolved = true
+        errorMessage = nil
+        defer {
+            isUpdatingUnresolved = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await photos.deleteAssets(assetIdentifiers)
+            let affectedCharacterIDs = try await repository.removeAssets(
+                assetIdentifiers
+            )
+            for characterID in affectedCharacterIDs {
+                try await refreshCharacter(characterID)
+            }
+            syncResults.removeAll {
+                assetIdentifiers.contains($0.assetIdentifier)
+            }
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = "사진 삭제 실패: \(error.localizedDescription)"
+            try? await reconcileDeletedAssets()
+            return false
+        }
+    }
+
 }

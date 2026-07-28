@@ -950,6 +950,8 @@ private struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
         to label: String
     ) async throws {}
 
+    func deleteAlbum(_ identifier: String) async throws {}
+
     func addAssets(
         _ assetIdentifiers: Set<String>,
         toAlbum identifier: String

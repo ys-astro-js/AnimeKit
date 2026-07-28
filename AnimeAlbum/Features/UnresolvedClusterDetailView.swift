@@ -259,6 +259,7 @@ struct UnresolvedClusterDetailView: View {
             Button("추가") {
                 registerCluster()
             }
+            .keyboardShortcut(.defaultAction)
             .disabled(
                 newCharacterLabel
                     .trimmingCharacters(in: .whitespacesAndNewlines)

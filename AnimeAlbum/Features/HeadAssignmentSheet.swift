@@ -104,6 +104,7 @@ struct HeadAssignmentSheet: View {
                 Button("추가") {
                     registerCharacter()
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(
                     newCharacterLabel
                         .trimmingCharacters(in: .whitespacesAndNewlines)

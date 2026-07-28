@@ -238,6 +238,23 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         }
     }
 
+    func deleteAlbum(_ identifier: String) async throws {
+        guard await authorizationStatus() == .full else {
+            throw AnalysisError.fullPhotoAccessRequired
+        }
+        guard let album = PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [identifier],
+            options: nil
+        ).firstObject else {
+            return
+        }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCollectionChangeRequest.deleteAssetCollections(
+                [album] as NSArray
+            )
+        }
+    }
+
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws {
         guard !assetIdentifiers.isEmpty else { return }
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(assetIdentifiers), options: nil)
