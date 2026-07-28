@@ -10,7 +10,7 @@ struct CharacterDetailView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var assignmentRequest: HeadAssignmentRequest?
-    @State private var showsNavigationTitle = false
+    @State private var isHeroMetadataVisible = true
     @State private var isSelecting = false
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
@@ -25,7 +25,6 @@ struct CharacterDetailView: View {
         columnCount: 3,
         spacing: 2
     )
-    private let navigationTitleRevealProgress: CGFloat = 0.72
     private let assignmentTransitionID = "character-assignment"
 
     private var currentCharacter: CharacterRecord {
@@ -89,7 +88,12 @@ struct CharacterDetailView: View {
                         photos: store.photos,
                         assetIdentifiers: heroAssetIdentifiers,
                         characterName: currentCharacter.label,
-                        imageCount: memberAssets.count
+                        imageCount: memberAssets.count,
+                        onMetadataVisibilityChange: {
+                            updateNavigationTitleVisibility(
+                                isHeroMetadataVisible: $0
+                            )
+                        }
                     )
                     .frame(
                         width: proxy.size.width,
@@ -147,21 +151,7 @@ struct CharacterDetailView: View {
                 targets: preheatTargets,
                 photos: store.photos
             )
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                let offset = max(
-                    0,
-                    geometry.contentOffset.y + geometry.contentInsets.top
-                )
-                return offset / heroHeight >= navigationTitleRevealProgress
-            } action: { _, shouldShowTitle in
-                guard showsNavigationTitle != shouldShowTitle else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    showsNavigationTitle = shouldShowTitle
-                }
-            }
-            .controlsTopScrollEdgeEffect(
-                isHidden: !showsNavigationTitle
-            )
+            .activeCharacterTopScrollEdgeEffect()
             .onAppear {
                 if stableHeroHeight == nil {
                     stableHeroHeight = proposedHeroHeight
@@ -184,13 +174,16 @@ struct CharacterDetailView: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(isSelecting)
-        .toolbarBackgroundVisibility(
-            showsNavigationTitle ? .visible : .hidden,
-            for: .navigationBar
+        .navigationTitle(
+            isHeroMetadataVisible ? "" : currentCharacter.label
         )
+        .navigationSubtitleIfAvailable(
+            isHeroMetadataVisible
+                ? ""
+                : "\(memberAssets.count.formatted())개 항목"
+        )
+        .toolbarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
             if isSelecting {
                 ToolbarItem(
@@ -200,34 +193,27 @@ struct CharacterDetailView: View {
                 }
             }
 
-            ToolbarItem(placement: .principal) {
-                if showsNavigationTitle {
-                    Text(verbatim: currentCharacter.label)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .transition(.opacity)
-                }
-            }
-
             if #available(iOS 26.0, *) {
+                ToolbarSpacer(.flexible, placement: .automatic)
+
                 if !isSelecting {
                     ToolbarItem(
-                        placement: .topBarTrailing
+                        placement: .automatic
                     ) {
                         albumActionsMenu
                     }
 
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    ToolbarSpacer(.fixed, placement: .automatic)
                 }
 
                 if isSelecting {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .automatic) {
                         Button(role: .close) {
                             toggleSelecting()
                         }
                     }
                 } else {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .automatic) {
                         beginSelectionButton
                     }
                 }
@@ -406,6 +392,17 @@ struct CharacterDetailView: View {
         }
     }
 
+    private func updateNavigationTitleVisibility(
+        isHeroMetadataVisible: Bool
+    ) {
+        guard self.isHeroMetadataVisible != isHeroMetadataVisible else {
+            return
+        }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            self.isHeroMetadataVisible = isHeroMetadataVisible
+        }
+    }
+
     private var albumActionsMenu: some View {
         Menu {
             Button {
@@ -540,9 +537,19 @@ private struct NavigationPopGestureControl: UIViewControllerRepresentable {
 
 private extension View {
     @ViewBuilder
-    func controlsTopScrollEdgeEffect(isHidden: Bool) -> some View {
+    func navigationSubtitleIfAvailable(_ subtitle: String) -> some View {
         if #available(iOS 26.0, *) {
-            scrollEdgeEffectHidden(isHidden, for: .top)
+            navigationSubtitle(subtitle)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func activeCharacterTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.automatic, for: .top)
+                .scrollEdgeEffectHidden(false, for: .top)
         } else {
             self
         }
@@ -554,14 +561,25 @@ private struct CharacterHeroSlideshow: View {
     let assetIdentifiers: [String]
     let characterName: String
     let imageCount: Int
+    let onMetadataVisibilityChange: (Bool) -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentIndex = 0
+    @State private var incomingIndex: Int?
+    @State private var crossfadeProgress = 0.0
     @State private var images: [String: UIImage] = [:]
 
     private var currentAssetIdentifier: String? {
         guard assetIdentifiers.indices.contains(currentIndex) else { return nil }
         return assetIdentifiers[currentIndex]
+    }
+
+    private var incomingAssetIdentifier: String? {
+        guard let incomingIndex,
+              assetIdentifiers.indices.contains(incomingIndex) else {
+            return nil
+        }
+        return assetIdentifiers[incomingIndex]
     }
 
     var body: some View {
@@ -591,10 +609,22 @@ private struct CharacterHeroSlideshow: View {
                             alignment: .top
                         )
                         .clipped()
-                        .id(currentAssetIdentifier)
-                        .transition(.opacity)
                 } else {
                     ProgressView()
+                }
+
+                if let incomingAssetIdentifier,
+                   let image = images[incomingAssetIdentifier] {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(
+                            width: proxy.size.width,
+                            height: proxy.size.height,
+                            alignment: .top
+                        )
+                        .clipped()
+                        .opacity(crossfadeProgress)
                 }
 
                 LinearGradient(
@@ -603,22 +633,27 @@ private struct CharacterHeroSlideshow: View {
                     endPoint: .bottom
                 )
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 0) {
                     Spacer()
 
-                    Text(verbatim: characterName)
-                        .font(.largeTitle.bold())
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: characterName)
+                            .font(.largeTitle.bold())
+                            .lineLimit(2)
 
-                    Text("이미지 \(imageCount.formatted())장")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.82))
+                        Text("\(imageCount.formatted())개 항목")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.82))
+                    }
+                    .onScrollVisibilityChange(
+                        threshold: 0.01,
+                        onMetadataVisibilityChange
+                    )
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 22)
-                .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
@@ -636,7 +671,7 @@ private struct CharacterHeroSlideshow: View {
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(characterName)
-        .accessibilityValue("이미지 \(imageCount)장")
+        .accessibilityValue("\(imageCount)개 항목")
     }
 
     @MainActor
@@ -644,8 +679,12 @@ private struct CharacterHeroSlideshow: View {
         requestSize: CGSize,
         reduceMotion: Bool
     ) async {
-        currentIndex = 0
-        images.removeAll(keepingCapacity: true)
+        performWithoutAnimation {
+            currentIndex = 0
+            incomingIndex = nil
+            crossfadeProgress = 0
+            images.removeAll(keepingCapacity: true)
+        }
         guard !assetIdentifiers.isEmpty else { return }
 
         await loadImage(at: currentIndex, requestSize: requestSize)
@@ -653,7 +692,7 @@ private struct CharacterHeroSlideshow: View {
 
         while !Task.isCancelled {
             do {
-                try await Task.sleep(for: .seconds(2))
+                try await Task.sleep(for: .seconds(3))
             } catch {
                 return
             }
@@ -661,10 +700,27 @@ private struct CharacterHeroSlideshow: View {
             retainOnlyCurrentImage()
             let nextIndex = (currentIndex + 1) % assetIdentifiers.count
             await loadImage(at: nextIndex, requestSize: requestSize)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled,
+                  images[assetIdentifiers[nextIndex]] != nil else {
+                continue
+            }
 
-            withAnimation(.easeInOut) {
+            incomingIndex = nextIndex
+            withAnimation(.easeInOut(duration: 0.8)) {
+                crossfadeProgress = 1
+            }
+
+            do {
+                try await Task.sleep(for: .milliseconds(800))
+            } catch {
+                return
+            }
+
+            performWithoutAnimation {
                 currentIndex = nextIndex
+                incomingIndex = nil
+                crossfadeProgress = 0
+                retainOnlyCurrentImage()
             }
         }
     }

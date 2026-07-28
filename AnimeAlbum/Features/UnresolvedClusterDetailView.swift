@@ -574,7 +574,7 @@ private extension View {
     @ViewBuilder
     func activeTopScrollEdgeEffect() -> some View {
         if #available(iOS 26.0, *) {
-            scrollEdgeEffectStyle(.soft, for: .top)
+            scrollEdgeEffectStyle(.automatic, for: .top)
                 .scrollEdgeEffectHidden(false, for: .top)
         } else {
             self
