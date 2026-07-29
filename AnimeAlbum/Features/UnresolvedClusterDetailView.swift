@@ -16,14 +16,35 @@ struct UnresolvedClusterDetailView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     @State private var isSuggestionPresentationActive = false
+    @State private var retainedHeadIDs: Set<UUID>?
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
         spacing: 2
     )
 
+    private var anchorHeadIDs: Set<UUID> {
+        retainedHeadIDs ?? Set(cluster.headIDs)
+    }
+
+    private var activeCluster: ClusterResult? {
+        cluster(mostOverlapping: anchorHeadIDs)
+    }
+
+    private var activeClusterID: Int {
+        activeCluster?.id ?? cluster.id
+    }
+
     private var members: [HeadDetection] {
-        cluster.headIDs.compactMap { store.headsByID[$0] }
+        let headIDs = activeCluster?.headIDs
+            ?? cluster.headIDs.filter(anchorHeadIDs.contains)
+        return headIDs.compactMap { headID in
+            guard let head = store.headsByID[headID],
+                  head.characterID == nil else {
+                return nil
+            }
+            return head
+        }
     }
 
     private var allHeadIDs: Set<UUID> {
@@ -39,7 +60,9 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private var suggestedCharacter: CharacterRecord? {
-        guard let characterID = cluster.characterMatch?.characterID else {
+        let characterMatch = activeCluster?.characterMatch
+            ?? (retainedHeadIDs == nil ? cluster.characterMatch : nil)
+        guard let characterID = characterMatch?.characterID else {
             return nil
         }
         return store.characters.first { $0.id == characterID }
@@ -182,7 +205,7 @@ struct UnresolvedClusterDetailView: View {
                 request: $photoBrowserRequest
             ) { headIDs in
                 characterPickerRequest = ClusterSelectionRequest(
-                    clusterID: cluster.id,
+                    clusterID: activeClusterID,
                     headIDs: headIDs
                 )
             }
@@ -193,7 +216,7 @@ struct UnresolvedClusterDetailView: View {
                 store: store,
                 request: request
             ) {
-                dismiss()
+                finishOrganization(removing: request.headIDs)
             }
         }
         .alert(
@@ -401,7 +424,7 @@ struct UnresolvedClusterDetailView: View {
 
         Task {
             if await store.assignUnresolvedCluster(
-                cluster.id,
+                activeClusterID,
                 headIDs: headIDs,
                 to: characterID
             ) {
@@ -429,19 +452,20 @@ struct UnresolvedClusterDetailView: View {
 
     private func selectionRequest() -> ClusterSelectionRequest {
         ClusterSelectionRequest(
-            clusterID: cluster.id,
+            clusterID: activeClusterID,
             headIDs: targetHeadIDs
         )
     }
 
     private func splitSelection() {
         let headIDs = targetHeadIDs
+        let clusterID = activeClusterID
         Task {
             if await store.splitUnresolvedCluster(
-                cluster.id,
+                clusterID,
                 headIDs: headIDs
             ) {
-                dismiss()
+                finishOrganization(removing: headIDs)
             }
         }
     }
@@ -450,10 +474,7 @@ struct UnresolvedClusterDetailView: View {
         let headIDs = selectedHeadIDs
         Task {
             if await store.deleteUnresolvedHeads(headIDs) {
-                performWithoutAnimation {
-                    selectedHeadIDs.removeAll()
-                    isSelecting = false
-                }
+                endSelecting()
             }
         }
     }
@@ -461,15 +482,62 @@ struct UnresolvedClusterDetailView: View {
     private func registerCluster() {
         let label = newCharacterLabel
         let headIDs = targetHeadIDs
+        let clusterID = activeClusterID
         Task {
             if await store.registerUnresolvedCluster(
-                cluster.id,
+                clusterID,
                 headIDs: headIDs,
                 label: label
             ) {
-                dismiss()
+                finishOrganization(removing: headIDs)
             }
         }
+    }
+
+    private func finishOrganization(removing processedHeadIDs: Set<UUID>) {
+        guard isSelecting else {
+            dismiss()
+            return
+        }
+
+        let remainingHeadIDs = anchorHeadIDs.subtracting(processedHeadIDs)
+        guard !remainingHeadIDs.isEmpty else {
+            dismiss()
+            return
+        }
+
+        let nextHeadIDs = cluster(mostOverlapping: remainingHeadIDs)
+            .map { Set($0.headIDs) }
+            ?? remainingHeadIDs
+        performWithoutAnimation {
+            retainedHeadIDs = nextHeadIDs
+        }
+        endSelecting()
+    }
+
+    private func endSelecting() {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            selectedHeadIDs.removeAll()
+            isSelecting = false
+        }
+    }
+
+    private func cluster(
+        mostOverlapping headIDs: Set<UUID>
+    ) -> ClusterResult? {
+        var bestMatch: (cluster: ClusterResult, overlapCount: Int)?
+
+        for candidate in store.unresolvedClusters {
+            let overlapCount = headIDs.intersection(candidate.headIDs).count
+            guard overlapCount > 0 else { continue }
+            if let bestMatch,
+               bestMatch.overlapCount >= overlapCount {
+                continue
+            }
+            bestMatch = (candidate, overlapCount)
+        }
+
+        return bestMatch?.cluster
     }
 }
 

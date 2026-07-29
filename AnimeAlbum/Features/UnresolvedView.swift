@@ -17,6 +17,19 @@ struct UnresolvedView: View {
         )
     }
 
+    private var navigationClusterBinding: Binding<ClusterResult?> {
+        Binding(
+            get: { navigationCluster },
+            set: { nextCluster, transaction in
+                var transaction = transaction
+                transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+                withTransaction(transaction) {
+                    navigationCluster = nextCluster
+                }
+            }
+        )
+    }
+
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: rowSpacing) {
@@ -55,7 +68,7 @@ struct UnresolvedView: View {
         }
         .navigationTitle("검토 필요")
         .navigationBarTitleDisplayMode(.large)
-        .navigationDestination(item: $navigationCluster) { cluster in
+        .navigationDestination(item: navigationClusterBinding) { cluster in
             UnresolvedClusterDetailView(
                 store: store,
                 cluster: cluster
@@ -173,7 +186,7 @@ struct UnresolvedView: View {
         if isSelecting {
             toggleSelection(cluster.id)
         } else {
-            navigationCluster = cluster
+            navigationClusterBinding.wrappedValue = cluster
         }
     }
 
