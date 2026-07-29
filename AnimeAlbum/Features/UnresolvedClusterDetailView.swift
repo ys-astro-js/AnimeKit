@@ -497,13 +497,13 @@ private struct SuggestedCharacterAccessoryBar: View {
             acceptControl
         }
         .padding(6)
-        .frame(minHeight: 44)
+        .frame(minHeight: 48)
     }
 
     private var characterInformation: some View {
         HStack(spacing: spacing) {
             characterThumbnail
-                .frame(width: 32, height: 32)
+                .frame(width: 36, height: 36)
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 0) {
@@ -529,10 +529,12 @@ private struct SuggestedCharacterAccessoryBar: View {
             acceptButton
                 .buttonStyle(.glassProminent)
                 .buttonBorderShape(.circle)
+                .controlSize(.regular)
         } else {
             acceptButton
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.circle)
+                .controlSize(.regular)
         }
     }
 
