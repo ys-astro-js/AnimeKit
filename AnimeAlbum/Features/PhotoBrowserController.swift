@@ -16,6 +16,15 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     private var initialImageCenter = CGPoint.zero
     private var clippingStates: [(UIView, Bool)] = []
     private var didNotifyDismiss = false
+    private(set) var isChromeVisible = true
+
+    override var prefersStatusBarHidden: Bool {
+        !isChromeVisible
+    }
+
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+        .fade
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -27,7 +36,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        chromeOverlay?.show(animated: true)
+        chromeOverlay?.setVisible(true, animated: true)
     }
 
     override func animationController(
@@ -45,7 +54,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     }
 
     func dismissViewer(completion: (() -> Void)? = nil) {
-        chromeOverlay?.show(animated: false)
+        chromeOverlay?.setVisible(false, animated: false)
         dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
             self?.restoreInteractionState()
             self?.notifyDidDismiss()
@@ -55,6 +64,24 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
 
     func prioritizeDismiss(over scrollView: UIScrollView) {
         scrollView.panGestureRecognizer.require(toFail: dismissPan)
+    }
+
+    func toggleChromeVisibility() {
+        isChromeVisible.toggle()
+        chromeOverlay?.setVisible(isChromeVisible, animated: true)
+        collectionView.visibleCells
+            .compactMap { $0 as? ReviewPhotoBrowserCell }
+            .forEach {
+                $0.setAnnotationsVisible(isChromeVisible, animated: true)
+            }
+
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            setNeedsStatusBarAppearanceUpdate()
+            return
+        }
+        UIView.animate(withDuration: 0.2) {
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
     }
 
     @objc private func handleDismissPan(_ gesture: UIPanGestureRecognizer) {

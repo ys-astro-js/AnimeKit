@@ -105,15 +105,16 @@ private final class ReviewPhotoAnnotationLabel: UILabel {
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
     var loadTask: Task<Void, Never>?
+    var onSingleTap: (() -> Void)?
 
     private let registeredOutline = CAShapeLayer()
     private let unregisteredOutline = CAShapeLayer()
     private var labelViews: [ReviewPhotoAnnotationLabel] = []
     private var heads: [HeadDetection] = []
+    private var areAnnotationsVisible = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        singleTapGesture.isEnabled = false
         configureOutlineLayer(
             registeredOutline,
             color: CharacterAnnotationStyle.uiColor(isRegistered: true)
@@ -131,11 +132,16 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     override func prepareForReuse() {
         loadTask?.cancel()
         loadTask = nil
+        onSingleTap = nil
         heads = []
         registeredOutline.path = nil
         unregisteredOutline.path = nil
         labelViews.forEach { $0.isHidden = true }
         super.prepareForReuse()
+    }
+
+    override func handleSingleTap(_ gesture: UITapGestureRecognizer) {
+        onSingleTap?()
     }
 
     func configure(
@@ -152,6 +158,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             }
             let isRegistered = heads[index].characterID != nil
             labelViews[index].isHidden = !isRegistered
+            labelViews[index].alpha = areAnnotationsVisible ? 1 : 0
             labelViews[index].text = label
             labelViews[index].backgroundColor = CharacterAnnotationStyle.uiColor(
                 isRegistered: isRegistered
@@ -162,6 +169,25 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
             unregisteredOutline.path = nil
         }
         setNeedsLayout()
+    }
+
+    func setAnnotationsVisible(_ visible: Bool, animated: Bool) {
+        areAnnotationsVisible = visible
+        let changes = {
+            self.registeredOutline.opacity = visible ? 1 : 0
+            self.unregisteredOutline.opacity = visible ? 1 : 0
+            self.labelViews.forEach { $0.alpha = visible ? 1 : 0 }
+        }
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            changes()
+            return
+        }
+        UIView.animate(
+            withDuration: 0.2,
+            delay: 0,
+            options: [.beginFromCurrentState, .allowUserInteraction],
+            animations: changes
+        )
     }
 
     override func layoutSubviews() {

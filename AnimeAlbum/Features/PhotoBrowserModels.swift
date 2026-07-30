@@ -42,7 +42,7 @@ struct PhotoBrowserActionConfiguration {
 
     static let characterAssignment = PhotoBrowserActionConfiguration(
         title: "캐릭터 변경",
-        systemImage: "person.crop.circle",
+        systemImage: "person",
         behavior: .immediate
     )
 

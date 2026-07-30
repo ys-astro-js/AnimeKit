@@ -1,10 +1,13 @@
 @preconcurrency import JXPhotoBrowser
+import Observation
 import SwiftUI
 import UIKit
 
 @MainActor
+@Observable
 final class ReviewPhotoBrowserChromeModel {
     var pageIndex = 0
+    var isVisible = true
     let labels: [String]
     let subtitles: [String?]
     let actionConfiguration: PhotoBrowserActionConfiguration
@@ -24,40 +27,64 @@ final class ReviewPhotoBrowserChromeModel {
         self.onBack = onBack
         self.onAction = onAction
     }
+
+    var name: String {
+        labels.indices.contains(pageIndex)
+            ? labels[pageIndex]
+            : "검토 필요"
+    }
+
+    var position: String {
+        if subtitles.indices.contains(pageIndex),
+           let subtitle = subtitles[pageIndex] {
+            return subtitle
+        }
+        let displayedIndex = labels.isEmpty
+            ? 0
+            : min(max(pageIndex + 1, 1), labels.count)
+        return "\(displayedIndex)/\(labels.count)"
+    }
 }
 
 @MainActor
 struct ReviewPhotoBrowserTitleView: View {
-    let name: String
-    let position: String
+    let model: ReviewPhotoBrowserChromeModel
 
+    @ViewBuilder
     var body: some View {
-        titleSurface
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) {
+                if model.isVisible {
+                    title
+                        .glassEffect(.regular, in: .capsule)
+                        .glassEffectTransition(.materialize)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: model.isVisible)
+        } else {
+            Group {
+                if model.isVisible {
+                    title
+                        .background(.thinMaterial, in: Capsule())
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: model.isVisible)
+        }
     }
 
     private var title: some View {
         VStack(spacing: 2) {
-            Text(name)
+            Text(model.name)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-            Text(position)
+            Text(model.position)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 28)
         .frame(height: 44)
-    }
-
-    @ViewBuilder
-    private var titleSurface: some View {
-        if #available(iOS 26.0, *) {
-            title
-                .glassEffect(.regular, in: .capsule)
-        } else {
-            title
-                .background(.thinMaterial, in: Capsule())
-        }
     }
 }
 
@@ -110,7 +137,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.scrollEdgeAppearance = appearance
             navigationBar.compactAppearance = appearance
         }
-        navigationBar.tintColor = .label
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
 
         let backItem = UIBarButtonItem(
@@ -151,7 +177,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
         browser.view.layoutIfNeeded()
         navigationBar.layoutIfNeeded()
-        configureTitle(for: model.pageIndex)
+        configureTitle()
     }
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
@@ -162,10 +188,13 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         updateTitle(for: index)
     }
 
-    func show(animated: Bool) {
-        let targetAlpha: CGFloat = animated ? 1 : 0
-        guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            alpha = targetAlpha
+    func setVisible(_ visible: Bool, animated: Bool) {
+        model.isVisible = visible
+        isUserInteractionEnabled = visible
+
+        let shouldAnimate = animated && !UIAccessibility.isReduceMotionEnabled
+        guard shouldAnimate else {
+            alpha = visible ? 1 : 0
             return
         }
         UIView.animate(
@@ -173,12 +202,14 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             delay: 0,
             options: [.beginFromCurrentState, .allowUserInteraction]
         ) {
-            self.alpha = targetAlpha
+            self.alpha = visible ? 1 : 0
         }
     }
 
     func setDismissProgress(_ progress: CGFloat) {
-        alpha = 1 - min(max(progress, 0), 1)
+        alpha = model.isVisible
+            ? 1 - min(max(progress, 0), 1)
+            : 0
     }
 
     @objc private func backTapped() {
@@ -214,43 +245,18 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func updateTitle(for pageIndex: Int) {
         model.pageIndex = pageIndex
-        configureTitle(for: pageIndex)
         navigationBar.setNeedsLayout()
     }
 
-    private func configureTitle(for pageIndex: Int) {
+    private func configureTitle() {
         let contentView = UIHostingConfiguration {
-            makeTitleView(for: pageIndex)
+            ReviewPhotoBrowserTitleView(model: model)
         }
         .margins(.all, 0)
         .makeContentView()
         contentView.backgroundColor = .clear
         contentView.isUserInteractionEnabled = false
         navigationItem.titleView = contentView
-    }
-
-    private func makeTitleView(for pageIndex: Int) -> ReviewPhotoBrowserTitleView {
-        let content = titleContent(for: pageIndex)
-        return ReviewPhotoBrowserTitleView(
-            name: content.name,
-            position: content.position
-        )
-    }
-
-    private func titleContent(for pageIndex: Int) -> (name: String, position: String) {
-        let name = model.labels.indices.contains(pageIndex)
-            ? model.labels[pageIndex]
-            : "검토 필요"
-        let displayedIndex = model.labels.isEmpty
-            ? 0
-            : min(max(pageIndex + 1, 1), model.labels.count)
-        let subtitle = model.subtitles.indices.contains(pageIndex)
-            ? model.subtitles[pageIndex]
-            : nil
-        return (
-            name,
-            subtitle ?? "\(displayedIndex)/\(model.labels.count)"
-        )
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {

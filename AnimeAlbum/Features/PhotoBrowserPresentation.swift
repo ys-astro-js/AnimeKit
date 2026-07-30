@@ -110,6 +110,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         }
 
         let browser = ReviewPhotoBrowserController()
+        browser.modalPresentationCapturesStatusBarAppearance = true
         browser.delegate = self
         browser.initialIndex = initialIndex
         browser.transitionType = .zoom
@@ -176,6 +177,15 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             heads: item.annotationHeads,
             label: item.title
         )
+        if let reviewBrowser = browser as? ReviewPhotoBrowserController {
+            cell.onSingleTap = { [weak reviewBrowser] in
+                reviewBrowser?.toggleChromeVisibility()
+            }
+            cell.setAnnotationsVisible(
+                reviewBrowser.isChromeVisible,
+                animated: false
+            )
+        }
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
             over: cell.scrollView
         )
