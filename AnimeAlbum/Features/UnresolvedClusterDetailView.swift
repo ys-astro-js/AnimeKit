@@ -15,7 +15,6 @@ struct UnresolvedClusterDetailView: View {
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
-    @State private var isSuggestionPresentationActive = false
     @State private var retainedHeadIDs: Set<UUID>?
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
@@ -66,13 +65,6 @@ struct UnresolvedClusterDetailView: View {
             return nil
         }
         return store.characters.first { $0.id == characterID }
-    }
-
-    private var visibleSuggestedCharacter: CharacterRecord? {
-        guard isSuggestionPresentationActive, !isSelecting else {
-            return nil
-        }
-        return suggestedCharacter
     }
 
     private var photoBrowserItems: [PhotoBrowserItem] {
@@ -130,7 +122,7 @@ struct UnresolvedClusterDetailView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .activeTopScrollEdgeEffect()
-        .navigationTitle("")
+        .suggestedCharacterNavigationTitle(suggestedCharacter?.label)
         .toolbarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
@@ -142,8 +134,8 @@ struct UnresolvedClusterDetailView: View {
                 }
             }
 
-            if #available(iOS 26.0, *) {
-                if isSelecting {
+            if isSelecting {
+                if #available(iOS 26.0, *) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(role: .close) {
                             toggleSelecting()
@@ -151,14 +143,16 @@ struct UnresolvedClusterDetailView: View {
                     }
                 } else {
                     ToolbarItem(placement: .topBarTrailing) {
-                        beginSelectionButton
+                        selectionModeButton
                     }
                 }
             } else {
-                ToolbarItem(
-                    placement: .topBarTrailing
-                ) {
-                    selectionModeButton
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if suggestedCharacter != nil {
+                        acceptSuggestedCharacterButton
+                    }
+
+                    beginSelectionButton
                 }
             }
 
@@ -234,25 +228,6 @@ struct UnresolvedClusterDetailView: View {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .isEmpty
             )
-        }
-        .suggestedCharacterOverlay(
-            isPresented: visibleSuggestedCharacter != nil,
-            animation: reduceMotion ? nil : .default
-        ) {
-            if let suggestedCharacter = visibleSuggestedCharacter {
-                SuggestedCharacterAccessoryBar(
-                    store: store,
-                    character: suggestedCharacter,
-                    onAccept: acceptSuggestedCharacter
-                )
-            }
-        }
-        .task {
-            guard !isSuggestionPresentationActive else { return }
-            await Task.yield()
-            withAnimation(reduceMotion ? nil : .default) {
-                isSuggestionPresentationActive = true
-            }
         }
         .onChange(of: allHeadIDs) { _, availableHeadIDs in
             selectedHeadIDs.formIntersection(availableHeadIDs)
@@ -344,6 +319,28 @@ struct UnresolvedClusterDetailView: View {
             toggleSelecting()
         }
         .disabled(allHeadIDs.isEmpty || store.isBusy)
+    }
+
+    @ViewBuilder
+    private var acceptSuggestedCharacterButton: some View {
+        if #available(iOS 26.0, *) {
+            acceptSuggestedCharacterControl
+                .buttonStyle(.glassProminent)
+        } else {
+            acceptSuggestedCharacterControl
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var acceptSuggestedCharacterControl: some View {
+        Button(action: acceptSuggestedCharacter) {
+            Label(
+                "제안 수락",
+                systemImage: "person.badge.checkmark"
+            )
+            .labelStyle(.iconOnly)
+        }
+        .disabled(store.isBusy)
     }
 
     private func toggleSelecting() {
@@ -541,124 +538,18 @@ struct UnresolvedClusterDetailView: View {
     }
 }
 
-private struct SuggestedCharacterAccessoryBar: View {
-    let store: AppStore
-    let character: CharacterRecord
-    let onAccept: () -> Void
-    private let spacing: CGFloat = 12
-
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            barContent
-                .glassEffect(.regular, in: .capsule)
-                .glassEffectTransition(.materialize)
-        } else {
-            barContent
-                .background(.regularMaterial, in: Capsule())
-        }
-    }
-
-    private var barContent: some View {
-        HStack(spacing: spacing) {
-            characterInformation
-
-            acceptControl
-        }
-        .padding(6)
-        .frame(minHeight: 48)
-    }
-
-    private var characterInformation: some View {
-        HStack(spacing: spacing) {
-            characterThumbnail
-                .frame(width: 36, height: 36)
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: character.label)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Text("제안됨")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("제안 캐릭터")
-        .accessibilityValue(character.label)
-    }
-
-    @ViewBuilder
-    private var acceptControl: some View {
-        if #available(iOS 26.0, *) {
-            acceptButton
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .controlSize(.regular)
-        } else {
-            acceptButton
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
-                .controlSize(.regular)
-        }
-    }
-
-    private var acceptButton: some View {
-        Button(action: onAccept) {
-            Label("제안 수락", systemImage: "checkmark")
-                .labelStyle(.iconOnly)
-        }
-        .disabled(store.isBusy)
-    }
-
-    @ViewBuilder
-    private var characterThumbnail: some View {
-        if let representativeHead = store.headsByID[
-            character.representativeHeadID
-        ] {
-            CroppedHeadThumbnailView(
-                photos: store.photos,
-                head: representativeHead
-            )
-        } else {
-            PhotoThumbnailView(
-                photos: store.photos,
-                assetIdentifier: character.representativeAssetIdentifier
-            )
-        }
-    }
-}
-
 private extension View {
     @ViewBuilder
-    func suggestedCharacterOverlay<BarContent: View>(
-        isPresented: Bool,
-        animation: Animation?,
-        @ViewBuilder barContent: @escaping () -> BarContent
+    func suggestedCharacterNavigationTitle(
+        _ suggestedCharacterName: String?
     ) -> some View {
         if #available(iOS 26.0, *) {
-            overlay(alignment: .bottom) {
-                GlassEffectContainer(spacing: 0) {
-                    if isPresented {
-                        barContent()
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 4)
-                    }
-                }
-                .animation(animation, value: isPresented)
-                .allowsHitTesting(isPresented)
-            }
+            navigationTitle(suggestedCharacterName ?? "")
+                .navigationSubtitle(
+                    suggestedCharacterName == nil ? "" : "제안됨"
+                )
         } else {
-            overlay(alignment: .bottom) {
-                if isPresented {
-                    barContent()
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 4)
-                }
-            }
+            navigationTitle(suggestedCharacterName ?? "")
         }
     }
 

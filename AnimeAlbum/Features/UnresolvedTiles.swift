@@ -118,10 +118,6 @@ struct UnresolvedClusterButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(NoAnimationSelectionButtonStyle())
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
         .accessibilityLabel(accessibilityLabel)
     }
 }

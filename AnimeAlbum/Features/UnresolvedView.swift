@@ -2,11 +2,11 @@ import SwiftUI
 
 struct UnresolvedView: View {
     let store: AppStore
+    let onOpenCluster: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
-    @State private var navigationCluster: ClusterResult?
     private let columnSpacing: CGFloat = 16
     private let rowSpacing: CGFloat = 18
 
@@ -14,19 +14,6 @@ struct UnresolvedView: View {
         Array(
             repeating: GridItem(.flexible(), spacing: columnSpacing),
             count: 2
-        )
-    }
-
-    private var navigationClusterBinding: Binding<ClusterResult?> {
-        Binding(
-            get: { navigationCluster },
-            set: { nextCluster, transaction in
-                var transaction = transaction
-                transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-                withTransaction(transaction) {
-                    navigationCluster = nextCluster
-                }
-            }
         )
     }
 
@@ -68,12 +55,6 @@ struct UnresolvedView: View {
         }
         .navigationTitle("검토 필요")
         .navigationBarTitleDisplayMode(.large)
-        .navigationDestination(item: navigationClusterBinding) { cluster in
-            UnresolvedClusterDetailView(
-                store: store,
-                cluster: cluster
-            )
-        }
         .toolbar {
             if #available(iOS 26.0, *) {
                 if isSelecting {
@@ -186,7 +167,7 @@ struct UnresolvedView: View {
         if isSelecting {
             toggleSelection(cluster.id)
         } else {
-            navigationClusterBinding.wrappedValue = cluster
+            onOpenCluster(cluster.id)
         }
     }
 

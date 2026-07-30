@@ -114,7 +114,19 @@ struct AlbumsView: View {
         .navigationDestination(for: AlbumsNavigationRoute.self) { route in
             switch route {
             case .unresolved:
-                UnresolvedView(store: store)
+                UnresolvedView(
+                    store: store,
+                    onOpenCluster: openUnresolvedCluster
+                )
+            case .unresolvedCluster(let clusterID):
+                if let cluster = store.unresolvedClusters.first(
+                    where: { $0.id == clusterID }
+                ) {
+                    UnresolvedClusterDetailView(
+                        store: store,
+                        cluster: cluster
+                    )
+                }
             case .duplicates:
                 DuplicateImagesView(store: store)
             case .character(let characterID):
@@ -221,8 +233,15 @@ struct AlbumsView: View {
         isAnalysisStatusDismissed = true
     }
 
+    private func openUnresolvedCluster(_ clusterID: Int) {
+        navigationPath.append(
+            AlbumsNavigationRoute.unresolvedCluster(clusterID)
+        )
+    }
+
     private var showsAnalysisStatus: Bool {
-        !isAnalysisStatusDismissed
+        navigationPath.isEmpty
+            && !isAnalysisStatusDismissed
             && (store.isAnalyzingAssets || store.hasAnalysisReview)
     }
 
@@ -253,6 +272,7 @@ private enum AlbumsSheetDestination: Identifiable {
 
 private enum AlbumsNavigationRoute: Hashable {
     case unresolved
+    case unresolvedCluster(Int)
     case duplicates
     case character(UInt64)
 }
