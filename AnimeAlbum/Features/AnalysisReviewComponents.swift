@@ -1,9 +1,31 @@
 import SwiftUI
 import UIKit
 
-struct HeadAssignmentRequest: Identifiable {
+struct CharacterAssignmentRequest: Identifiable {
+    enum Purpose {
+        case addToExistingAlbum(clusterID: Int)
+        case changeCharacter
+
+        var title: String {
+            switch self {
+            case .addToExistingAlbum:
+                "앨범에 추가"
+            case .changeCharacter:
+                "캐릭터 변경"
+            }
+        }
+
+        var canMarkAsUnregistered: Bool {
+            if case .changeCharacter = self {
+                return true
+            }
+            return false
+        }
+    }
+
     let id = UUID()
     let headIDs: Set<UUID>
+    let purpose: Purpose
 }
 
 struct UnresolvedClusterDetailRequest: Hashable {
@@ -25,4 +47,3 @@ struct CharacterReviewGroup: Identifiable, Sendable {
     let character: CharacterRecord
     let heads: [HeadDetection]
 }
-

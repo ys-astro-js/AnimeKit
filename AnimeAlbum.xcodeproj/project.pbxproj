@@ -52,7 +52,7 @@
 		B10000000000000000000022 /* AnalysisReviewHeadComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */; };
 		B10000000000000000000023 /* AnalysisStatusFloatingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */; };
 		B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */; };
-		B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* HeadAssignmentSheet.swift */; };
+		B10000000000000000000025 /* CharacterAssignmentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* CharacterAssignmentSheet.swift */; };
 		B10000000000000000000026 /* StatusCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* StatusCount.swift */; };
 		B10000000000000000000027 /* PhotoGridSelectionInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */; };
 		B9D307DD668A51F0194D2897 /* ObjectBoxEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC1507ADBC7F8CE951EC0B3 /* ObjectBoxEntities.swift */; };
@@ -125,7 +125,7 @@
 		A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisReviewHeadComponents.swift; sourceTree = "<group>"; };
 		A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisStatusFloatingBar.swift; sourceTree = "<group>"; };
 		A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisUnresolvedClusterDetailView.swift; sourceTree = "<group>"; };
-		A10000000000000000000025 /* HeadAssignmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadAssignmentSheet.swift; sourceTree = "<group>"; };
+		A10000000000000000000025 /* CharacterAssignmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterAssignmentSheet.swift; sourceTree = "<group>"; };
 		A10000000000000000000026 /* StatusCount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusCount.swift; sourceTree = "<group>"; };
 		A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoGridSelectionInteraction.swift; sourceTree = "<group>"; };
 		A450AC7A7F1207A446EFFBFB /* Pods-AnimeAlbum.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbum.release.xcconfig"; path = "Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum.release.xcconfig"; sourceTree = "<group>"; };
@@ -287,7 +287,7 @@
 				A10000000000000000000022 /* AnalysisReviewHeadComponents.swift */,
 				A10000000000000000000023 /* AnalysisStatusFloatingBar.swift */,
 				A10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift */,
-				A10000000000000000000025 /* HeadAssignmentSheet.swift */,
+				A10000000000000000000025 /* CharacterAssignmentSheet.swift */,
 				A10000000000000000000026 /* StatusCount.swift */,
 				A10000000000000000000027 /* PhotoGridSelectionInteraction.swift */,
 				A10000000000000000000008 /* AnalysisStatusView.swift */,
@@ -544,7 +544,7 @@
 				B10000000000000000000022 /* AnalysisReviewHeadComponents.swift in Sources */,
 				B10000000000000000000023 /* AnalysisStatusFloatingBar.swift in Sources */,
 				B10000000000000000000024 /* AnalysisUnresolvedClusterDetailView.swift in Sources */,
-				B10000000000000000000025 /* HeadAssignmentSheet.swift in Sources */,
+				B10000000000000000000025 /* CharacterAssignmentSheet.swift in Sources */,
 				B10000000000000000000026 /* StatusCount.swift in Sources */,
 				B10000000000000000000027 /* PhotoGridSelectionInteraction.swift in Sources */,
 				B10000000000000000000007 /* AnalysisReviewComponents.swift in Sources */,

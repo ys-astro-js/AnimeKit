@@ -1,166 +1,13 @@
 import SwiftUI
 
-struct ClusterSelectionRequest: Identifiable {
-    let id = UUID()
-    let clusterID: Int
-    let headIDs: Set<UUID>
-}
-
-struct ExistingCharacterPickerView: View {
-    let store: AppStore
-    @Environment(\.dismiss) private var dismiss
-    let request: ClusterSelectionRequest
-    let onAssigned: () -> Void
-    @State private var assigningCharacterID: UInt64?
-    @State private var sortOrder = CharacterListSortOrder.similarity
-    @State private var isAddingCharacter = false
-    @State private var isAddCharacterSheetPresented = false
-    @State private var rankings: [CharacterListRanking] = []
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("캐릭터") {
-                    ForEach(rankings) { ranking in
-                        let character = ranking.character
-                        Button {
-                            assign(to: character.id)
-                        } label: {
-                            CharacterListRow(
-                                store: store,
-                                character: character,
-                                matchPercentage: ranking.matchPercentage
-                            ) {
-                                if assigningCharacterID == character.id {
-                                    ProgressView()
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isSaving)
-                    }
-                }
-            }
-            .navigationTitle("기존 앨범에 추가")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label("닫기", systemImage: "xmark")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isAddCharacterSheetPresented = true
-                    } label: {
-                        Label("캐릭터 추가", systemImage: "plus")
-                    }
-                    .disabled(isSaving)
-                }
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .bottomBar) {
-                        Menu {
-                            Picker("정렬", selection: $sortOrder) {
-                                ForEach(CharacterListSortOrder.allCases) { order in
-                                    Text(order.title).tag(order)
-                                }
-                            }
-                        } label: {
-                            Label("정렬", systemImage: "arrow.up.arrow.down")
-                        }
-                    }
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-                } else {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Menu {
-                            Picker("정렬", selection: $sortOrder) {
-                                ForEach(CharacterListSortOrder.allCases) { order in
-                                    Text(order.title).tag(order)
-                                }
-                            }
-                        } label: {
-                            Label("정렬", systemImage: "arrow.up.arrow.down")
-                        }
-                        Spacer()
-                    }
-                }
-            }
-            .sheet(isPresented: $isAddCharacterSheetPresented) {
-                AddCharacterSheet(
-                    store: store,
-                    headIDs: request.headIDs
-                ) { label in
-                    registerCharacter(label: label)
-                }
-            }
-        }
-        .task(
-            id: CharacterRankingTaskID(
-                dataRevision: store.dataRevision,
-                sortOrder: sortOrder
-            )
-        ) {
-            await updateRankings()
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private var isSaving: Bool {
-        assigningCharacterID != nil || isAddingCharacter || store.isBusy
-    }
-
-    private func updateRankings() async {
-        let nextRankings = await CharacterListSorter.rankings(
-            store.characters,
-            by: sortOrder,
-            referenceHeads: request.headIDs.compactMap { store.headsByID[$0] }
-        )
-        guard !Task.isCancelled else { return }
-        rankings = nextRankings
-    }
-
-    private func assign(to characterID: UInt64) {
-        assigningCharacterID = characterID
-        Task {
-            if await store.assignUnresolvedCluster(
-                request.clusterID,
-                headIDs: request.headIDs,
-                to: characterID
-            ) {
-                dismiss()
-                onAssigned()
-            } else {
-                assigningCharacterID = nil
-            }
-        }
-    }
-
-    private func registerCharacter(label: String) {
-        isAddingCharacter = true
-        Task {
-            if await store.registerUnresolvedCluster(
-                request.clusterID,
-                headIDs: request.headIDs,
-                label: label
-            ) {
-                dismiss()
-                onAssigned()
-            } else {
-                isAddingCharacter = false
-            }
-        }
-    }
-}
-
 struct AddCharacterSheet: View {
     let store: AppStore
     let headIDs: Set<UUID>
     @Environment(\.dismiss) private var dismiss
-    let onAdd: (String) -> Void
+    let onAdd: (String) async -> Bool
     @State private var label = ""
     @State private var representativeHead: HeadDetection?
+    @State private var isSaving = false
     @FocusState private var isNameFieldFocused: Bool
 
     private var trimmedLabel: String {
@@ -181,8 +28,9 @@ struct AddCharacterSheet: View {
                         .padding(.vertical, 16)
                 }
             }
+            .disabled(isSaving)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("캐릭터 추가")
+            .navigationTitle("새로운 캐릭터")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -190,21 +38,23 @@ struct AddCharacterSheet: View {
                         Button(role: .cancel) {
                             dismiss()
                         }
+                        .disabled(isSaving)
                     } else {
                         Button("취소", role: .cancel) {
                             dismiss()
                         }
+                        .disabled(isSaving)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if #available(iOS 26.0, *) {
                         Button(role: .confirm, action: addCharacter)
-                            .disabled(trimmedLabel.isEmpty)
+                            .disabled(trimmedLabel.isEmpty || isSaving)
                     } else {
                         Button("추가", action: addCharacter)
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.defaultAction)
-                            .disabled(trimmedLabel.isEmpty)
+                            .disabled(trimmedLabel.isEmpty || isSaving)
                     }
                 }
             }
@@ -217,6 +67,7 @@ struct AddCharacterSheet: View {
                 )
             }
         }
+        .interactiveDismissDisabled(isSaving)
         .presentationSizing(.form)
     }
 
@@ -245,9 +96,16 @@ struct AddCharacterSheet: View {
     }
 
     private func addCharacter() {
-        guard !trimmedLabel.isEmpty else { return }
-        onAdd(trimmedLabel)
-        dismiss()
+        guard !trimmedLabel.isEmpty, !isSaving else { return }
+        let label = trimmedLabel
+        isSaving = true
+        Task {
+            if await onAdd(label) {
+                dismiss()
+            } else {
+                isSaving = false
+            }
+        }
     }
 }
 

@@ -8,7 +8,7 @@ struct CharacterDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
-    @State private var assignmentRequest: HeadAssignmentRequest?
+    @State private var assignmentRequest: CharacterAssignmentRequest?
     @State private var isHeroMetadataVisible = true
     @State private var isSelecting = false
     @State private var selectedAssetIdentifiers = Set<String>()
@@ -269,7 +269,10 @@ struct CharacterDetailView: View {
                 request: $photoBrowserRequest
             ) { headIDs in
                 usesToolbarAssignmentTransition = false
-                assignmentRequest = HeadAssignmentRequest(headIDs: headIDs)
+                assignmentRequest = CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .changeCharacter
+                )
             }
             .frame(width: 0, height: 0)
         }
@@ -279,7 +282,7 @@ struct CharacterDetailView: View {
         }
         .sheet(item: $assignmentRequest) { request in
             if #available(iOS 26.0, *), usesToolbarAssignmentTransition {
-                HeadAssignmentSheet(store: store, request: request)
+                CharacterAssignmentSheet(store: store, request: request)
                     .navigationTransition(
                         .zoom(
                             sourceID: assignmentTransitionID,
@@ -287,7 +290,7 @@ struct CharacterDetailView: View {
                         )
                     )
             } else {
-                HeadAssignmentSheet(store: store, request: request)
+                CharacterAssignmentSheet(store: store, request: request)
             }
         }
         .alert("앨범 이름 변경", isPresented: $isRenameAlertPresented) {
@@ -484,8 +487,9 @@ struct CharacterDetailView: View {
     private var changeCharacterButton: some View {
         Button {
             usesToolbarAssignmentTransition = true
-            assignmentRequest = HeadAssignmentRequest(
-                headIDs: selectedHeadIDs
+            assignmentRequest = CharacterAssignmentRequest(
+                headIDs: selectedHeadIDs,
+                purpose: .changeCharacter
             )
         } label: {
             Label("캐릭터 변경", systemImage: "person.2")
@@ -499,8 +503,8 @@ struct CharacterDetailView: View {
                 selectionDeletionConfirmation = .character
             } label: {
                 Label(
-                    "캐릭터 삭제",
-                    systemImage: "person.crop.circle.badge.minus"
+                    "캐릭터 제거",
+                    systemImage: "person.slash"
                 )
             }
             .disabled(selectedHeadIDs.isEmpty || store.isBusy)

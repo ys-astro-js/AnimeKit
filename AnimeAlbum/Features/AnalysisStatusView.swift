@@ -5,7 +5,7 @@ struct AnalysisStatusView: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var visibleAssetIdentifier: String?
-    @State private var assignmentRequest: HeadAssignmentRequest?
+    @State private var assignmentRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var unresolvedClusterRequest: UnresolvedClusterDetailRequest?
     @State private var reviewSnapshot = AnalysisReviewSnapshot.empty
@@ -56,12 +56,15 @@ struct AnalysisStatusView: View {
                 photos: store.photos,
                 request: $photoBrowserRequest
             ) { headIDs in
-                assignmentRequest = HeadAssignmentRequest(headIDs: headIDs)
+                assignmentRequest = CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .changeCharacter
+                )
             }
             .frame(width: 0, height: 0)
         }
         .sheet(item: $assignmentRequest) { request in
-            HeadAssignmentSheet(store: store, request: request)
+            CharacterAssignmentSheet(store: store, request: request)
         }
         .task(
             id: AnalysisReviewSnapshotTaskID(
@@ -129,8 +132,9 @@ struct AnalysisStatusView: View {
                                 heads: card.heads,
                                 classifications: card.classifications
                             ) { head in
-                                assignmentRequest = HeadAssignmentRequest(
-                                    headIDs: [head.id]
+                                assignmentRequest = CharacterAssignmentRequest(
+                                    headIDs: [head.id],
+                                    purpose: .changeCharacter
                                 )
                             }
                             .frame(width: cardWidth, height: 280)
@@ -179,8 +183,9 @@ struct AnalysisStatusView: View {
                         )
                     },
                     onChange: { head in
-                        assignmentRequest = HeadAssignmentRequest(
-                            headIDs: [head.id]
+                        assignmentRequest = CharacterAssignmentRequest(
+                            headIDs: [head.id],
+                            purpose: .changeCharacter
                         )
                     }
                 )
@@ -215,8 +220,9 @@ struct AnalysisStatusView: View {
                                     )
                                 },
                                 onChange: {
-                                    assignmentRequest = HeadAssignmentRequest(
-                                        headIDs: group.assignmentHeadIDs
+                                    assignmentRequest = CharacterAssignmentRequest(
+                                        headIDs: group.assignmentHeadIDs,
+                                        purpose: .changeCharacter
                                     )
                                 }
                             )

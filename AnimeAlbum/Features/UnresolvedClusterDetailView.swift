@@ -11,15 +11,25 @@ struct UnresolvedClusterDetailView: View {
     @State private var isSelecting = false
     @State private var isAddCharacterSheetPresented = false
     @State private var isDeleteConfirmationPresented = false
-    @State private var characterPickerRequest: ClusterSelectionRequest?
+    @State private var characterPickerRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     @State private var retainedHeadIDs: Set<UUID>?
+    @State private var isRegisteringCharacter = false
+    @State private var hasRequestedDismissal = false
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
         spacing: 2
     )
+
+    init(store: AppStore, cluster: ClusterResult) {
+        self.store = store
+        self.cluster = cluster
+        // Cluster IDs are regenerated after reclustering, so keep this
+        // destination anchored to the members that originally opened it.
+        _retainedHeadIDs = State(initialValue: Set(cluster.headIDs))
+    }
 
     private var anchorHeadIDs: Set<UUID> {
         retainedHeadIDs ?? Set(cluster.headIDs)
@@ -197,15 +207,15 @@ struct UnresolvedClusterDetailView: View {
                 photos: store.photos,
                 request: $photoBrowserRequest
             ) { headIDs in
-                characterPickerRequest = ClusterSelectionRequest(
-                    clusterID: activeClusterID,
-                    headIDs: headIDs
+                characterPickerRequest = CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .addToExistingAlbum(clusterID: activeClusterID)
                 )
             }
             .frame(width: 0, height: 0)
         }
         .sheet(item: $characterPickerRequest) { request in
-            ExistingCharacterPickerView(
+            CharacterAssignmentSheet(
                 store: store,
                 request: request
             ) {
@@ -217,13 +227,13 @@ struct UnresolvedClusterDetailView: View {
                 store: store,
                 headIDs: targetHeadIDs
             ) { label in
-                registerCluster(label: label)
+                await registerCluster(label: label)
             }
         }
         .onChange(of: allHeadIDs) { _, availableHeadIDs in
             selectedHeadIDs.formIntersection(availableHeadIDs)
-            if availableHeadIDs.isEmpty {
-                dismiss()
+            if availableHeadIDs.isEmpty, !isRegisteringCharacter {
+                dismissDetail()
             }
         }
         .onChange(of: isSelecting) { _, _ in
@@ -238,15 +248,29 @@ struct UnresolvedClusterDetailView: View {
         .disabled(allHeadIDs.isEmpty || store.isBusy)
     }
 
+    @ViewBuilder
     private var addCharacterButton: some View {
+        if isAcceptSuggestedCharacterButtonPresented {
+            addCharacterControl
+        } else {
+            addCharacterControl
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var addCharacterControl: some View {
         Button(action: presentAddCharacterSheet) {
             Label(
-                "캐릭터 추가",
+                "새로운 캐릭터",
                 systemImage: "person.badge.plus"
             )
             .labelStyle(.iconOnly)
         }
         .disabled(targetHeadIDs.isEmpty || store.isBusy)
+    }
+
+    private var isAcceptSuggestedCharacterButtonPresented: Bool {
+        !isSelecting && suggestedCharacter != nil
     }
 
     private var moveButton: some View {
@@ -312,15 +336,9 @@ struct UnresolvedClusterDetailView: View {
         .disabled(allHeadIDs.isEmpty || store.isBusy)
     }
 
-    @ViewBuilder
     private var acceptSuggestedCharacterButton: some View {
-        if #available(iOS 26.0, *) {
-            acceptSuggestedCharacterControl
-                .buttonStyle(.glassProminent)
-        } else {
-            acceptSuggestedCharacterControl
-                .buttonStyle(.borderedProminent)
-        }
+        acceptSuggestedCharacterControl
+            .buttonStyle(.borderedProminent)
     }
 
     private var acceptSuggestedCharacterControl: some View {
@@ -416,7 +434,7 @@ struct UnresolvedClusterDetailView: View {
                 headIDs: headIDs,
                 to: characterID
             ) {
-                dismiss()
+                dismissDetail()
             }
         }
     }
@@ -437,10 +455,10 @@ struct UnresolvedClusterDetailView: View {
         )
     }
 
-    private func selectionRequest() -> ClusterSelectionRequest {
-        ClusterSelectionRequest(
-            clusterID: activeClusterID,
-            headIDs: targetHeadIDs
+    private func selectionRequest() -> CharacterAssignmentRequest {
+        CharacterAssignmentRequest(
+            headIDs: targetHeadIDs,
+            purpose: .addToExistingAlbum(clusterID: activeClusterID)
         )
     }
 
@@ -466,29 +484,31 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func registerCluster(label: String) {
+    private func registerCluster(label: String) async -> Bool {
         let headIDs = targetHeadIDs
         let clusterID = activeClusterID
-        Task {
-            if await store.registerUnresolvedCluster(
-                clusterID,
-                headIDs: headIDs,
-                label: label
-            ) {
-                finishOrganization(removing: headIDs)
-            }
+        isRegisteringCharacter = true
+        let didRegister = await store.registerUnresolvedCluster(
+            clusterID,
+            headIDs: headIDs,
+            label: label
+        )
+        isRegisteringCharacter = false
+        if didRegister {
+            finishOrganization(removing: headIDs)
         }
+        return didRegister
     }
 
     private func finishOrganization(removing processedHeadIDs: Set<UUID>) {
         guard isSelecting else {
-            dismiss()
+            dismissDetail()
             return
         }
 
         let remainingHeadIDs = anchorHeadIDs.subtracting(processedHeadIDs)
         guard !remainingHeadIDs.isEmpty else {
-            dismiss()
+            dismissDetail()
             return
         }
 
@@ -499,6 +519,14 @@ struct UnresolvedClusterDetailView: View {
             retainedHeadIDs = nextHeadIDs
         }
         endSelecting()
+    }
+
+    private func dismissDetail() {
+        // Store refreshes can empty the detail before the initiating task
+        // resumes, causing both paths to request dismissal.
+        guard !hasRequestedDismissal else { return }
+        hasRequestedDismissal = true
+        dismiss()
     }
 
     private func endSelecting() {
