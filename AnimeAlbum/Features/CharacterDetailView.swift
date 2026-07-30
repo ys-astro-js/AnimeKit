@@ -42,7 +42,12 @@ struct CharacterDetailView: View {
                 assetIdentifier: asset.assetIdentifier,
                 title: currentCharacter.label,
                 actionIDs: Set(asset.heads.map(\.id)),
-                annotationHeads: asset.heads,
+                annotationHeads: store.headsByAssetIdentifier[
+                    asset.assetIdentifier,
+                    default: []
+                ],
+                highlightedCharacterID: currentCharacter.id,
+                characterLabelsByID: store.characterLabelsByID,
                 transitionCropRect: nil
             )
         }

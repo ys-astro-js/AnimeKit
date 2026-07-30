@@ -9,6 +9,8 @@ struct PhotoBrowserItem: Identifiable {
     let subtitle: String?
     let actionIDs: Set<UUID>
     let annotationHeads: [HeadDetection]
+    let highlightedCharacterID: UInt64?
+    let characterLabelsByID: [UInt64: String]
     let transitionCropRect: CGRect?
 
     init(
@@ -18,6 +20,8 @@ struct PhotoBrowserItem: Identifiable {
         subtitle: String? = nil,
         actionIDs: Set<UUID>,
         annotationHeads: [HeadDetection],
+        highlightedCharacterID: UInt64? = nil,
+        characterLabelsByID: [UInt64: String] = [:],
         transitionCropRect: CGRect?
     ) {
         self.id = id
@@ -26,6 +30,8 @@ struct PhotoBrowserItem: Identifiable {
         self.subtitle = subtitle
         self.actionIDs = actionIDs
         self.annotationHeads = annotationHeads
+        self.highlightedCharacterID = highlightedCharacterID
+        self.characterLabelsByID = characterLabelsByID
         self.transitionCropRect = transitionCropRect
     }
 }

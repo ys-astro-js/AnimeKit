@@ -175,7 +175,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         let item = items[index]
         cell.configure(
             heads: item.annotationHeads,
-            label: item.title
+            highlightedCharacterID: item.highlightedCharacterID,
+            characterLabelsByID: item.characterLabelsByID
         )
         if let reviewBrowser = browser as? ReviewPhotoBrowserController {
             cell.onSingleTap = { [weak reviewBrowser] in

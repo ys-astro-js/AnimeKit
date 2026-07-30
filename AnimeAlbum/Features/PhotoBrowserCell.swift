@@ -5,6 +5,9 @@ import UIKit
 enum CharacterAnnotationStyle {
     static let cornerRadius: CGFloat = 4
     static let lineWidth: CGFloat = 3
+    static let shadowOpacity: Float = 0.28
+    static let shadowRadius: CGFloat = 2
+    static let shadowOffset = CGSize(width: 0, height: 1)
     static let labelHorizontalPadding: CGFloat = 8
     static let labelVerticalPadding: CGFloat = 4
     static let labelCenterOffset: CGFloat = 15
@@ -107,20 +110,21 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     var loadTask: Task<Void, Never>?
     var onSingleTap: (() -> Void)?
 
-    private let registeredOutline = CAShapeLayer()
-    private let unregisteredOutline = CAShapeLayer()
+    private let highlightedOutline = CAShapeLayer()
+    private let otherOutline = CAShapeLayer()
     private var labelViews: [ReviewPhotoAnnotationLabel] = []
     private var heads: [HeadDetection] = []
+    private var highlightedCharacterID: UInt64?
     private var areAnnotationsVisible = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         configureOutlineLayer(
-            registeredOutline,
+            highlightedOutline,
             color: CharacterAnnotationStyle.uiColor(isRegistered: true)
         )
         configureOutlineLayer(
-            unregisteredOutline,
+            otherOutline,
             color: CharacterAnnotationStyle.uiColor(isRegistered: false)
         )
     }
@@ -134,8 +138,9 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         loadTask = nil
         onSingleTap = nil
         heads = []
-        registeredOutline.path = nil
-        unregisteredOutline.path = nil
+        highlightedCharacterID = nil
+        highlightedOutline.path = nil
+        otherOutline.path = nil
         labelViews.forEach { $0.isHidden = true }
         super.prepareForReuse()
     }
@@ -146,27 +151,33 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
 
     func configure(
         heads: [HeadDetection],
-        label: String
+        highlightedCharacterID: UInt64?,
+        characterLabelsByID: [UInt64: String]
     ) {
         self.heads = heads
+        self.highlightedCharacterID = highlightedCharacterID
+        let distinctCharacterIDs = Set(heads.compactMap(\.characterID))
+        let shouldShowLabels = distinctCharacterIDs.count > 1
         ensureLabelViewCount(heads.count)
         for index in labelViews.indices {
-            let isVisible = heads.indices.contains(index)
-            guard isVisible else {
+            guard heads.indices.contains(index),
+                  shouldShowLabels,
+                  let characterID = heads[index].characterID,
+                  let label = characterLabelsByID[characterID] else {
                 labelViews[index].isHidden = true
                 continue
             }
-            let isRegistered = heads[index].characterID != nil
-            labelViews[index].isHidden = !isRegistered
+            let isHighlighted = isHighlighted(heads[index])
+            labelViews[index].isHidden = false
             labelViews[index].alpha = areAnnotationsVisible ? 1 : 0
             labelViews[index].text = label
             labelViews[index].backgroundColor = CharacterAnnotationStyle.uiColor(
-                isRegistered: isRegistered
+                isRegistered: isHighlighted
             )
         }
         if heads.isEmpty {
-            registeredOutline.path = nil
-            unregisteredOutline.path = nil
+            highlightedOutline.path = nil
+            otherOutline.path = nil
         }
         setNeedsLayout()
     }
@@ -174,8 +185,8 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     func setAnnotationsVisible(_ visible: Bool, animated: Bool) {
         areAnnotationsVisible = visible
         let changes = {
-            self.registeredOutline.opacity = visible ? 1 : 0
-            self.unregisteredOutline.opacity = visible ? 1 : 0
+            self.highlightedOutline.opacity = visible ? 1 : 0
+            self.otherOutline.opacity = visible ? 1 : 0
             self.labelViews.forEach { $0.alpha = visible ? 1 : 0 }
         }
         guard animated, !UIAccessibility.isReduceMotionEnabled else {
@@ -194,8 +205,8 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         super.layoutSubviews()
         guard !heads.isEmpty else { return }
         let bounds = imageView.bounds
-        let registeredPath = CGMutablePath()
-        let unregisteredPath = CGMutablePath()
+        let highlightedPath = CGMutablePath()
+        let otherPath = CGMutablePath()
         for (index, head) in heads.enumerated() {
             let box = head.box
             let rect = CGRect(
@@ -205,10 +216,10 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
                 height: CGFloat(box.maxY - box.minY) * bounds.height
             ).intersection(bounds)
             let path = CharacterAnnotationStyle.cornerPath(in: rect)
-            if head.characterID == nil {
-                unregisteredPath.addPath(path)
+            if isHighlighted(head) {
+                highlightedPath.addPath(path)
             } else {
-                registeredPath.addPath(path)
+                otherPath.addPath(path)
             }
             let labelView = labelViews[index]
             let availableFrame = bounds.inset(by: imageView.layoutMargins)
@@ -235,8 +246,15 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
                 height: height
             )
         }
-        registeredOutline.path = registeredPath
-        unregisteredOutline.path = unregisteredPath
+        highlightedOutline.path = highlightedPath
+        otherOutline.path = otherPath
+    }
+
+    private func isHighlighted(_ head: HeadDetection) -> Bool {
+        guard let highlightedCharacterID else {
+            return head.characterID != nil
+        }
+        return head.characterID == highlightedCharacterID
     }
 
     private func configureOutlineLayer(
@@ -248,6 +266,10 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         layer.lineWidth = CharacterAnnotationStyle.lineWidth
         layer.lineCap = .round
         layer.lineJoin = .round
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = CharacterAnnotationStyle.shadowOpacity
+        layer.shadowRadius = CharacterAnnotationStyle.shadowRadius
+        layer.shadowOffset = CharacterAnnotationStyle.shadowOffset
         imageView.layer.addSublayer(layer)
     }
 
