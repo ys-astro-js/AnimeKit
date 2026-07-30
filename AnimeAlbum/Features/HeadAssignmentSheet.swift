@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct HeadAssignmentSheet: View {
     let store: AppStore
@@ -7,8 +6,7 @@ struct HeadAssignmentSheet: View {
     let request: HeadAssignmentRequest
     @State private var isSaving = false
     @State private var sortOrder = CharacterListSortOrder.similarity
-    @State private var isAddCharacterAlertPresented = false
-    @State private var newCharacterLabel = ""
+    @State private var isAddCharacterSheetPresented = false
     @State private var rankings: [CharacterListRanking] = []
 
     var body: some View {
@@ -60,8 +58,7 @@ struct HeadAssignmentSheet: View {
                     .disabled(isSaving || isUnregisteredSelected)
 
                     Button {
-                        newCharacterLabel = ""
-                        isAddCharacterAlertPresented = true
+                        isAddCharacterSheetPresented = true
                     } label: {
                         Label("캐릭터 추가", systemImage: "plus")
                     }
@@ -95,23 +92,13 @@ struct HeadAssignmentSheet: View {
                     }
                 }
             }
-            .alert(
-                "캐릭터 추가",
-                isPresented: $isAddCharacterAlertPresented
-            ) {
-                TextField("캐릭터 이름", text: $newCharacterLabel)
-                Button("취소", role: .cancel) {}
-                Button("추가") {
-                    registerCharacter()
+            .sheet(isPresented: $isAddCharacterSheetPresented) {
+                AddCharacterSheet(
+                    store: store,
+                    headIDs: request.headIDs
+                ) { label in
+                    registerCharacter(label: label)
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(
-                    newCharacterLabel
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .isEmpty
-                )
-            } message: {
-                Text("선택한 사진을 새 캐릭터 앨범으로 분류합니다.")
             }
             .overlay {
                 if isSaving {
@@ -181,9 +168,8 @@ struct HeadAssignmentSheet: View {
         }
     }
 
-    private func registerCharacter() {
+    private func registerCharacter(label: String) {
         isSaving = true
-        let label = newCharacterLabel
         Task {
             defer { isSaving = false }
             if await store.registerCharacter(

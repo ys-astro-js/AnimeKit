@@ -213,10 +213,7 @@ extension AppStore {
             }
             return false
         }
-        let members = heads.filter {
-            selectedHeadIDs.contains($0.id)
-                && $0.embedding.count == AppConstants.embeddingDimensions
-        }
+        let members = characterRegistrationMembers(for: selectedHeadIDs)
         guard !members.isEmpty else { return false }
 
         isUpdatingUnresolved = true
@@ -228,14 +225,10 @@ extension AppStore {
         do {
             let previousCharacterIDs = Set(members.compactMap(\.characterID))
             let assetIdentifiers = Set(members.map(\.assetIdentifier))
-            let distances = try await inference.pairwiseDistances(
-                for: members.map(\.embedding)
-            )
-            let medoid = VectorMath.medoidIndex(
-                in: Array(members.indices),
-                distances: distances
-            )
-            let representative = members[medoid]
+            guard let representative = try await representativeHead(in: members)
+            else {
+                return false
+            }
             let albumID = try await photos.createOrFetchAlbum(
                 label: label,
                 knownIdentifier: nil
@@ -274,6 +267,37 @@ extension AppStore {
             await refreshUnresolvedClusters()
             return false
         }
+    }
+
+    func representativeHead(
+        forCharacterRegistrationHeadIDs selectedHeadIDs: Set<UUID>
+    ) async throws -> HeadDetection? {
+        try await representativeHead(
+            in: characterRegistrationMembers(for: selectedHeadIDs)
+        )
+    }
+
+    private func characterRegistrationMembers(
+        for selectedHeadIDs: Set<UUID>
+    ) -> [HeadDetection] {
+        heads.filter {
+            selectedHeadIDs.contains($0.id)
+                && $0.embedding.count == AppConstants.embeddingDimensions
+        }
+    }
+
+    private func representativeHead(
+        in members: [HeadDetection]
+    ) async throws -> HeadDetection? {
+        guard !members.isEmpty else { return nil }
+        let distances = try await inference.pairwiseDistances(
+            for: members.map(\.embedding)
+        )
+        let medoid = VectorMath.medoidIndex(
+            in: Array(members.indices),
+            distances: distances
+        )
+        return members[medoid]
     }
 
     func makeUnresolvedCluster(

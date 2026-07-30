@@ -9,9 +9,8 @@ struct UnresolvedClusterDetailView: View {
     let cluster: ClusterResult
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
-    @State private var isAddCharacterAlertPresented = false
+    @State private var isAddCharacterSheetPresented = false
     @State private var isDeleteConfirmationPresented = false
-    @State private var newCharacterLabel = ""
     @State private var characterPickerRequest: ClusterSelectionRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
@@ -213,21 +212,13 @@ struct UnresolvedClusterDetailView: View {
                 finishOrganization(removing: request.headIDs)
             }
         }
-        .alert(
-            "캐릭터 추가",
-            isPresented: $isAddCharacterAlertPresented
-        ) {
-            TextField("캐릭터 이름", text: $newCharacterLabel)
-            Button("취소", role: .cancel) {}
-            Button("추가") {
-                registerCluster()
+        .sheet(isPresented: $isAddCharacterSheetPresented) {
+            AddCharacterSheet(
+                store: store,
+                headIDs: targetHeadIDs
+            ) { label in
+                registerCluster(label: label)
             }
-            .keyboardShortcut(.defaultAction)
-            .disabled(
-                newCharacterLabel
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .isEmpty
-            )
         }
         .onChange(of: allHeadIDs) { _, availableHeadIDs in
             selectedHeadIDs.formIntersection(availableHeadIDs)
@@ -248,7 +239,7 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private var addCharacterButton: some View {
-        Button(action: presentAddCharacterAlert) {
+        Button(action: presentAddCharacterSheet) {
             Label(
                 "캐릭터 추가",
                 systemImage: "person.badge.plus"
@@ -430,9 +421,8 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func presentAddCharacterAlert() {
-        newCharacterLabel = ""
-        isAddCharacterAlertPresented = true
+    private func presentAddCharacterSheet() {
+        isAddCharacterSheetPresented = true
     }
 
     private func presentCharacterPicker() {
@@ -476,8 +466,7 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private func registerCluster() {
-        let label = newCharacterLabel
+    private func registerCluster(label: String) {
         let headIDs = targetHeadIDs
         let clusterID = activeClusterID
         Task {

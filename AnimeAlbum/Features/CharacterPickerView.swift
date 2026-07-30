@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct ClusterSelectionRequest: Identifiable {
     let id = UUID()
@@ -15,8 +14,7 @@ struct ExistingCharacterPickerView: View {
     @State private var assigningCharacterID: UInt64?
     @State private var sortOrder = CharacterListSortOrder.similarity
     @State private var isAddingCharacter = false
-    @State private var isAddCharacterAlertPresented = false
-    @State private var newCharacterLabel = ""
+    @State private var isAddCharacterSheetPresented = false
     @State private var rankings: [CharacterListRanking] = []
 
     var body: some View {
@@ -55,8 +53,7 @@ struct ExistingCharacterPickerView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        newCharacterLabel = ""
-                        isAddCharacterAlertPresented = true
+                        isAddCharacterSheetPresented = true
                     } label: {
                         Label("캐릭터 추가", systemImage: "plus")
                     }
@@ -90,23 +87,13 @@ struct ExistingCharacterPickerView: View {
                     }
                 }
             }
-            .alert(
-                "캐릭터 추가",
-                isPresented: $isAddCharacterAlertPresented
-            ) {
-                TextField("캐릭터 이름", text: $newCharacterLabel)
-                Button("취소", role: .cancel) {}
-                Button("추가") {
-                    registerCharacter()
+            .sheet(isPresented: $isAddCharacterSheetPresented) {
+                AddCharacterSheet(
+                    store: store,
+                    headIDs: request.headIDs
+                ) { label in
+                    registerCharacter(label: label)
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(
-                    newCharacterLabel
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .isEmpty
-                )
-            } message: {
-                Text("선택한 사진을 새 캐릭터 앨범에 추가합니다.")
             }
         }
         .task(
@@ -150,9 +137,8 @@ struct ExistingCharacterPickerView: View {
         }
     }
 
-    private func registerCharacter() {
+    private func registerCharacter(label: String) {
         isAddingCharacter = true
-        let label = newCharacterLabel
         Task {
             if await store.registerUnresolvedCluster(
                 request.clusterID,
@@ -165,6 +151,103 @@ struct ExistingCharacterPickerView: View {
                 isAddingCharacter = false
             }
         }
+    }
+}
+
+struct AddCharacterSheet: View {
+    let store: AppStore
+    let headIDs: Set<UUID>
+    @Environment(\.dismiss) private var dismiss
+    let onAdd: (String) -> Void
+    @State private var label = ""
+    @State private var representativeHead: HeadDetection?
+    @FocusState private var isNameFieldFocused: Bool
+
+    private var trimmedLabel: String {
+        label.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("캐릭터 이름", text: $label)
+                        .focused($isNameFieldFocused)
+                        .submitLabel(.done)
+                        .onSubmit(addCharacter)
+                } header: {
+                    representativeImage
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("캐릭터 추가")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if #available(iOS 26.0, *) {
+                        Button(role: .cancel) {
+                            dismiss()
+                        }
+                    } else {
+                        Button("취소", role: .cancel) {
+                            dismiss()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if #available(iOS 26.0, *) {
+                        Button(role: .confirm, action: addCharacter)
+                            .disabled(trimmedLabel.isEmpty)
+                    } else {
+                        Button("추가", action: addCharacter)
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(trimmedLabel.isEmpty)
+                    }
+                }
+            }
+            .onAppear {
+                isNameFieldFocused = true
+            }
+            .task(id: headIDs) {
+                representativeHead = try? await store.representativeHead(
+                    forCharacterRegistrationHeadIDs: headIDs
+                )
+            }
+        }
+        .presentationSizing(.form)
+    }
+
+    @ViewBuilder
+    private var representativeImage: some View {
+        Group {
+            if let representativeHead {
+                CroppedHeadThumbnailView(
+                    photos: store.photos,
+                    head: representativeHead
+                )
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.quaternary)
+            }
+        }
+        .frame(width: 160, height: 160)
+        .clipShape(
+            RoundedRectangle(
+                cornerRadius: 16,
+                style: .continuous
+            )
+        )
+        .accessibilityLabel("캐릭터 대표 이미지")
+    }
+
+    private func addCharacter() {
+        guard !trimmedLabel.isEmpty else { return }
+        onAdd(trimmedLabel)
+        dismiss()
     }
 }
 
