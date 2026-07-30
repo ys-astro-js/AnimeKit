@@ -617,7 +617,7 @@ private struct AlbumSettingsView: View {
                 Button(role: .destructive) {
                     isResetConfirmationPresented = true
                 } label: {
-                    Label("DB 앨범 초기화", systemImage: "trash")
+                    Label("앱 초기화", systemImage: "trash")
                 }
                 .disabled(store.isBusy)
             }
@@ -640,7 +640,7 @@ private struct AlbumSettingsView: View {
             }
         }
         .alert(
-            "DB 앨범을 초기화할까요?",
+            "앱을 초기화할까요?",
             isPresented: $isResetConfirmationPresented
         ) {
             Button("취소", role: .cancel) {}
@@ -648,7 +648,7 @@ private struct AlbumSettingsView: View {
                 Task { await onReset() }
             }
         } message: {
-            Text("캐릭터 앨범과 분석 기록이 모두 삭제됩니다. 사진 앱의 원본 사진과 기존 사진 앨범은 삭제되지 않습니다.")
+            Text("원본 사진과 사진 앱의 앨범은 삭제되지 않습니다.")
         }
     }
 }

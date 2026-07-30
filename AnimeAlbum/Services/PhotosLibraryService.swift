@@ -248,10 +248,14 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         ).firstObject else {
             return
         }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCollectionChangeRequest.deleteAssetCollections(
-                [album] as NSArray
-            )
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCollectionChangeRequest.deleteAssetCollections(
+                    [album] as NSArray
+                )
+            }
+        } catch {
+            throw Self.operationError(for: error)
         }
     }
 
@@ -287,9 +291,22 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
             options: nil
         )
         guard assets.count > 0 else { return }
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.deleteAssets(assets)
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.deleteAssets(assets)
+            }
+        } catch {
+            throw Self.operationError(for: error)
         }
+    }
+
+    private static func operationError(for error: Error) -> Error {
+        let nsError = error as NSError
+        guard nsError.domain == PHPhotosError.errorDomain,
+              nsError.code == PHPhotosError.Code.userCancelled.rawValue else {
+            return error
+        }
+        return CancellationError()
     }
 
     func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String> {

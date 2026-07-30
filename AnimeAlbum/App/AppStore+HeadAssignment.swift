@@ -192,6 +192,10 @@ extension AppStore {
             await reloadPersistedData()
             await refreshUnresolvedClusters()
             return true
+        } catch is CancellationError {
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return false
         } catch {
             errorMessage = "캐릭터 삭제 실패: \(error.localizedDescription)"
             await reloadPersistedData()
@@ -224,6 +228,8 @@ extension AppStore {
             await reloadPersistedData()
             await refreshUnresolvedClusters()
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             errorMessage = "사진 삭제 실패: \(error.localizedDescription)"
             try? await reconcileDeletedAssets()

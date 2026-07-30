@@ -309,7 +309,7 @@ struct UnresolvedClusterDetailView: View {
             isPresented: $isDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {
-            Button("삭제", role: .destructive) {
+            Button("제거", role: .destructive) {
                 deleteSelection()
             }
             Button("취소", role: .cancel) {}

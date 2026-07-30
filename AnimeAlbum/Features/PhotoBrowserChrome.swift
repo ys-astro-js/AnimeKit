@@ -27,52 +27,6 @@ final class ReviewPhotoBrowserChromeModel {
 }
 
 @MainActor
-struct ReviewPhotoBrowserActionView: View {
-    let configuration: PhotoBrowserActionConfiguration
-    let onAction: () -> Void
-
-    @State private var isConfirmationPresented = false
-
-    var body: some View {
-        actionButton
-            .confirmationDialog(
-                "",
-                isPresented: $isConfirmationPresented,
-                titleVisibility: .hidden
-            ) {
-                if case let .destructiveConfirmation(_, actionTitle) = configuration.behavior {
-                    Button(actionTitle, role: .destructive, action: onAction)
-                    Button("취소", role: .cancel) {}
-                }
-            } message: {
-                if case let .destructiveConfirmation(message, _) = configuration.behavior {
-                    Text(message)
-                }
-            }
-    }
-
-    private var actionButton: some View {
-        Button {
-            switch configuration.behavior {
-            case .immediate:
-                onAction()
-            case .destructiveConfirmation:
-                isConfirmationPresented = true
-            }
-        } label: {
-            if let systemImage = configuration.systemImage {
-                Label(configuration.title, systemImage: systemImage)
-                    .labelStyle(.iconOnly)
-            } else {
-                Text(configuration.title)
-            }
-        }
-        .tint(.primary)
-        .frame(minWidth: 44, minHeight: 44)
-    }
-}
-
-@MainActor
 struct ReviewPhotoBrowserTitleView: View {
     let name: String
     let position: String
@@ -112,7 +66,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     private let model: ReviewPhotoBrowserChromeModel
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
-    private var actionHostingController: UIHostingController<ReviewPhotoBrowserActionView>?
+    private weak var browser: JXPhotoBrowserViewController?
 
     init(
         labels: [String],
@@ -138,6 +92,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     func setup(with browser: JXPhotoBrowserViewController) {
+        self.browser = browser
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             topAnchor.constraint(equalTo: browser.view.topAnchor),
@@ -146,13 +101,15 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             bottomAnchor.constraint(equalTo: browser.view.bottomAnchor)
         ])
 
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.backgroundColor = .clear
-        appearance.shadowColor = .clear
-        navigationBar.standardAppearance = appearance
-        navigationBar.scrollEdgeAppearance = appearance
-        navigationBar.compactAppearance = appearance
+        if #unavailable(iOS 26.0) {
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithTransparentBackground()
+            appearance.backgroundColor = .clear
+            appearance.shadowColor = .clear
+            navigationBar.standardAppearance = appearance
+            navigationBar.scrollEdgeAppearance = appearance
+            navigationBar.compactAppearance = appearance
+        }
         navigationBar.tintColor = .label
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -163,22 +120,26 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             action: #selector(backTapped)
         )
         backItem.accessibilityLabel = "뒤로"
-        navigationItem.leftBarButtonItem = backItem
+        navigationItem.leftBarButtonItems = [backItem]
 
-        let actionHostingController = UIHostingController(
-            rootView: ReviewPhotoBrowserActionView(
-                configuration: model.actionConfiguration,
-                onAction: model.onAction
+        let actionItem: UIBarButtonItem
+        if let systemImage = model.actionConfiguration.systemImage {
+            actionItem = UIBarButtonItem(
+                image: UIImage(systemName: systemImage),
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped)
             )
-        )
-        actionHostingController.sizingOptions = .intrinsicContentSize
-        actionHostingController.view.backgroundColor = .clear
-        browser.addChild(actionHostingController)
-        let actionItem = UIBarButtonItem(
-            customView: actionHostingController.view
-        )
+        } else {
+            actionItem = UIBarButtonItem(
+                title: model.actionConfiguration.title,
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped)
+            )
+        }
         actionItem.accessibilityLabel = model.actionConfiguration.title
-        navigationItem.rightBarButtonItem = actionItem
+        navigationItem.rightBarButtonItems = [actionItem]
         navigationBar.setItems([navigationItem], animated: false)
 
         addSubview(navigationBar)
@@ -187,8 +148,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             navigationBar.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
-        actionHostingController.didMove(toParent: browser)
-        self.actionHostingController = actionHostingController
 
         browser.view.layoutIfNeeded()
         navigationBar.layoutIfNeeded()
@@ -224,6 +183,33 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     @objc private func backTapped() {
         model.onBack()
+    }
+
+    @objc private func actionTapped() {
+        switch model.actionConfiguration.behavior {
+        case .immediate:
+            model.onAction()
+        case let .destructiveConfirmation(message, actionTitle):
+            presentConfirmation(message: message, actionTitle: actionTitle)
+        }
+    }
+
+    private func presentConfirmation(message: String, actionTitle: String) {
+        guard let browser, browser.presentedViewController == nil else { return }
+
+        let alert = UIAlertController(
+            title: nil,
+            message: message,
+            preferredStyle: .actionSheet
+        )
+        alert.addAction(
+            UIAlertAction(title: actionTitle, style: .destructive) { [weak self] _ in
+                self?.model.onAction()
+            }
+        )
+        alert.addAction(UIAlertAction(title: "취소", style: .cancel))
+        alert.popoverPresentationController?.sourceItem = navigationItem.rightBarButtonItem
+        browser.present(alert, animated: true)
     }
 
     private func updateTitle(for pageIndex: Int) {
