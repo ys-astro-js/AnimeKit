@@ -107,6 +107,7 @@ private final class ReviewPhotoAnnotationLabel: UILabel {
 @MainActor
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
+    private static let preferredDoubleTapZoomScale: CGFloat = 2
     var loadTask: Task<Void, Never>?
     var onSingleTap: (() -> Void)?
 
@@ -119,6 +120,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        doubleTapZoomScale = Self.preferredDoubleTapZoomScale
         configureOutlineLayer(
             highlightedOutline,
             color: CharacterAnnotationStyle.uiColor(isRegistered: true)
