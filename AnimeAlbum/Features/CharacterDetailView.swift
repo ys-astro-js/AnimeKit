@@ -14,7 +14,7 @@ struct CharacterDetailView: View {
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
     @State private var isCharacterDeleteConfirmationPresented = false
-    @State private var selectionDeletionConfirmation: SelectionDeletionAction?
+    @State private var isSelectionDeletionConfirmationPresented = false
     @State private var proposedAlbumName = ""
     @State private var dragSelectionState: PhotoGridDragSelectionState<String>?
     @State private var usesToolbarAssignmentTransition = false
@@ -422,19 +422,20 @@ struct CharacterDetailView: View {
             Divider()
 
             Button(role: .destructive) {
+                proposedAlbumName = currentCharacter.label
                 isCharacterDeleteConfirmationPresented = true
             } label: {
-                Label("캐릭터 삭제", systemImage: "trash")
+                Label("앨범 삭제", systemImage: "trash")
             }
         } label: {
-            Label("앨범 더 보기", systemImage: "ellipsis")
+            Label("메뉴", systemImage: "ellipsis")
         }
         .confirmationDialog(
-            "캐릭터와 사진 앱의 앨범을 삭제할까요?",
+            "'\(proposedAlbumName)' 앨범을 삭제할까요? 사진 앱의 앨범도 함께 삭제됩니다.",
             isPresented: $isCharacterDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {
-            Button("캐릭터 삭제", role: .destructive) {
+            Button("앨범 삭제", role: .destructive) {
                 deleteCharacter()
             }
             Button("취소", role: .cancel) {}
@@ -498,34 +499,26 @@ struct CharacterDetailView: View {
     }
 
     private var deleteSelectionButton: some View {
-        Menu {
-            Button(role: .destructive) {
-                selectionDeletionConfirmation = .character
-            } label: {
-                Label(
-                    "캐릭터 제거",
-                    systemImage: "person.slash"
-                )
-            }
-            .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-
-            Button(role: .destructive) {
-                selectionDeletionConfirmation = .photo
-            } label: {
-                Label("사진 삭제", systemImage: "trash")
-            }
-            .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
+        Button(role: .destructive) {
+            isSelectionDeletionConfirmationPresented = true
         } label: {
             Label("삭제", systemImage: "trash")
         }
         .confirmationDialog(
-            selectionDeletionConfirmation?.confirmationTitle ?? "",
-            item: $selectionDeletionConfirmation,
+            "이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?",
+            isPresented: $isSelectionDeletionConfirmationPresented,
             titleVisibility: .visible
-        ) { action in
-            Button(action.buttonTitle, role: .destructive) {
-                deleteSelection(action)
+        ) {
+            Button("앨범에서 제거") {
+                deleteSelection(.character)
             }
+            .disabled(selectedHeadIDs.isEmpty || store.isBusy)
+
+            Button("삭제", role: .destructive) {
+                deleteSelection(.photo)
+            }
+            .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
+
             Button("취소", role: .cancel) {}
         }
         .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
@@ -566,29 +559,9 @@ struct CharacterDetailView: View {
     }
 }
 
-private enum SelectionDeletionAction: Hashable, Identifiable {
+private enum SelectionDeletionAction {
     case character
     case photo
-
-    var id: Self { self }
-
-    var confirmationTitle: String {
-        switch self {
-        case .character:
-            "선택한 사진에서 캐릭터를 삭제할까요?"
-        case .photo:
-            "선택한 사진을 사진 앱에서 삭제할까요?"
-        }
-    }
-
-    var buttonTitle: String {
-        switch self {
-        case .character:
-            "캐릭터 삭제"
-        case .photo:
-            "사진 삭제"
-        }
-    }
 }
 
 private struct NavigationPopGestureControl: UIViewControllerRepresentable {

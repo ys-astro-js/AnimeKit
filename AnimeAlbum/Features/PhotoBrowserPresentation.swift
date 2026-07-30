@@ -134,45 +134,19 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             subtitles: items.map(\.subtitle),
             actionConfiguration: request.actionConfiguration,
             onBack: { [weak browser] in browser?.dismissViewer() },
-            onAction: { [weak self, weak browser] sourceItem in
+            onAction: { [weak self, weak browser] in
                 guard let self, let browser else { return }
                 guard self.items.indices.contains(browser.pageIndex) else { return }
-                self.performAction(
-                    for: self.items[browser.pageIndex],
-                    from: sourceItem,
-                    browser: browser
-                )
+                let item = self.items[browser.pageIndex]
+                browser.dismissViewer {
+                    self.onPerformAction(item.actionIDs)
+                }
             }
         )
         browser.chromeOverlay = chrome
         browser.addOverlay(chrome)
         self.browser = browser
         browser.present(from: viewController)
-    }
-
-    private func performAction(
-        for item: PhotoBrowserItem,
-        from sourceItem: UIBarButtonItem,
-        browser: ReviewPhotoBrowserController
-    ) {
-        switch request.actionConfiguration.behavior {
-        case .immediate:
-            browser.dismissViewer {
-                self.onPerformAction(item.actionIDs)
-            }
-
-        case let .destructiveConfirmation(message, actionTitle):
-            let confirmation = DestructiveActionSheetFactory.make(
-                message: message,
-                actionTitle: actionTitle
-            ) { [weak browser] in
-                browser?.dismissViewer {
-                    self.onPerformAction(item.actionIDs)
-                }
-            }
-            confirmation.popoverPresentationController?.sourceItem = sourceItem
-            browser.present(confirmation, animated: true)
-        }
     }
 
     func numberOfItems(in browser: JXPhotoBrowserViewController) -> Int {

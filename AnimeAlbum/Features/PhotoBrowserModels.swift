@@ -56,33 +56,6 @@ struct PhotoBrowserActionConfiguration {
     )
 }
 
-@MainActor
-enum DestructiveActionSheetFactory {
-    static func make(
-        message: String,
-        actionTitle: String,
-        onConfirm: @escaping @MainActor () -> Void,
-        onCancel: @escaping @MainActor () -> Void = {}
-    ) -> UIAlertController {
-        let controller = UIAlertController(
-            title: nil,
-            message: message,
-            preferredStyle: .actionSheet
-        )
-        controller.addAction(
-            UIAlertAction(title: actionTitle, style: .destructive) { _ in
-                onConfirm()
-            }
-        )
-        controller.addAction(
-            UIAlertAction(title: "취소", style: .cancel) { _ in
-                onCancel()
-            }
-        )
-        return controller
-    }
-}
-
 struct PhotoBrowserRequest: Identifiable {
     let id = UUID()
     let items: [PhotoBrowserItem]
