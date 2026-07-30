@@ -496,12 +496,12 @@ private struct DuplicateImageGroupSection: View {
     }
 
     private var mergeButton: some View {
-        mergeActionSheetTrigger
+        mergeConfirmationTrigger
             .buttonStyle(.bordered)
             .disabled(store.isBusy)
     }
 
-    private var mergeActionSheetTrigger: some View {
+    private var mergeConfirmationTrigger: some View {
         Button {
             isConfirmationPresented = true
         } label: {
@@ -512,21 +512,18 @@ private struct DuplicateImageGroupSection: View {
                         ProgressView()
                             .controlSize(.small)
                     }
-                }
+            }
         }
         .accessibilityLabel(isMerging ? "병합 중" : "병합")
-        .actionSheet(isPresented: $isConfirmationPresented) {
-            ActionSheet(
-                title: Text(
-                    "최고 해상도 이미지만 유지하고 나머지 이미지는 삭제됩니다."
-                ),
-                buttons: [
-                    .destructive(Text("병합")) {
-                        mergeRecommendedImage()
-                    },
-                    .cancel(Text("취소"))
-                ]
-            )
+        .confirmationDialog(
+            "최고 해상도 이미지만 유지하고 나머지 이미지는 삭제됩니다.",
+            isPresented: $isConfirmationPresented,
+            titleVisibility: .visible
+        ) {
+            Button("병합", role: .destructive) {
+                mergeRecommendedImage()
+            }
+            Button("취소", role: .cancel) {}
         }
     }
 

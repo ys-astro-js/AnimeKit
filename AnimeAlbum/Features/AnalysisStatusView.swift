@@ -87,23 +87,18 @@ struct AnalysisStatusView: View {
 
     @ViewBuilder
     private var currentAnalysis: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("현재 사진")
-                .font(.title2.bold())
-
-            if let assetIdentifier = currentAssetIdentifier {
-                AnalysisPreviewView(
-                    photos: store.photos,
-                    assetIdentifier: assetIdentifier,
-                    heads: store.currentSyncHeads,
-                    classifications: store.currentSyncClassifications
-                )
-                .frame(height: 280)
-                .clipShape(RoundedRectangle(cornerRadius: 20))
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 220)
-            }
+        if let assetIdentifier = currentAssetIdentifier {
+            AnalysisPreviewView(
+                photos: store.photos,
+                assetIdentifier: assetIdentifier,
+                heads: store.currentSyncHeads,
+                classifications: store.currentSyncClassifications
+            )
+            .frame(height: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 220)
         }
     }
 
