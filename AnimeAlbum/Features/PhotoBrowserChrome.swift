@@ -34,7 +34,7 @@ struct ReviewPhotoBrowserActionView: View {
     @State private var isConfirmationPresented = false
 
     var body: some View {
-        styledButton
+        actionButton
             .confirmationDialog(
                 "",
                 isPresented: $isConfirmationPresented,
@@ -49,17 +49,6 @@ struct ReviewPhotoBrowserActionView: View {
                     Text(message)
                 }
             }
-    }
-
-    @ViewBuilder
-    private var styledButton: some View {
-        if #available(iOS 26.0, *) {
-            actionButton
-                .buttonStyle(.glass)
-        } else {
-            actionButton
-                .buttonStyle(.borderless)
-        }
     }
 
     private var actionButton: some View {

@@ -143,7 +143,7 @@ struct UnresolvedView: View {
         }
         .disabled(selectedClusterIDs.isEmpty || store.isBusy)
         .confirmationDialog(
-            "선택한 검토 필요 캐릭터 삭제",
+            "선택한 항목을 검토 목록에서 제거할까요?",
             isPresented: $isDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {

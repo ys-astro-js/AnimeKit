@@ -20,6 +20,37 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
     }
 
+    func testDuplicateCharacterRegistrationRequestsExistingAlbum() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let character = makeCharacter(
+            id: 7,
+            label: "Existing",
+            embeddingIndex: 0
+        )
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: try ObjectBoxCharacterRepository(directory: directory),
+            photos: DeletedAssetTestPhotoLibrary(existingIdentifiers: [])
+        )
+        store.characters = [character]
+        store.errorMessage = "이전 오류"
+
+        let didRegister = await store.registerCharacter(
+            headIDs: [],
+            label: "  EXISTING  "
+        )
+
+        XCTAssertFalse(didRegister)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(
+            store.characterAlbumNavigationRequest?.characterID,
+            character.id
+        )
+    }
+
     func testUnresolvedClusteringOnlyUsesUnassignedCompleteEmbeddings() {
         let unresolvedID = UUID()
         let heads = [

@@ -201,16 +201,15 @@ extension AppStore {
         label: String
     ) async -> Bool {
         let label = CharacterRecord.normalizedLabel(label)
-        let hasDuplicateLabel = CharacterRecord.hasDuplicateLabel(
+        guard !isBusy, !label.isEmpty else { return false }
+        if let existingCharacter = CharacterRecord.matchingLabel(
             label,
             among: characters
-        )
-        guard !isBusy,
-              !label.isEmpty,
-              !hasDuplicateLabel else {
-            if !label.isEmpty, hasDuplicateLabel {
-                errorMessage = "이미 등록된 이름입니다."
-            }
+        ) {
+            errorMessage = nil
+            characterAlbumNavigationRequest = CharacterAlbumNavigationRequest(
+                characterID: existingCharacter.id
+            )
             return false
         }
         let members = characterRegistrationMembers(for: selectedHeadIDs)

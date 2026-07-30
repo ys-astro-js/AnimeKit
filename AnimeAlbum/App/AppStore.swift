@@ -32,6 +32,7 @@ final class AppStore {
     var isResettingAlbumDatabase = false
     var isMergingDuplicateImages = false
     var errorMessage: String?
+    var characterAlbumNavigationRequest: CharacterAlbumNavigationRequest?
     var dataRevision = 0
     var isPreparingInitialContent = true
 
@@ -142,6 +143,11 @@ final class AppStore {
         }
     }
 
+}
+
+struct CharacterAlbumNavigationRequest: Equatable {
+    let id = UUID()
+    let characterID: UInt64
 }
 
 enum AnalysisLifecycleEvent: Hashable {

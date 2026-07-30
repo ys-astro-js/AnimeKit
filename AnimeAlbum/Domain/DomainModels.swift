@@ -402,7 +402,19 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
         among characters: [Self],
         excluding excludedID: UInt64? = nil
     ) -> Bool {
-        characters.contains {
+        matchingLabel(
+            label,
+            among: characters,
+            excluding: excludedID
+        ) != nil
+    }
+
+    static func matchingLabel(
+        _ label: String,
+        among characters: [Self],
+        excluding excludedID: UInt64? = nil
+    ) -> Self? {
+        characters.first {
             $0.id != excludedID
                 && $0.label.compare(
                     label,

@@ -13,7 +13,6 @@ struct CharacterDetailView: View {
     @State private var isSelecting = false
     @State private var selectedAssetIdentifiers = Set<String>()
     @State private var isRenameAlertPresented = false
-    @State private var isCharacterDeleteConfirmationPresented = false
     @State private var isSelectionDeletionConfirmationPresented = false
     @State private var proposedAlbumName = ""
     @State private var dragSelectionState: PhotoGridDragSelectionState<String>?
@@ -422,23 +421,12 @@ struct CharacterDetailView: View {
             Divider()
 
             Button(role: .destructive) {
-                proposedAlbumName = currentCharacter.label
-                isCharacterDeleteConfirmationPresented = true
+                deleteCharacter()
             } label: {
                 Label("앨범 삭제", systemImage: "trash")
             }
         } label: {
             Label("메뉴", systemImage: "ellipsis")
-        }
-        .confirmationDialog(
-            "'\(proposedAlbumName)' 앨범을 삭제할까요? 사진 앱의 앨범도 함께 삭제됩니다.",
-            isPresented: $isCharacterDeleteConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            Button("앨범 삭제", role: .destructive) {
-                deleteCharacter()
-            }
-            Button("취소", role: .cancel) {}
         }
         .disabled(store.isBusy)
     }
