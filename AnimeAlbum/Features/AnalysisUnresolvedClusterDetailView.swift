@@ -6,7 +6,6 @@ struct AnalysisUnresolvedClusterDetailView: View {
     let request: UnresolvedClusterDetailRequest
     @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
-    @State private var assignmentRequest: CharacterAssignmentRequest?
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
@@ -65,17 +64,18 @@ struct AnalysisUnresolvedClusterDetailView: View {
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
-                request: $photoBrowserRequest
-            ) { headIDs in
-                assignmentRequest = CharacterAssignmentRequest(
-                    headIDs: headIDs,
-                    purpose: .changeCharacter
-                )
-            }
+                request: $photoBrowserRequest,
+                actionSheet: { headIDs in
+                    CharacterAssignmentSheet(
+                        store: store,
+                        request: CharacterAssignmentRequest(
+                            headIDs: headIDs,
+                            purpose: .changeCharacter
+                        )
+                    )
+                }
+            )
             .frame(width: 0, height: 0)
-        }
-        .sheet(item: $assignmentRequest) { request in
-            CharacterAssignmentSheet(store: store, request: request)
         }
     }
 

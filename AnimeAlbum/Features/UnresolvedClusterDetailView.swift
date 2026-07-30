@@ -205,13 +205,20 @@ struct UnresolvedClusterDetailView: View {
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
-                request: $photoBrowserRequest
-            ) { headIDs in
-                characterPickerRequest = CharacterAssignmentRequest(
-                    headIDs: headIDs,
-                    purpose: .addToExistingAlbum(clusterID: activeClusterID)
-                )
-            }
+                request: $photoBrowserRequest,
+                actionSheet: { headIDs in
+                    let request = CharacterAssignmentRequest(
+                        headIDs: headIDs,
+                        purpose: .addToExistingAlbum(clusterID: activeClusterID)
+                    )
+                    CharacterAssignmentSheet(
+                        store: store,
+                        request: request
+                    ) {
+                        finishOrganization(removing: request.headIDs)
+                    }
+                }
+            )
             .frame(width: 0, height: 0)
         }
         .sheet(item: $characterPickerRequest) { request in

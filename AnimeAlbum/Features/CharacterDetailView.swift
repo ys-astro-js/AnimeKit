@@ -270,14 +270,17 @@ struct CharacterDetailView: View {
         .background {
             PhotoBrowserPresentationHost(
                 photos: store.photos,
-                request: $photoBrowserRequest
-            ) { headIDs in
-                usesToolbarAssignmentTransition = false
-                assignmentRequest = CharacterAssignmentRequest(
-                    headIDs: headIDs,
-                    purpose: .changeCharacter
-                )
-            }
+                request: $photoBrowserRequest,
+                actionSheet: { headIDs in
+                    CharacterAssignmentSheet(
+                        store: store,
+                        request: CharacterAssignmentRequest(
+                            headIDs: headIDs,
+                            purpose: .changeCharacter
+                        )
+                    )
+                }
+            )
             .frame(width: 0, height: 0)
         }
         .background {

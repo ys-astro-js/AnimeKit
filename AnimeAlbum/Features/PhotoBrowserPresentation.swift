@@ -6,7 +6,38 @@ import UIKit
 struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     let photos: any PhotoLibraryService
     @Binding var request: PhotoBrowserRequest?
-    let onPerformAction: (Set<UUID>) -> Void
+    private let makeActionSheetPresenter: ((
+        Set<UUID>,
+        @escaping () -> Void
+    ) -> any PhotoBrowserActionSheetPresenting)?
+    private let onPerformAction: (Set<UUID>) -> Void
+
+    init(
+        photos: any PhotoLibraryService,
+        request: Binding<PhotoBrowserRequest?>,
+        onPerformAction: @escaping (Set<UUID>) -> Void
+    ) {
+        self.photos = photos
+        _request = request
+        makeActionSheetPresenter = nil
+        self.onPerformAction = onPerformAction
+    }
+
+    init<ActionContent: View>(
+        photos: any PhotoLibraryService,
+        request: Binding<PhotoBrowserRequest?>,
+        @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
+    ) {
+        self.photos = photos
+        _request = request
+        makeActionSheetPresenter = { headIDs, onDismiss in
+            PhotoBrowserActionSheetPresenter(
+                content: actionSheet(headIDs),
+                onDismiss: onDismiss
+            )
+        }
+        onPerformAction = { _ in }
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -49,6 +80,7 @@ struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
             let presenter = ReviewPhotoBrowserPresenter(
                 photos: parent.photos,
                 request: request,
+                makeActionSheetPresenter: parent.makeActionSheetPresenter,
                 onPerformAction: parent.onPerformAction
             ) { [weak self] in
                 guard let self else { return }
@@ -80,18 +112,105 @@ final class PresentationAnchorController: UIViewController {
 }
 
 @MainActor
+private protocol PhotoBrowserActionSheetPresenting: AnyObject {
+    func present(from viewController: UIViewController)
+}
+
+@MainActor
+private final class PhotoBrowserActionSheetPresenter<Content: View>:
+    PhotoBrowserActionSheetPresenting
+{
+    private let content: Content
+    private let onDismiss: () -> Void
+    private var hostingController:
+        UIHostingController<PhotoBrowserActionSheetPresentation<Content>>?
+
+    init(content: Content, onDismiss: @escaping () -> Void) {
+        self.content = content
+        self.onDismiss = onDismiss
+    }
+
+    func present(from viewController: UIViewController) {
+        guard hostingController == nil else { return }
+        let rootView = PhotoBrowserActionSheetPresentation(
+            content: content
+        ) { [weak self] in
+            self?.didDismiss()
+        }
+        let hostingController = UIHostingController(rootView: rootView)
+        hostingController.view.backgroundColor = .clear
+        hostingController.view.isUserInteractionEnabled = false
+        hostingController.view.translatesAutoresizingMaskIntoConstraints = false
+        self.hostingController = hostingController
+
+        viewController.addChild(hostingController)
+        viewController.view.addSubview(hostingController.view)
+        NSLayoutConstraint.activate([
+            hostingController.view.topAnchor.constraint(
+                equalTo: viewController.view.topAnchor
+            ),
+            hostingController.view.leadingAnchor.constraint(
+                equalTo: viewController.view.leadingAnchor
+            ),
+            hostingController.view.widthAnchor.constraint(equalToConstant: 1),
+            hostingController.view.heightAnchor.constraint(equalToConstant: 1)
+        ])
+        hostingController.didMove(toParent: viewController)
+    }
+
+    private func didDismiss() {
+        guard let hostingController else { return }
+        hostingController.willMove(toParent: nil)
+        hostingController.view.removeFromSuperview()
+        hostingController.removeFromParent()
+        self.hostingController = nil
+        onDismiss()
+    }
+}
+
+private struct PhotoBrowserActionSheetPresentation<Content: View>: View {
+    let content: Content
+    let onDismiss: () -> Void
+    @State private var presentation: Presentation?
+
+    var body: some View {
+        Color.clear
+            .onAppear {
+                presentation = Presentation()
+            }
+            .sheet(item: $presentation, onDismiss: onDismiss) { _ in
+                content
+            }
+    }
+
+    private struct Presentation: Identifiable {
+        let id = UUID()
+    }
+}
+
+@MainActor
 final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowserDelegate {
     private let photos: any PhotoLibraryService
     private let request: PhotoBrowserRequest
     private let items: [PhotoBrowserItem]
     private let initialIndex: Int
+    private let makeActionSheetPresenter: ((
+        Set<UUID>,
+        @escaping () -> Void
+    ) -> any PhotoBrowserActionSheetPresenting)?
     private let onPerformAction: (Set<UUID>) -> Void
     private let onDismiss: () -> Void
     private weak var browser: ReviewPhotoBrowserController?
+    private var actionSheetPresenter:
+        (any PhotoBrowserActionSheetPresenting)?
 
-    init(
+    fileprivate init(
         photos: any PhotoLibraryService,
         request: PhotoBrowserRequest,
+        makeActionSheetPresenter: ((
+            Set<UUID>,
+            @escaping () -> Void
+        ) -> any PhotoBrowserActionSheetPresenting)?,
         onPerformAction: @escaping (Set<UUID>) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -99,6 +218,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         self.request = request
         items = request.items
         initialIndex = items.firstIndex { $0.id == request.initialItemID } ?? 0
+        self.makeActionSheetPresenter = makeActionSheetPresenter
         self.onPerformAction = onPerformAction
         self.onDismiss = onDismiss
     }
@@ -139,8 +259,27 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                 guard let self, let browser else { return }
                 guard self.items.indices.contains(browser.pageIndex) else { return }
                 let item = self.items[browser.pageIndex]
-                browser.dismissViewer {
-                    self.onPerformAction(item.actionIDs)
+
+                switch self.request.actionConfiguration.behavior {
+                case .immediate:
+                    guard browser.presentedViewController == nil,
+                          self.actionSheetPresenter == nil else { return }
+                    if let actionSheetPresenter = self.makeActionSheetPresenter?(
+                        item.actionIDs,
+                        { [weak self] in
+                            self?.actionSheetPresenter = nil
+                        }
+                    ) {
+                        self.actionSheetPresenter = actionSheetPresenter
+                        actionSheetPresenter.present(from: browser)
+                    } else {
+                        self.onPerformAction(item.actionIDs)
+                    }
+
+                case .destructiveConfirmation:
+                    browser.dismissViewer {
+                        self.onPerformAction(item.actionIDs)
+                    }
                 }
             }
         )
