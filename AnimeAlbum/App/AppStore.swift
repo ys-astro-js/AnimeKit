@@ -31,6 +31,7 @@ final class AppStore {
     var isUpdatingUnresolved = false
     var isResettingAlbumDatabase = false
     var isMergingDuplicateImages = false
+    var isImportingCharacterData = false
     var errorMessage: String?
     var dataRevision = 0
     var isPreparingInitialContent = true
@@ -72,6 +73,7 @@ final class AppStore {
             || isUpdatingUnresolved
             || isResettingAlbumDatabase
             || isMergingDuplicateImages
+            || isImportingCharacterData
     }
 
     var hasAnalysisReview: Bool {
@@ -150,6 +152,31 @@ final class AppStore {
             rebuildDerivedIndexes()
         } catch {
             errorMessage = "앨범 DB 초기화 실패: \(error.localizedDescription)"
+        }
+    }
+
+    func importCharacterData(
+        _ archive: CharacterDataArchive,
+        mode: CharacterDataImportMode
+    ) async -> Bool {
+        guard !isBusy else { return false }
+        isImportingCharacterData = true
+        errorMessage = nil
+        defer {
+            isImportingCharacterData = false
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await repository.importCharacterData(archive, mode: mode)
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return true
+        } catch {
+            errorMessage = "캐릭터 데이터 불러오기 실패: \(error.localizedDescription)"
+            await reloadPersistedData()
+            await refreshUnresolvedClusters()
+            return false
         }
     }
 

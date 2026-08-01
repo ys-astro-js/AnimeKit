@@ -1,13 +1,48 @@
+import CoreTransferable
+import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AlbumSettingsView: View {
     let store: AppStore
     let onReset: @MainActor () async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var isResetConfirmationPresented = false
+    @State private var exportItem: CharacterDataTransferItem?
+    @State private var isExporterPresented = false
+    @State private var isImporterPresented = false
+    @State private var pendingImport: CharacterDataArchive?
+    @State private var isImportModeSelectionPresented = false
+    @State private var characterDataErrorMessage: String?
 
     var body: some View {
         List {
+            Section {
+                Button {
+                    prepareExport()
+                } label: {
+                    Label(
+                        "캐릭터 데이터 내보내기",
+                        systemImage: "square.and.arrow.up"
+                    )
+                }
+                .disabled(store.isBusy)
+
+                Button {
+                    isImporterPresented = true
+                } label: {
+                    Label(
+                        "캐릭터 데이터 불러오기",
+                        systemImage: "square.and.arrow.down"
+                    )
+                }
+                .disabled(store.isBusy)
+            } header: {
+                Text("캐릭터 데이터")
+            } footer: {
+                Text("캐릭터의 이름과 캐릭터를 식별할 수 있는 정보만 저장됩니다.")
+            }
+
             Section("앨범 관리") {
                 Button(role: .destructive) {
                     isResetConfirmationPresented = true
@@ -45,6 +80,166 @@ struct AlbumSettingsView: View {
         } message: {
             Text("원본 사진과 사진 앱의 앨범은 삭제되지 않습니다.")
         }
+        .fileExporter(
+            isPresented: $isExporterPresented,
+            item: exportItem,
+            contentTypes: [.animeKitCharacterData],
+            defaultFilename: exportFilename
+        ) { result in
+            exportItem = nil
+            if case .failure(let error) = result {
+                characterDataErrorMessage =
+                    "캐릭터 데이터 내보내기 실패: \(error.localizedDescription)"
+            }
+        } onCancellation: {
+            exportItem = nil
+        }
+        .fileImporter(
+            isPresented: $isImporterPresented,
+            allowedContentTypes: [.animeKitCharacterData]
+        ) { result in
+            guard case .success(let url) = result else {
+                if case .failure(let error) = result {
+                    characterDataErrorMessage =
+                        "캐릭터 데이터 불러오기 실패: \(error.localizedDescription)"
+                }
+                return
+            }
+            loadImport(from: url)
+        }
+        .confirmationDialog(
+            "캐릭터 데이터 불러오기",
+            isPresented: $isImportModeSelectionPresented,
+            titleVisibility: .visible
+        ) {
+            Button("기존 데이터와 병합") {
+                applyPendingImport(mode: .merge)
+            }
+            Button("기존 데이터 대치", role: .destructive) {
+                applyPendingImport(mode: .replace)
+            }
+            Button("취소", role: .cancel) {
+                pendingImport = nil
+            }
+        }
+        .alert(
+            "오류",
+            isPresented: Binding(
+                get: { characterDataErrorMessage != nil },
+                set: { if !$0 { characterDataErrorMessage = nil } }
+            )
+        ) {
+            Button("확인") {}
+        } message: {
+            Text(characterDataErrorMessage ?? "")
+        }
+    }
+
+    private var exportFilename: String {
+        let date = Date().formatted(
+            .iso8601.year().month().day().dateSeparator(.dash)
+        )
+        return "AnimeKit-캐릭터-데이터-\(date).\(CharacterDataArchive.filenameExtension)"
+    }
+
+    private func prepareExport() {
+        let item = CharacterDataTransferItem(
+            archive: CharacterDataArchive(characters: store.characters)
+        )
+        do {
+            try item.validate()
+            exportItem = item
+            isExporterPresented = true
+        } catch {
+            characterDataErrorMessage =
+                "캐릭터 데이터 내보내기 실패: \(error.localizedDescription)"
+        }
+    }
+
+    private func loadImport(from url: URL) {
+        Task {
+            do {
+                let archive = try await Task.detached(
+                    priority: .userInitiated
+                ) {
+                    try CharacterDataFileLoader.load(from: url)
+                }.value
+                pendingImport = archive
+                isImportModeSelectionPresented = true
+            } catch is CancellationError {
+                return
+            } catch {
+                characterDataErrorMessage =
+                    "캐릭터 데이터 불러오기 실패: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func applyPendingImport(mode: CharacterDataImportMode) {
+        guard let archive = pendingImport else { return }
+        pendingImport = nil
+        Task {
+            _ = await store.importCharacterData(archive, mode: mode)
+        }
     }
 }
 
+private struct CharacterDataTransferItem: Transferable, Sendable {
+    let archive: CharacterDataArchive
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .animeKitCharacterData) { item in
+            try item.encodedData()
+        }
+    }
+
+    func validate() throws {
+        _ = try archive.characterRecords()
+    }
+
+    private func encodedData() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(archive)
+    }
+}
+
+private extension UTType {
+    static let animeKitCharacterData = UTType(
+        exportedAs: CharacterDataArchive.expectedTypeIdentifier,
+        conformingTo: .json
+    )
+}
+
+private enum CharacterDataFileLoader {
+    static func load(from url: URL) throws -> CharacterDataArchive {
+        let hasSecurityScopedAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityScopedAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let data = try Data(contentsOf: url)
+        let archive: CharacterDataArchive
+        do {
+            archive = try JSONDecoder().decode(
+                CharacterDataArchive.self,
+                from: data
+            )
+        } catch {
+            throw CharacterDataFileError.invalidFile
+        }
+        _ = try archive.characterRecords()
+        return archive
+    }
+}
+
+private enum CharacterDataFileError: LocalizedError {
+    case invalidFile
+
+    var errorDescription: String? {
+        "올바른 캐릭터 데이터 파일이 아닙니다."
+    }
+}

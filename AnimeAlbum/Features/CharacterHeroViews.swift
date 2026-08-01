@@ -43,7 +43,9 @@ struct CharacterHeroSlideshow: View {
                 Rectangle()
                     .fill(.quaternary)
 
-                if let currentAssetIdentifier,
+                if assetIdentifiers.isEmpty {
+                    CharacterImagePlaceholder()
+                } else if let currentAssetIdentifier,
                    let image = images[currentAssetIdentifier] {
                     Image(uiImage: image)
                         .resizable()

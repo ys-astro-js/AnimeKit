@@ -37,6 +37,10 @@ protocol CharacterRepository: Sendable {
         _ groups: [DuplicateImageGroup]
     ) async throws
     func saveCharacters(_ characters: [CharacterRecord]) async throws -> [CharacterRecord]
+    func importCharacterData(
+        _ archive: CharacterDataArchive,
+        mode: CharacterDataImportMode
+    ) async throws
     func character(id: UInt64) async throws -> CharacterRecord?
     func heads(characterID: UInt64) async throws -> [HeadDetection]
     func assetsNeedingProcessing(_ photos: [PhotoAssetRecord]) async throws -> [PhotoAssetRecord]

@@ -291,6 +291,80 @@ final class DomainModelTests: XCTestCase {
         )
     }
 
+    func testCharacterDataArchiveContainsOnlyNamesAndMergedEmbeddings() throws {
+        let character = CharacterRecord(
+            id: 42,
+            label: "테스트 캐릭터",
+            representativeAssetIdentifier: "asset-to-exclude",
+            representativeHeadID: UUID(),
+            mergedEmbedding: basisEmbedding(at: 0),
+            albumIdentifier: "album-to-exclude",
+            memberHeadIDs: [UUID(), UUID()]
+        )
+        let archive = CharacterDataArchive(characters: [character])
+
+        let data = try JSONEncoder().encode(archive)
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let characters = try XCTUnwrap(
+            json["characters"] as? [[String: Any]]
+        )
+        let exportedCharacter = try XCTUnwrap(characters.first)
+
+        XCTAssertEqual(
+            Set(json.keys),
+            [
+                "typeIdentifier",
+                "formatVersion",
+                "embeddingModelVersion",
+                "characters",
+            ]
+        )
+        XCTAssertEqual(
+            Set(exportedCharacter.keys),
+            ["name", "mergedEmbedding"]
+        )
+        XCTAssertEqual(exportedCharacter["name"] as? String, character.label)
+        XCTAssertEqual(
+            (exportedCharacter["mergedEmbedding"] as? [NSNumber])?.count,
+            AppConstants.embeddingDimensions
+        )
+        XCTAssertFalse(data.contains(Data("asset-to-exclude".utf8)))
+        XCTAssertFalse(data.contains(Data("album-to-exclude".utf8)))
+    }
+
+    func testCharacterDataArchiveRejectsIncorrectTypeIdentifier() {
+        let archive = CharacterDataArchive(
+            typeIdentifier: "com.example.unrelated-data",
+            formatVersion: CharacterDataArchive.currentFormatVersion,
+            embeddingModelVersion: AppConstants.ccipModelVersion,
+            characters: []
+        )
+
+        XCTAssertThrowsError(try archive.characterRecords()) { error in
+            guard case CharacterDataArchiveError.invalidTypeIdentifier = error
+            else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
+    func testCharacterDataArchiveRejectsIncompatibleEmbeddingModel() {
+        let archive = CharacterDataArchive(
+            formatVersion: CharacterDataArchive.currentFormatVersion,
+            embeddingModelVersion: "different-model",
+            characters: []
+        )
+
+        XCTAssertThrowsError(try archive.characterRecords()) { error in
+            XCTAssertTrue(
+                error is CharacterDataArchiveError,
+                "Unexpected error: \(error)"
+            )
+        }
+    }
+
     private func makeDuplicateRegistrationContext(
         directory: URL,
         failsAddingAssets: Bool

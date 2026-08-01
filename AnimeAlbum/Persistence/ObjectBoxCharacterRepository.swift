@@ -122,23 +122,38 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
 
     func saveCharacters(_ characters: [CharacterRecord]) throws -> [CharacterRecord] {
         try store.runInTransaction {
-            try characters.map { record in
-                guard record.mergedEmbedding.count == AppConstants.embeddingDimensions else {
-                    throw AnalysisError.invalidEmbeddingDimension(record.mergedEmbedding.count)
+            try characters.map(saveCharacter)
+        }
+    }
+
+    func importCharacterData(
+        _ archive: CharacterDataArchive,
+        mode: CharacterDataImportMode
+    ) throws {
+        let importedCharacters = try archive.characterRecords()
+        try store.runInTransaction {
+            switch mode {
+            case .merge:
+                var storedLabels = try characterBox.all().map(\.label)
+                for character in importedCharacters {
+                    guard !storedLabels.contains(where: {
+                        CharacterRecord.labelsMatch($0, character.label)
+                    }) else {
+                        continue
+                    }
+                    _ = try saveCharacter(character)
+                    storedLabels.append(character.label)
                 }
-                let entity = record.id == 0
-                    ? CharacterEntity()
-                    : (try characterBox.get(record.id) ?? CharacterEntity())
-                entity.id = record.id
-                entity.label = record.label
-                entity.representativeAssetIdentifier = record.representativeAssetIdentifier
-                entity.representativeHeadUUID = record.representativeHeadID.uuidString
-                entity.albumIdentifier = record.albumIdentifier
-                entity.mergedEmbedding = record.mergedEmbedding
-                let id = try characterBox.put(entity)
-                var saved = record
-                saved.id = id
-                return saved
+            case .replace:
+                for head in try headBox.all() where head.characterID != 0 {
+                    head.characterID = 0
+                    head.unresolvedGroupUUID = nil
+                    try headBox.put(head)
+                }
+                _ = try characterBox.removeAll()
+                for character in importedCharacters {
+                    _ = try saveCharacter(character)
+                }
             }
         }
     }
@@ -377,6 +392,31 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             )
         }.build().find()
         _ = try duplicateImageBox.remove(groups)
+    }
+
+    private func saveCharacter(
+        _ record: CharacterRecord
+    ) throws -> CharacterRecord {
+        guard record.mergedEmbedding.count == AppConstants.embeddingDimensions
+        else {
+            throw AnalysisError.invalidEmbeddingDimension(
+                record.mergedEmbedding.count
+            )
+        }
+        let entity = record.id == 0
+            ? CharacterEntity()
+            : (try characterBox.get(record.id) ?? CharacterEntity())
+        entity.id = record.id
+        entity.label = record.label
+        entity.representativeAssetIdentifier =
+            record.representativeAssetIdentifier
+        entity.representativeHeadUUID = record.representativeHeadID.uuidString
+        entity.albumIdentifier = record.albumIdentifier
+        entity.mergedEmbedding = record.mergedEmbedding
+        let id = try characterBox.put(entity)
+        var saved = record
+        saved.id = id
+        return saved
     }
 
 }

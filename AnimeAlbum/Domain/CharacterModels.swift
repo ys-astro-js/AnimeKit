@@ -56,6 +56,13 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
         matchingLabel(label, among: characters, excluding: excludedID) != nil
     }
 
+    static func labelsMatch(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.compare(
+            rhs,
+            options: [.caseInsensitive, .diacriticInsensitive]
+        ) == .orderedSame
+    }
+
     static func matchingLabel(
         _ label: String,
         among characters: [Self],
@@ -63,10 +70,136 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     ) -> Self? {
         characters.first {
             $0.id != excludedID
-                && $0.label.compare(
-                    label,
-                    options: [.caseInsensitive, .diacriticInsensitive]
-                ) == .orderedSame
+                && labelsMatch($0.label, label)
+        }
+    }
+}
+
+enum CharacterDataImportMode: Sendable {
+    case merge
+    case replace
+}
+
+struct CharacterDataArchive: Codable, Sendable {
+    static let expectedTypeIdentifier =
+        "com.stratocanvas.animekit.character-data"
+    static let filenameExtension = "animecharacters"
+    static let currentFormatVersion = 1
+
+    struct Character: Codable, Sendable {
+        let name: String
+        let mergedEmbedding: [Float]
+    }
+
+    let typeIdentifier: String
+    let formatVersion: Int
+    let embeddingModelVersion: String
+    let characters: [Character]
+
+    init(characters: [CharacterRecord]) {
+        typeIdentifier = Self.expectedTypeIdentifier
+        formatVersion = Self.currentFormatVersion
+        embeddingModelVersion = AppConstants.ccipModelVersion
+        self.characters = characters
+            .sorted {
+                $0.label.localizedStandardCompare($1.label)
+                    == .orderedAscending
+            }
+            .map {
+                Character(
+                    name: $0.label,
+                    mergedEmbedding: $0.mergedEmbedding
+                )
+            }
+    }
+
+    init(
+        typeIdentifier: String = CharacterDataArchive.expectedTypeIdentifier,
+        formatVersion: Int,
+        embeddingModelVersion: String,
+        characters: [Character]
+    ) {
+        self.typeIdentifier = typeIdentifier
+        self.formatVersion = formatVersion
+        self.embeddingModelVersion = embeddingModelVersion
+        self.characters = characters
+    }
+
+    func characterRecords() throws -> [CharacterRecord] {
+        guard typeIdentifier == Self.expectedTypeIdentifier else {
+            throw CharacterDataArchiveError.invalidTypeIdentifier
+        }
+        guard formatVersion == Self.currentFormatVersion else {
+            throw CharacterDataArchiveError.unsupportedFormatVersion(
+                formatVersion
+            )
+        }
+        guard embeddingModelVersion == AppConstants.ccipModelVersion else {
+            throw CharacterDataArchiveError.incompatibleEmbeddingModel
+        }
+
+        var records: [CharacterRecord] = []
+        records.reserveCapacity(characters.count)
+        for character in characters {
+            let name = CharacterRecord.normalizedLabel(character.name)
+            guard !name.isEmpty else {
+                throw CharacterDataArchiveError.emptyCharacterName
+            }
+            guard !CharacterRecord.hasDuplicateLabel(name, among: records)
+            else {
+                throw CharacterDataArchiveError.duplicateCharacterName(name)
+            }
+            guard character.mergedEmbedding.count
+                    == AppConstants.embeddingDimensions else {
+                throw CharacterDataArchiveError.invalidEmbeddingDimension(
+                    name,
+                    character.mergedEmbedding.count
+                )
+            }
+            guard character.mergedEmbedding.allSatisfy(\.isFinite) else {
+                throw CharacterDataArchiveError.invalidEmbeddingValue(name)
+            }
+            records.append(
+                CharacterRecord(
+                    id: 0,
+                    label: name,
+                    representativeAssetIdentifier: "",
+                    representativeHeadID: UUID(),
+                    mergedEmbedding: character.mergedEmbedding,
+                    albumIdentifier: nil,
+                    memberHeadIDs: []
+                )
+            )
+        }
+        return records
+    }
+}
+
+enum CharacterDataArchiveError: LocalizedError {
+    case invalidTypeIdentifier
+    case unsupportedFormatVersion(Int)
+    case incompatibleEmbeddingModel
+    case emptyCharacterName
+    case duplicateCharacterName(String)
+    case invalidEmbeddingDimension(String, Int)
+    case invalidEmbeddingValue(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidTypeIdentifier:
+            "AnimeKit 캐릭터 데이터 파일이 아닙니다."
+        case .unsupportedFormatVersion:
+            "지원하지 않는 캐릭터 데이터 파일입니다."
+        case .incompatibleEmbeddingModel:
+            "현재 버전과 호환되지 않는 캐릭터 식별 정보입니다."
+        case .emptyCharacterName:
+            "이름이 없는 캐릭터가 포함되어 있습니다."
+        case .duplicateCharacterName(let name):
+            "중복된 캐릭터 이름이 포함되어 있습니다: \(name)"
+        case .invalidEmbeddingDimension(let name, let count):
+            "\(name)의 캐릭터 식별 정보 크기가 올바르지 않습니다: \(count)"
+        case .invalidEmbeddingValue(let name):
+            "\(name)의 캐릭터 식별 정보가 올바르지 않습니다."
         }
     }
 }

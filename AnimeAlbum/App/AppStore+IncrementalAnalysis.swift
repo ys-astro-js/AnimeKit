@@ -45,8 +45,20 @@ extension AppStore {
                 let isMatched = nearestDistance.map {
                     $0 <= AppConstants.ccipThreshold
                 } ?? false
-                if isMatched, let nearestCharacter {
+                var matchedAlbumID: String?
+                if isMatched, var nearestCharacter {
                     head.characterID = nearestCharacter.id
+                    if nearestCharacter.albumIdentifier == nil {
+                        nearestCharacter.albumIdentifier = try await photos
+                            .createOrFetchAlbum(
+                                label: nearestCharacter.label,
+                                knownIdentifier: nil
+                            )
+                        _ = try await repository.saveCharacters([
+                            nearestCharacter,
+                        ])
+                    }
+                    matchedAlbumID = nearestCharacter.albumIdentifier
                 }
                 currentSyncHeads[index] = head
                 currentSyncClassifications.append(LiveHeadClassification(
@@ -54,10 +66,7 @@ extension AppStore {
                     ordinal: index + 1,
                     matchedLabel: isMatched ? nearestCharacter?.label : nil
                 ))
-                if let characterID = head.characterID,
-                   let albumID = approximate.first(where: {
-                       $0.0.id == characterID
-                   })?.0.albumIdentifier {
+                if let albumID = matchedAlbumID {
                     albumAdditions[albumID, default: []].insert(asset.id)
                 }
                 completed.append(head)

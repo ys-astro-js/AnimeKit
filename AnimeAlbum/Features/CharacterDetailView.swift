@@ -51,9 +51,10 @@ struct CharacterDetailView: View {
         let thumbnailAssetIdentifier = store.headsByID[
             currentCharacter.representativeHeadID
         ]?.assetIdentifier ?? currentCharacter.representativeAssetIdentifier
-        return [thumbnailAssetIdentifier] + memberAssets
+        return ([thumbnailAssetIdentifier] + memberAssets
             .map(\.assetIdentifier)
-            .filter { $0 != thumbnailAssetIdentifier }
+            .filter { $0 != thumbnailAssetIdentifier })
+            .filter { !$0.isEmpty }
     }
 
     private var allAssetIdentifiers: Set<String> {

@@ -404,6 +404,113 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(snapshot.duplicateImageGroups, [duplicateGroup])
         XCTAssertEqual(reopenedCursor, cursor)
     }
+
+    func testCharacterDataMergeKeepsExistingCharacterAndAddsNewName() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let existingEmbedding = basisEmbedding(at: 0)
+        let saved = try await repository.saveCharacters([
+            CharacterRecord(
+                id: 0,
+                label: "Existing",
+                representativeAssetIdentifier: "local-asset",
+                representativeHeadID: UUID(),
+                mergedEmbedding: existingEmbedding,
+                albumIdentifier: "local-album",
+                memberHeadIDs: []
+            ),
+        ])
+        let existing = try XCTUnwrap(saved.first)
+        let archive = CharacterDataArchive(
+            formatVersion: CharacterDataArchive.currentFormatVersion,
+            embeddingModelVersion: AppConstants.ccipModelVersion,
+            characters: [
+                .init(
+                    name: "existing",
+                    mergedEmbedding: basisEmbedding(at: 1)
+                ),
+                .init(
+                    name: "New",
+                    mergedEmbedding: basisEmbedding(at: 2)
+                ),
+            ]
+        )
+
+        try await repository.importCharacterData(archive, mode: .merge)
+
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(Set(snapshot.characters.map(\.label)), ["Existing", "New"])
+        let kept = try XCTUnwrap(
+            snapshot.characters.first { $0.label == "Existing" }
+        )
+        XCTAssertEqual(kept.id, existing.id)
+        XCTAssertEqual(kept.mergedEmbedding, existingEmbedding)
+        XCTAssertEqual(kept.albumIdentifier, "local-album")
+    }
+
+    func testCharacterDataReplaceUnassignsHeadsAndReplacesCharacters() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let headID = UUID()
+        let saved = try await repository.saveCharacters([
+            CharacterRecord(
+                id: 0,
+                label: "Existing",
+                representativeAssetIdentifier: "asset",
+                representativeHeadID: headID,
+                mergedEmbedding: basisEmbedding(at: 0),
+                albumIdentifier: "album",
+                memberHeadIDs: [headID]
+            ),
+        ])
+        let existing = try XCTUnwrap(saved.first)
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: "asset",
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [
+                    HeadDetection(
+                        id: headID,
+                        assetIdentifier: "asset",
+                        box: NormalizedBox(
+                            minX: 0,
+                            minY: 0,
+                            maxX: 1,
+                            maxY: 1
+                        ),
+                        confidence: 1,
+                        embedding: basisEmbedding(at: 0),
+                        characterID: existing.id
+                    ),
+                ]
+            ),
+        ])
+        let archive = CharacterDataArchive(
+            formatVersion: CharacterDataArchive.currentFormatVersion,
+            embeddingModelVersion: AppConstants.ccipModelVersion,
+            characters: [
+                .init(
+                    name: "Imported",
+                    mergedEmbedding: basisEmbedding(at: 1)
+                ),
+            ]
+        )
+
+        try await repository.importCharacterData(archive, mode: .replace)
+
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(snapshot.characters.map(\.label), ["Imported"])
+        XCTAssertEqual(snapshot.characters.first?.memberHeadIDs, [])
+        XCTAssertNil(snapshot.heads.first?.characterID)
+        XCTAssertEqual(snapshot.photos.map(\.id), ["asset"])
+    }
 }
 
 struct DeletedAssetTestInferenceEngine: InferenceEngine {

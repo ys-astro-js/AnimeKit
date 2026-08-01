@@ -195,29 +195,49 @@ struct PhotoThumbnailView: View {
     @State private var image: UIImage?
 
     var body: some View {
-        GeometryReader { proxy in
-            let request = PhotoThumbnailRequest(
-                assetIdentifier: assetIdentifier,
-                viewSize: proxy.size,
-                displayScale: displayScale
-            )
-            ZStack {
-                Rectangle().fill(.quaternary)
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
-                else { ProgressView() }
-            }
-            .task(id: request) {
-                guard let request else {
-                    image = nil
-                    return
+        Group {
+            if assetIdentifier.isEmpty {
+                CharacterImagePlaceholder()
+            } else {
+                GeometryReader { proxy in
+                    let request = PhotoThumbnailRequest(
+                        assetIdentifier: assetIdentifier,
+                        viewSize: proxy.size,
+                        displayScale: displayScale
+                    )
+                    ZStack {
+                        Rectangle().fill(.quaternary)
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .task(id: request) {
+                        guard let request else {
+                            image = nil
+                            return
+                        }
+                        image = await photos.thumbnail(
+                            for: request.assetIdentifier,
+                            size: request.size
+                        )
+                    }
                 }
-                image = await photos.thumbnail(
-                    for: request.assetIdentifier,
-                    size: request.size
-                )
             }
         }
         .clipped()
+    }
+}
+
+struct CharacterImagePlaceholder: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            Image(systemName: "person.crop.square")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
