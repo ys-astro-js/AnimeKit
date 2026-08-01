@@ -76,6 +76,7 @@ struct CharacterPhotoCollection: View {
                 }
             }
         }
+        .photoGridReorderingAnimation(itemIDs: assets.map(\.id))
         .scrollTargetLayout()
         .background {
             HorizontalPhotoSelectionInteraction(

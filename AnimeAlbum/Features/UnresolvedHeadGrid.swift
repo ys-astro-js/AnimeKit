@@ -31,6 +31,7 @@ struct UnresolvedHeadGrid: View {
                     )
                 }
             }
+            .photoGridReorderingAnimation(itemIDs: members.map(\.id))
             .scrollTargetLayout()
             .background {
                 HorizontalPhotoSelectionInteraction(

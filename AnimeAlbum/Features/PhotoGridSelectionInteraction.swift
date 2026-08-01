@@ -55,6 +55,26 @@ struct FixedColumnPhotoGridGeometry {
     }
 }
 
+private struct PhotoGridReorderingAnimationModifier<ItemID: Hashable>: ViewModifier {
+    let itemIDs: [ItemID]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(
+            reduceMotion ? nil : .snappy,
+            value: itemIDs
+        )
+    }
+}
+
+extension View {
+    func photoGridReorderingAnimation<ItemID: Hashable>(
+        itemIDs: [ItemID]
+    ) -> some View {
+        modifier(PhotoGridReorderingAnimationModifier(itemIDs: itemIDs))
+    }
+}
+
 struct PhotoGridDragSelectionState<ID: Hashable> {
     let anchorIndex: Int
     let initialSelection: Set<ID>
