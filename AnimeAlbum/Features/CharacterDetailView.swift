@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct CharacterDetailView: View {
     let store: AppStore
@@ -20,11 +19,6 @@ struct CharacterDetailView: View {
     @State private var stableHeroHeight: CGFloat?
     @State private var heroLayoutWidth: CGFloat?
     @Namespace private var toolbarTransitionNamespace
-    private let gridSpacing: CGFloat = 2
-    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
-        columnCount: 3,
-        spacing: 2
-    )
     private let assignmentTransitionID = "character-assignment"
 
     private var currentCharacter: CharacterRecord {
@@ -82,81 +76,25 @@ struct CharacterDetailView: View {
         GeometryReader { proxy in
             let proposedHeroHeight = max(proxy.size.height / 2, 1)
             let heroHeight = stableHeroHeight ?? proposedHeroHeight
-            let preheatTargets = photoGridPreheatTargets(
+            CharacterPhotoCollection(
+                photos: store.photos,
+                assets: memberAssets,
+                photoBrowserItems: photoBrowserItems,
+                heroAssetIdentifiers: heroAssetIdentifiers,
+                characterName: currentCharacter.label,
+                isSelecting: isSelecting,
                 width: proxy.size.width,
-                displayScale: displayScale
-            )
-
-            ScrollView {
-                LazyVStack(spacing: gridSpacing) {
-                    CharacterHeroSlideshow(
-                        photos: store.photos,
-                        assetIdentifiers: heroAssetIdentifiers,
-                        characterName: currentCharacter.label,
-                        imageCount: memberAssets.count,
-                        onMetadataVisibilityChange: {
-                            updateNavigationTitleVisibility(
-                                isHeroMetadataVisible: $0
-                            )
-                        }
+                heroHeight: heroHeight,
+                displayScale: displayScale,
+                selectedAssetIdentifiers: $selectedAssetIdentifiers,
+                dragSelectionState: $dragSelectionState,
+                photoBrowserRequest: $photoBrowserRequest,
+                onHeroMetadataVisibilityChange: {
+                    updateNavigationTitleVisibility(
+                        isHeroMetadataVisible: $0
                     )
-                    .frame(
-                        width: proxy.size.width,
-                        height: heroHeight
-                    )
-
-                    if memberAssets.isEmpty {
-                        ContentUnavailableView(
-                            "앨범이 비어 있습니다",
-                            systemImage: "photo.stack"
-                        )
-                        .padding(.top, 80)
-                    } else {
-                        LazyVGrid(
-                            columns: photoGridGeometry.columns,
-                            spacing: gridSpacing
-                        ) {
-                            ForEach(memberAssets) { asset in
-                                SquarePhotoTransitionButton(
-                                    photos: store.photos,
-                                    assetIdentifier: asset.assetIdentifier,
-                                    sourceID: asset.sourceHeadID,
-                                    accessibilityLabel: "\(currentCharacter.label) 사진 보기",
-                                    isSelecting: isSelecting,
-                                    isSelected: selectedAssetIdentifiers.contains(
-                                        asset.assetIdentifier
-                                    ),
-                                    onToggleSelection: {
-                                        toggleSelection(asset.assetIdentifier)
-                                    }
-                                ) { image in
-                                    photoBrowserRequest = PhotoBrowserRequest(
-                                        items: photoBrowserItems,
-                                        initialItemID: asset.sourceHeadID,
-                                        initialImage: image
-                                    )
-                                }
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .background {
-                            HorizontalPhotoSelectionInteraction(
-                                isEnabled: isSelecting,
-                                canBegin: { assetIndex(at: $0) != nil },
-                                onBegan: updateDragSelection,
-                                onChanged: updateDragSelection,
-                                onEnded: { dragSelectionState = nil }
-                            )
-                        }
-                        .padding(.bottom, gridSpacing)
-                    }
                 }
-            }
-            .preheatPhotoThumbnails(
-                targets: preheatTargets,
-                photos: store.photos
             )
-            .activeCharacterTopScrollEdgeEffect()
             .onAppear {
                 if stableHeroHeight == nil {
                     stableHeroHeight = proposedHeroHeight
@@ -190,98 +128,39 @@ struct CharacterDetailView: View {
         .toolbarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
-            if isSelecting {
-                ToolbarItem(
-                    placement: .topBarLeading
-                ) {
-                    toggleAllSelectionButton
-                }
-            }
-
-            if #available(iOS 26.0, *) {
-                ToolbarSpacer(.flexible, placement: .automatic)
-
-                if !isSelecting {
-                    ToolbarItem(
-                        placement: .automatic
-                    ) {
-                        albumActionsMenu
-                    }
-
-                    ToolbarSpacer(.fixed, placement: .automatic)
-                }
-
-                if isSelecting {
-                    ToolbarItem(placement: .automatic) {
-                        Button(role: .close) {
-                            toggleSelecting()
-                        }
-                    }
-                } else {
-                    ToolbarItem(placement: .automatic) {
-                        beginSelectionButton
-                    }
-                }
-
-                if isSelecting {
-                    ToolbarItem(
-                        id: assignmentTransitionID,
-                        placement: .bottomBar
-                    ) {
-                        changeCharacterButton
-                    }
-                    .matchedTransitionSource(
-                        id: assignmentTransitionID,
-                        in: toolbarTransitionNamespace
-                    )
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-
-                    ToolbarItem(
-                        id: "delete-selected-assets",
-                        placement: .bottomBar
-                    ) {
-                        deleteSelectionButton
-                    }
-                }
-            } else {
-                if !isSelecting {
-                    ToolbarItem(
-                        placement: .topBarTrailing
-                    ) {
-                        albumActionsMenu
-                    }
-                }
-
-                ToolbarItem(
-                    placement: .topBarTrailing
-                ) {
-                    selectionModeButton
-                }
-
-                if isSelecting {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        changeCharacterButton
-                        Spacer()
-                        deleteSelectionButton
-                    }
-                }
-            }
-        }
-        .background {
-            PhotoBrowserPresentationHost(
-                photos: store.photos,
-                request: $photoBrowserRequest,
-                actionSheet: { headIDs in
-                    CharacterAssignmentSheet(
-                        store: store,
-                        request: CharacterAssignmentRequest(
-                            headIDs: headIDs,
-                            purpose: .changeCharacter
-                        )
-                    )
-                }
+            CharacterDetailToolbar(
+                isSelecting: isSelecting,
+                areAllAssetsSelected: areAllAssetsSelected,
+                hasAssets: !memberAssets.isEmpty,
+                selectedHeadIDs: selectedHeadIDs,
+                selectedAssetIdentifiers: selectedAssetIdentifiers,
+                isBusy: store.isBusy,
+                assignmentTransitionID: assignmentTransitionID,
+                transitionNamespace: toolbarTransitionNamespace,
+                isDeletionConfirmationPresented:
+                    $isSelectionDeletionConfirmationPresented,
+                onToggleAllSelection: toggleAllSelection,
+                onToggleSelecting: toggleSelecting,
+                onRename: {
+                    proposedAlbumName = currentCharacter.label
+                    isRenameAlertPresented = true
+                },
+                onDeleteCharacter: deleteCharacter,
+                onChangeCharacter: changeCharacter,
+                onDeleteSelection: deleteSelection
             )
-            .frame(width: 0, height: 0)
+        }
+        .photoBrowser(
+            photos: store.photos,
+            request: $photoBrowserRequest
+        ) { headIDs in
+            CharacterAssignmentSheet(
+                store: store,
+                request: CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .changeCharacter
+                )
+            )
         }
         .background {
             NavigationPopGestureControl(isDisabled: isSelecting)
@@ -333,58 +212,6 @@ struct CharacterDetailView: View {
         }
     }
 
-    private func updateDragSelection(
-        at location: PhotoGridSelectionLocation
-    ) {
-        guard isSelecting,
-              let currentIndex = assetIndex(at: location),
-              let update = PhotoGridDragSelectionState<String>.update(
-                existing: dragSelectionState,
-                currentIndex: currentIndex,
-                itemIDs: memberAssets.map(\.assetIdentifier),
-                selection: selectedAssetIdentifiers
-              ) else {
-            return
-        }
-        dragSelectionState = update.state
-        guard update.selection != selectedAssetIdentifiers else { return }
-        performWithoutAnimation {
-            selectedAssetIdentifiers = update.selection
-        }
-    }
-
-    private func assetIndex(
-        at location: PhotoGridSelectionLocation
-    ) -> Int? {
-        photoGridGeometry.itemIndex(
-            at: location,
-            itemCount: memberAssets.count
-        )
-    }
-
-    private func photoGridPreheatTargets(
-        width: CGFloat,
-        displayScale: CGFloat
-    ) -> [PhotoThumbnailPreheatTarget<String>] {
-        return memberAssets.compactMap { asset in
-            PhotoThumbnailPreheatTarget.square(
-                id: asset.assetIdentifier,
-                assetIdentifier: asset.assetIdentifier,
-                geometry: photoGridGeometry,
-                containerWidth: width,
-                displayScale: displayScale
-            )
-        }
-    }
-
-    private func toggleSelection(_ assetIdentifier: String) {
-        if selectedAssetIdentifiers.contains(assetIdentifier) {
-            selectedAssetIdentifiers.remove(assetIdentifier)
-        } else {
-            selectedAssetIdentifiers.insert(assetIdentifier)
-        }
-    }
-
     private func toggleAllSelection() {
         if areAllAssetsSelected {
             selectedAssetIdentifiers.removeAll()
@@ -417,60 +244,6 @@ struct CharacterDetailView: View {
         }
     }
 
-    private var albumActionsMenu: some View {
-        Menu {
-            Button {
-                proposedAlbumName = currentCharacter.label
-                isRenameAlertPresented = true
-            } label: {
-                Label("앨범 이름 변경", systemImage: "pencil")
-            }
-
-            Divider()
-
-            Button(role: .destructive) {
-                deleteCharacter()
-            } label: {
-                Label("앨범 삭제", systemImage: "trash")
-            }
-        } label: {
-            Label("메뉴", systemImage: "ellipsis")
-        }
-        .disabled(store.isBusy)
-    }
-
-    private var beginSelectionButton: some View {
-        Button("선택") {
-            toggleSelecting()
-        }
-        .disabled(memberAssets.isEmpty || store.isBusy)
-    }
-
-    private var toggleAllSelectionButton: some View {
-        Button(areAllAssetsSelected ? "전체 해제" : "전체 선택") {
-            toggleAllSelection()
-        }
-        .disabled(memberAssets.isEmpty || store.isBusy)
-    }
-
-    @ViewBuilder
-    private var selectionModeButton: some View {
-        if isSelecting {
-            endSelectionButton
-        } else {
-            beginSelectionButton
-        }
-    }
-
-    @ViewBuilder
-    private var endSelectionButton: some View {
-        Button {
-            toggleSelecting()
-        } label: {
-            Label("사진 선택 종료", systemImage: "xmark")
-        }
-    }
-
     private func toggleSelecting() {
         withAnimation(reduceMotion ? nil : .snappy) {
             if isSelecting {
@@ -481,43 +254,12 @@ struct CharacterDetailView: View {
         }
     }
 
-    private var changeCharacterButton: some View {
-        Button {
-            usesToolbarAssignmentTransition = true
-            assignmentRequest = CharacterAssignmentRequest(
-                headIDs: selectedHeadIDs,
-                purpose: .changeCharacter
-            )
-        } label: {
-            Label("캐릭터 변경", systemImage: "person.2")
-        }
-        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-    }
-
-    private var deleteSelectionButton: some View {
-        Button(role: .destructive) {
-            isSelectionDeletionConfirmationPresented = true
-        } label: {
-            Label("삭제", systemImage: "trash")
-        }
-        .confirmationDialog(
-            "이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?",
-            isPresented: $isSelectionDeletionConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            Button("앨범에서 제거") {
-                deleteSelection(.character)
-            }
-            .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-
-            Button("삭제", role: .destructive) {
-                deleteSelection(.photo)
-            }
-            .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
-
-            Button("취소", role: .cancel) {}
-        }
-        .disabled(selectedAssetIdentifiers.isEmpty || store.isBusy)
+    private func changeCharacter() {
+        usesToolbarAssignmentTransition = true
+        assignmentRequest = CharacterAssignmentRequest(
+            headIDs: selectedHeadIDs,
+            purpose: .changeCharacter
+        )
     }
 
     private func deleteCharacter() {
@@ -552,393 +294,5 @@ struct CharacterDetailView: View {
             selectedAssetIdentifiers.removeAll()
             isSelecting = false
         }
-    }
-}
-
-private enum SelectionDeletionAction {
-    case character
-    case photo
-}
-
-private struct NavigationPopGestureControl: UIViewControllerRepresentable {
-    let isDisabled: Bool
-
-    func makeUIViewController(context: Context) -> Controller {
-        Controller()
-    }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.setDisabled(isDisabled)
-    }
-
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-        controller.restoreGesture()
-    }
-
-    @MainActor
-    final class Controller: UIViewController {
-        private weak var controlledGesture: UIGestureRecognizer?
-        private var originalIsEnabled: Bool?
-        private var shouldDisable = false
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            applyState()
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            restoreGesture()
-        }
-
-        func setDisabled(_ isDisabled: Bool) {
-            shouldDisable = isDisabled
-            if isDisabled {
-                applyState()
-            } else {
-                restoreGesture()
-            }
-        }
-
-        func restoreGesture() {
-            if let originalIsEnabled {
-                controlledGesture?.isEnabled = originalIsEnabled
-            }
-            controlledGesture = nil
-            originalIsEnabled = nil
-        }
-
-        private func applyState() {
-            guard shouldDisable,
-                  let gesture = navigationController?.interactivePopGestureRecognizer else {
-                return
-            }
-            if controlledGesture !== gesture {
-                restoreGesture()
-                controlledGesture = gesture
-                originalIsEnabled = gesture.isEnabled
-            }
-            gesture.isEnabled = false
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func navigationSubtitleIfAvailable(_ subtitle: String) -> some View {
-        if #available(iOS 26.0, *) {
-            navigationSubtitle(subtitle)
-        } else {
-            self
-        }
-    }
-
-    @ViewBuilder
-    func activeCharacterTopScrollEdgeEffect() -> some View {
-        if #available(iOS 26.0, *) {
-            scrollEdgeEffectStyle(.automatic, for: .top)
-                .scrollEdgeEffectHidden(false, for: .top)
-        } else {
-            self
-        }
-    }
-}
-
-private struct CharacterHeroSlideshow: View {
-    let photos: any PhotoLibraryService
-    let assetIdentifiers: [String]
-    let characterName: String
-    let imageCount: Int
-    let onMetadataVisibilityChange: (Bool) -> Void
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var currentIndex = 0
-    @State private var incomingIndex: Int?
-    @State private var crossfadeProgress = 0.0
-    @State private var images: [String: UIImage] = [:]
-
-    private var currentAssetIdentifier: String? {
-        guard assetIdentifiers.indices.contains(currentIndex) else { return nil }
-        return assetIdentifiers[currentIndex]
-    }
-
-    private var incomingAssetIdentifier: String? {
-        guard let incomingIndex,
-              assetIdentifiers.indices.contains(incomingIndex) else {
-            return nil
-        }
-        return assetIdentifiers[incomingIndex]
-    }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let request = PhotoThumbnailRequest(
-                assetIdentifier: assetIdentifiers.first ?? "",
-                viewSize: proxy.size,
-                displayScale: displayScale
-            )
-            let taskID = CharacterHeroSlideshowTaskID(
-                assetIdentifiers: assetIdentifiers,
-                request: request,
-                reduceMotion: reduceMotion
-            )
-            ZStack {
-                Rectangle()
-                    .fill(.quaternary)
-
-                if let currentAssetIdentifier,
-                   let image = images[currentAssetIdentifier] {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(
-                            width: proxy.size.width,
-                            height: proxy.size.height,
-                            alignment: .top
-                        )
-                        .clipped()
-                } else {
-                    ProgressView()
-                }
-
-                if let incomingAssetIdentifier,
-                   let image = images[incomingAssetIdentifier] {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(
-                            width: proxy.size.width,
-                            height: proxy.size.height,
-                            alignment: .top
-                        )
-                        .clipped()
-                        .opacity(crossfadeProgress)
-                }
-
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.55)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Spacer()
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: characterName)
-                            .font(.largeTitle.bold())
-                            .lineLimit(2)
-
-                        Text("\(imageCount.formatted())개 항목")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.82))
-                    }
-                    .onScrollVisibilityChange(
-                        threshold: 0.01,
-                        onMetadataVisibilityChange
-                    )
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 22)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
-            .task(id: taskID) {
-                guard let request else {
-                    images.removeAll()
-                    return
-                }
-                await playSlideshow(
-                    requestSize: request.size,
-                    reduceMotion: reduceMotion
-                )
-            }
-        }
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(characterName)
-        .accessibilityValue("\(imageCount)개 항목")
-    }
-
-    @MainActor
-    private func playSlideshow(
-        requestSize: CGSize,
-        reduceMotion: Bool
-    ) async {
-        performWithoutAnimation {
-            currentIndex = 0
-            incomingIndex = nil
-            crossfadeProgress = 0
-            images.removeAll(keepingCapacity: true)
-        }
-        guard !assetIdentifiers.isEmpty else { return }
-
-        await loadImage(at: currentIndex, requestSize: requestSize)
-        guard !reduceMotion, assetIdentifiers.count > 1 else { return }
-
-        while !Task.isCancelled {
-            do {
-                try await Task.sleep(for: .seconds(3))
-            } catch {
-                return
-            }
-
-            retainOnlyCurrentImage()
-            let nextIndex = (currentIndex + 1) % assetIdentifiers.count
-            await loadImage(at: nextIndex, requestSize: requestSize)
-            guard !Task.isCancelled,
-                  images[assetIdentifiers[nextIndex]] != nil else {
-                continue
-            }
-
-            incomingIndex = nextIndex
-            withAnimation(.easeInOut(duration: 0.8)) {
-                crossfadeProgress = 1
-            }
-
-            do {
-                try await Task.sleep(for: .milliseconds(800))
-            } catch {
-                return
-            }
-
-            performWithoutAnimation {
-                currentIndex = nextIndex
-                incomingIndex = nil
-                crossfadeProgress = 0
-                retainOnlyCurrentImage()
-            }
-        }
-    }
-
-    @MainActor
-    private func loadImage(
-        at index: Int,
-        requestSize: CGSize
-    ) async {
-        guard assetIdentifiers.indices.contains(index) else { return }
-        let identifier = assetIdentifiers[index]
-        guard images[identifier] == nil else { return }
-
-        let image = await photos.thumbnail(
-            for: identifier,
-            size: requestSize
-        )
-        guard !Task.isCancelled, let image else { return }
-        images[identifier] = image
-    }
-
-    @MainActor
-    private func retainOnlyCurrentImage() {
-        guard let currentAssetIdentifier else {
-            images.removeAll(keepingCapacity: true)
-            return
-        }
-        images = images[currentAssetIdentifier].map {
-            [currentAssetIdentifier: $0]
-        } ?? [:]
-    }
-}
-
-private struct CharacterHeroSlideshowTaskID: Hashable {
-    let assetIdentifiers: [String]
-    let request: PhotoThumbnailRequest?
-    let reduceMotion: Bool
-}
-
-struct SquarePhotoTransitionButton: View {
-    let photos: any PhotoLibraryService
-    let assetIdentifier: String
-    let sourceID: UUID
-    let accessibilityLabel: String
-    let isSelecting: Bool
-    let isSelected: Bool
-    let onToggleSelection: () -> Void
-    let onOpen: (UIImage?) -> Void
-    @Environment(\.displayScale) private var displayScale
-    @State private var transitionImage: UIImage?
-
-    init(
-        photos: any PhotoLibraryService,
-        assetIdentifier: String,
-        sourceID: UUID,
-        accessibilityLabel: String,
-        isSelecting: Bool = false,
-        isSelected: Bool = false,
-        onToggleSelection: @escaping () -> Void = {},
-        onOpen: @escaping (UIImage?) -> Void
-    ) {
-        self.photos = photos
-        self.assetIdentifier = assetIdentifier
-        self.sourceID = sourceID
-        self.accessibilityLabel = accessibilityLabel
-        self.isSelecting = isSelecting
-        self.isSelected = isSelected
-        self.onToggleSelection = onToggleSelection
-        self.onOpen = onOpen
-    }
-
-    var body: some View {
-        Button {
-            if isSelecting {
-                onToggleSelection()
-            } else {
-                onOpen(transitionImage)
-            }
-        } label: {
-            GeometryReader { proxy in
-                let request = PhotoThumbnailRequest(
-                    assetIdentifier: assetIdentifier,
-                    viewSize: proxy.size,
-                    displayScale: displayScale
-                )
-                ZStack {
-                    Rectangle().fill(.quaternary)
-                    if let transitionImage {
-                        Image(uiImage: transitionImage)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .clipped()
-                .overlay {
-                    PhotoBrowserThumbnailSource(
-                        id: sourceID,
-                        image: transitionImage,
-                        cornerRadius: 4
-                    )
-                    .allowsHitTesting(false)
-                }
-                .overlay {
-                    SelectionThumbnailOverlay(
-                        isSelected: isSelecting && isSelected
-                    )
-                }
-                .task(id: request) {
-                    guard let request else {
-                        transitionImage = nil
-                        return
-                    }
-                    transitionImage = await photos.thumbnail(
-                        for: request.assetIdentifier,
-                        size: request.size
-                    )
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(NoAnimationSelectionButtonStyle())
-        .accessibilityLabel(
-            isSelecting
-                ? (isSelected ? "사진 선택 해제" : "사진 선택")
-                : accessibilityLabel
-        )
     }
 }

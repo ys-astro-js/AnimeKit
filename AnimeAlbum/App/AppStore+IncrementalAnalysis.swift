@@ -16,12 +16,11 @@ extension AppStore {
             let state: ProcessingState = failure.isImageUnavailable
                 ? .skippedCloudOnly
                 : .failed
-            try? await repository.savePhoto(PhotoAssetRecord(
-                id: asset.id,
-                modificationDate: asset.modificationDate,
+            await saveFailureCheckpoint(
+                asset: asset,
                 state: state,
-                errorMessage: failure.message
-            ))
+                message: failure.message
+            )
             return IncrementalAssetOutcome(state: state)
         }
 
@@ -98,13 +97,32 @@ extension AppStore {
             )
         } catch {
             syncLogger.error("새 사진 분석에 실패했습니다. assetID=\(asset.id, privacy: .private(mask: .hash)), error=\(error.localizedDescription, privacy: .public)")
-            try? await repository.savePhoto(PhotoAssetRecord(
-                id: asset.id,
-                modificationDate: asset.modificationDate,
+            await saveFailureCheckpoint(
+                asset: asset,
                 state: .failed,
-                errorMessage: error.localizedDescription
-            ))
+                message: error.localizedDescription
+            )
             return IncrementalAssetOutcome(state: .failed)
+        }
+    }
+
+    private func saveFailureCheckpoint(
+        asset: PhotoAssetRecord,
+        state: ProcessingState,
+        message: String
+    ) async {
+        do {
+            try await repository.savePhoto(PhotoAssetRecord(
+                id: asset.id,
+                creationDate: asset.creationDate,
+                modificationDate: asset.modificationDate,
+                state: state,
+                errorMessage: message
+            ))
+        } catch {
+            syncLogger.error(
+                "분석 실패 체크포인트 저장에 실패했습니다. assetID=\(asset.id, privacy: .private(mask: .hash)), error=\(error.localizedDescription, privacy: .public)"
+            )
         }
     }
 
@@ -127,4 +145,3 @@ extension AppStore {
     }
 
 }
-

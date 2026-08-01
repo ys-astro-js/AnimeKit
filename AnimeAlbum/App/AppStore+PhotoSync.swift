@@ -177,7 +177,7 @@ extension AppStore {
         var affectedCharacterIDs = Set<UInt64>()
         var analysisUpdates: [PhotoAnalysisUpdate] = []
         try await inference.prepareModels()
-        try await analyzeAssetWindows(pending) { window in
+        try await analysisPipeline.analyzeAssetWindows(pending) { window in
             for result in window.assets {
                 let outcome = await processIncrementalAnalyzedAsset(result)
                 matchedHeadCount += outcome.matchedHeadCount

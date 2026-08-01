@@ -62,9 +62,13 @@ struct AddCharacterSheet: View {
                 isNameFieldFocused = true
             }
             .task(id: headIDs) {
-                representativeHead = try? await store.representativeHead(
-                    forCharacterRegistrationHeadIDs: headIDs
-                )
+                do {
+                    representativeHead = try await store.representativeHead(
+                        forCharacterRegistrationHeadIDs: headIDs
+                    )
+                } catch {
+                    store.errorMessage = error.localizedDescription
+                }
             }
         }
         .interactiveDismissDisabled(isSaving)

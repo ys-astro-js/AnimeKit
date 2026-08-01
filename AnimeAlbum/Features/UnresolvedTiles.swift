@@ -123,7 +123,7 @@ struct UnresolvedClusterButton: View {
 }
 
 struct SquareCroppedHeadThumbnailView: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     var transitionSourceID: UUID? = nil
     var onSourceImageLoaded: ((UIImage) -> Void)? = nil
@@ -156,7 +156,7 @@ struct SquareCroppedHeadThumbnailView: View {
 }
 
 struct UnresolvedHeadThumbnailButton: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     let isSelecting: Bool
     let isSelected: Bool

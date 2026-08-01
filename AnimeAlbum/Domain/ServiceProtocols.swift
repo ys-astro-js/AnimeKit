@@ -52,7 +52,18 @@ protocol CharacterRepository: Sendable {
     func resetAlbumDatabase(at cursor: PhotoSyncCursor) async throws
 }
 
-protocol PhotoLibraryService: Sendable {
+protocol PhotoThumbnailProviding: Sendable {
+    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
+    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
+    func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage?
+}
+
+extension PhotoThumbnailProviding {
+    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
+    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
+}
+
+protocol PhotoLibraryService: PhotoThumbnailProviding {
     func authorizationStatus() async -> PhotoLibraryAccess
     func requestFullAccess() async -> PhotoLibraryAccess
     func assetsCreated(after cursor: PhotoSyncCursor) async throws -> [PhotoAssetRecord]
@@ -61,9 +72,6 @@ protocol PhotoLibraryService: Sendable {
     func image(for assetIdentifier: String) async throws -> UIImage
     func startCachingImages(for assetIdentifiers: [String]) async
     func stopCachingImages(for assetIdentifiers: [String]) async
-    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
-    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
-    func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage?
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
     func renameAlbum(_ identifier: String, to label: String) async throws
     func deleteAlbum(_ identifier: String) async throws
@@ -78,6 +86,4 @@ protocol PhotoLibraryService: Sendable {
 extension PhotoLibraryService {
     func startCachingImages(for assetIdentifiers: [String]) async {}
     func stopCachingImages(for assetIdentifiers: [String]) async {}
-    func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
-    func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
 }

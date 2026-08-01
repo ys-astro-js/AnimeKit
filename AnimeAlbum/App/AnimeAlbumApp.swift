@@ -1,35 +1,32 @@
 import SwiftUI
-import Observation
 
 @main
 struct AnimeAlbumApp: App {
-    @State private var bootstrap = AppBootstrap()
+    @State private var store: AppStore?
+    @State private var bootstrapErrorMessage: String?
+    @State private var hasStartedBootstrap = false
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if let store = bootstrap.store { RootView(store: store) }
-                else if let errorMessage = bootstrap.errorMessage {
-                    BootstrapErrorView(message: errorMessage)
+                if let store {
+                    RootView()
+                        .environment(store)
+                }
+                else if let bootstrapErrorMessage {
+                    BootstrapErrorView(message: bootstrapErrorMessage)
                 } else {
                     ProgressView("초기화 중")
                 }
             }
+            .task { await initializeStoreIfNeeded() }
         }
     }
-}
 
-@MainActor
-@Observable
-final class AppBootstrap {
-    var store: AppStore?
-    var errorMessage: String?
-
-    init() {
-        Task { await initialize() }
-    }
-
-    private func initialize() async {
+    @MainActor
+    private func initializeStoreIfNeeded() async {
+        guard !hasStartedBootstrap else { return }
+        hasStartedBootstrap = true
         do {
             let inference = try await Task.detached(priority: .userInitiated) {
                 try ONNXInferenceEngine()
@@ -44,7 +41,7 @@ final class AppBootstrap {
                 photos: PhotosLibraryService()
             )
         } catch {
-            errorMessage = error.localizedDescription
+            bootstrapErrorMessage = error.localizedDescription
         }
     }
 }

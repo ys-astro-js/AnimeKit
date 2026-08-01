@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -104,7 +105,7 @@ private final class PhotoThumbnailPreheatCoordinator {
     func update<ID: Hashable>(
         visibleIDs: [ID],
         targets: [PhotoThumbnailPreheatTarget<ID>],
-        photos: any PhotoLibraryService
+        photos: any PhotoThumbnailProviding
     ) {
         guard !visibleIDs.isEmpty, !targets.isEmpty else {
             stop(photos: photos)
@@ -143,7 +144,7 @@ private final class PhotoThumbnailPreheatCoordinator {
         }
     }
 
-    func stop(photos: any PhotoLibraryService) {
+    func stop(photos: any PhotoThumbnailProviding) {
         guard !activeRequests.isEmpty else { return }
         let requests = activeRequests
         activeRequests.removeAll()
@@ -155,7 +156,7 @@ private final class PhotoThumbnailPreheatCoordinator {
 
 private struct PhotoThumbnailPreheatingModifier<ID: Hashable>: ViewModifier {
     let targets: [PhotoThumbnailPreheatTarget<ID>]
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     @State private var coordinator = PhotoThumbnailPreheatCoordinator()
 
     func body(content: Content) -> some View {
@@ -176,7 +177,7 @@ private struct PhotoThumbnailPreheatingModifier<ID: Hashable>: ViewModifier {
 extension View {
     func preheatPhotoThumbnails<ID: Hashable>(
         targets: [PhotoThumbnailPreheatTarget<ID>],
-        photos: any PhotoLibraryService
+        photos: any PhotoThumbnailProviding
     ) -> some View {
         modifier(
             PhotoThumbnailPreheatingModifier(
@@ -188,7 +189,7 @@ extension View {
 }
 
 struct PhotoThumbnailView: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let assetIdentifier: String
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
@@ -221,7 +222,7 @@ struct PhotoThumbnailView: View {
 }
 
 struct CroppedHeadThumbnailView: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     var onSourceImageLoaded: ((UIImage) -> Void)? = nil
     var onCroppedImageLoaded: ((UIImage) -> Void)? = nil
@@ -234,6 +235,10 @@ struct CroppedHeadThumbnailView: View {
         cache.totalCostLimit = 128 * 1_024 * 1_024
         return cache
     }()
+    nonisolated private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "AnimeAlbum",
+        category: "PhotoThumbnail"
+    )
 
     var body: some View {
         GeometryReader { proxy in
@@ -289,14 +294,22 @@ struct CroppedHeadThumbnailView: View {
         onSourceImageLoaded?(source)
         if image != nil { return }
         let box = head.box
-        let croppedImage = await Task.detached(priority: .userInitiated) {
+        let cropTask = Task.detached(priority: .userInitiated) { () -> UIImage? in
             autoreleasepool {
-                try? ImageTensorFactory.croppedImage(
-                    image: source,
-                    normalizedBox: box
-                )
+                do {
+                    return try ImageTensorFactory.croppedImage(
+                        image: source,
+                        normalizedBox: box
+                    )
+                } catch {
+                    Self.logger.error(
+                        "캐릭터 썸네일 크롭에 실패했습니다. error=\(error.localizedDescription, privacy: .public)"
+                    )
+                    return nil
+                }
             }
-        }.value
+        }
+        let croppedImage = await cropTask.value
         guard !Task.isCancelled else { return }
         image = croppedImage
         if let croppedImage {
@@ -315,7 +328,7 @@ struct CroppedHeadThumbnailView: View {
 }
 
 struct DetectedHeadThumbnailView: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?

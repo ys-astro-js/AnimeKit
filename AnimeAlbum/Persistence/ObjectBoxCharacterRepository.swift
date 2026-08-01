@@ -31,15 +31,17 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         duplicateImageBox = createdStore.box(for: DuplicateImageEntity.self)
     }
 
+    // MARK: - Snapshot and photo analysis transactions
+
     func snapshot() throws -> PersistenceSnapshot {
         let headEntities = try headBox.all()
-        let heads = headEntities.compactMap(makeHead)
+        let heads = headEntities.compactMap(ObjectBoxRecordMapper.head)
         let headsByCharacterID = Dictionary(
             grouping: headEntities.filter { $0.characterID != 0 },
             by: \.characterID
         )
         let characters = try characterBox.all().map { entity in
-            try makeRecord(
+            try ObjectBoxRecordMapper.character(
                 entity,
                 heads: headsByCharacterID[entity.id, default: []]
             )
@@ -49,8 +51,8 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         return PersistenceSnapshot(
             characters: characters,
             heads: heads,
-            photos: try photoBox.all().map(makePhoto),
-            duplicateImageGroups: try makeDuplicateImageGroups(
+            photos: try photoBox.all().map(ObjectBoxRecordMapper.photo),
+            duplicateImageGroups: try ObjectBoxRecordMapper.duplicateImageGroups(
                 duplicateImageBox.all()
             )
         )
@@ -82,7 +84,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                 }.build()
                 _ = try headBox.remove(try oldQuery.find())
                 for head in update.heads {
-                    try headBox.put(makeEntity(head))
+                    try headBox.put(ObjectBoxRecordMapper.entity(head))
                 }
                 try upsertPhoto(update.photo)
             }
@@ -116,6 +118,8 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         }
     }
 
+    // MARK: - Character lookup and assignment
+
     func saveCharacters(_ characters: [CharacterRecord]) throws -> [CharacterRecord] {
         try store.runInTransaction {
             try characters.map { record in
@@ -144,13 +148,13 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         let members = try headBox.query {
             DetectedHeadEntity.characterID == id
         }.build().find()
-        return try makeRecord(entity, heads: members)
+        return try ObjectBoxRecordMapper.character(entity, heads: members)
     }
 
     func heads(characterID: UInt64) throws -> [HeadDetection] {
         try headBox.query {
             DetectedHeadEntity.characterID == characterID
-        }.build().find().compactMap(makeHead)
+        }.build().find().compactMap(ObjectBoxRecordMapper.head)
     }
 
     func assetsNeedingProcessing(
@@ -265,7 +269,13 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             CharacterEntity.mergedEmbedding.nearestNeighbors(queryVector: embedding, maxCount: count)
         }.build()
         return try query.findWithScores().map { result in
-            (try makeRecord(result.object, heads: []), Float(result.score))
+            (
+                try ObjectBoxRecordMapper.character(
+                    result.object,
+                    heads: []
+                ),
+                Float(result.score)
+            )
         }
     }
 
@@ -310,6 +320,8 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         }
     }
 
+    // MARK: - Synchronization cursor and database reset
+
     func syncCursor() throws -> PhotoSyncCursor? {
         guard let entity = try syncCursorBox.all().first else { return nil }
         return PhotoSyncCursor(
@@ -348,89 +360,6 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         }
     }
 
-    private func makeRecord(_ entity: CharacterEntity, heads: [DetectedHeadEntity]) throws -> CharacterRecord {
-        guard let uuid = UUID(uuidString: entity.representativeHeadUUID) else {
-            throw AnalysisError.invalidModelOutput("대표 캐릭터 식별자")
-        }
-        return CharacterRecord(
-            id: entity.id,
-            label: entity.label,
-            representativeAssetIdentifier: entity.representativeAssetIdentifier,
-            representativeHeadID: uuid,
-            mergedEmbedding: entity.mergedEmbedding ?? [],
-            albumIdentifier: entity.albumIdentifier,
-            memberHeadIDs: heads.compactMap { UUID(uuidString: $0.uuid) }
-        )
-    }
-
-    private func makeHead(_ entity: DetectedHeadEntity) -> HeadDetection? {
-        guard let uuid = UUID(uuidString: entity.uuid) else { return nil }
-        return HeadDetection(
-            id: uuid,
-            assetIdentifier: entity.assetIdentifier,
-            box: NormalizedBox(minX: entity.minX, minY: entity.minY, maxX: entity.maxX, maxY: entity.maxY),
-            confidence: entity.confidence,
-            embedding: entity.embedding ?? [],
-            characterID: entity.characterID == 0 ? nil : entity.characterID,
-            unresolvedGroupID: entity.unresolvedGroupUUID.flatMap(
-                UUID.init(uuidString:)
-            )
-        )
-    }
-
-    private func makePhoto(_ entity: PhotoAssetEntity) -> PhotoAssetRecord {
-        PhotoAssetRecord(
-            id: entity.assetIdentifier,
-            modificationDate: entity.modificationTimestamp == 0
-                ? nil
-                : Date(timeIntervalSince1970: entity.modificationTimestamp),
-            state: ProcessingState(rawValue: entity.stateRaw) ?? .failed,
-            errorMessage: entity.errorMessage
-        )
-    }
-
-    private func makeDuplicateImageGroups(
-        _ entities: [DuplicateImageEntity]
-    ) -> [DuplicateImageGroup] {
-        let currentEntities = entities.filter {
-            $0.detectorVersion == DuplicateImageDetector.persistenceVersion
-        }
-        return Dictionary(
-            grouping: currentEntities,
-            by: \.groupIdentifier
-        ).values
-            .sorted {
-                ($0.map(\.groupPosition).min() ?? .max)
-                    < ($1.map(\.groupPosition).min() ?? .max)
-            }
-            .compactMap { groupEntities in
-                let ordered = groupEntities.sorted {
-                    $0.assetPosition < $1.assetPosition
-                }
-                guard ordered.count > 1,
-                      let first = ordered.first else {
-                    return nil
-                }
-                return DuplicateImageGroup(
-                    assets: ordered.map {
-                        PhotoAssetDetails(
-                            assetIdentifier: $0.assetIdentifier,
-                            pixelWidth: $0.pixelWidth,
-                            pixelHeight: $0.pixelHeight,
-                            format: $0.format,
-                            creationDate: $0.hasCreationDate
-                                ? Date(
-                                    timeIntervalSince1970:
-                                        $0.creationTimestamp
-                                )
-                                : nil
-                        )
-                    },
-                    minimumSimilarity: first.minimumSimilarity
-                )
-            }
-    }
-
     private func removeDuplicateGroups(
         containing assetIdentifiers: Set<String>
     ) throws {
@@ -450,18 +379,4 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         _ = try duplicateImageBox.remove(groups)
     }
 
-    private func makeEntity(_ head: HeadDetection) -> DetectedHeadEntity {
-        let entity = DetectedHeadEntity()
-        entity.uuid = head.id.uuidString
-        entity.assetIdentifier = head.assetIdentifier
-        entity.minX = head.box.minX
-        entity.minY = head.box.minY
-        entity.maxX = head.box.maxX
-        entity.maxY = head.box.maxY
-        entity.confidence = head.confidence
-        entity.embedding = head.embedding
-        entity.characterID = head.characterID ?? 0
-        entity.unresolvedGroupUUID = head.unresolvedGroupID?.uuidString
-        return entity
-    }
 }

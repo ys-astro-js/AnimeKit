@@ -2,6 +2,9 @@ import Photos
 import UIKit
 import UniformTypeIdentifiers
 
+/// PhotoKit invokes callbacks on framework-managed queues. Mutable observer
+/// state is protected by `lock`; image managers are only used through PhotoKit's
+/// thread-safe request and caching APIs.
 final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryChangeObserver, @unchecked Sendable {
     private enum CachingAction {
         case start
@@ -13,6 +16,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
     private var observedAssets: PHFetchResult<PHAsset>?
+}
+
+// MARK: - Authorization and asset queries
+
+extension PhotosLibraryService {
 
     func authorizationStatus() async -> PhotoLibraryAccess {
         Self.mapAuthorization(PHPhotoLibrary.authorizationStatus(for: .readWrite))
@@ -102,6 +110,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return identifiers.compactMap { detailsByIdentifier[$0] }
     }
 
+}
+
+// MARK: - Image requests and caching
+
+extension PhotosLibraryService {
     func image(for assetIdentifier: String) async throws -> UIImage {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { throw AnalysisError.imageUnavailable }
         let options = Self.analysisRequestOptions()
@@ -199,6 +212,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         }
     }
 
+}
+
+// MARK: - Album mutations
+
+extension PhotosLibraryService {
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String {
         guard await authorizationStatus() == .full else { throw AnalysisError.fullPhotoAccessRequired }
         if let knownIdentifier,
@@ -309,6 +327,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         return CancellationError()
     }
 
+}
+
+// MARK: - Asset reconciliation and observation
+
+extension PhotosLibraryService {
     func existingAssetIdentifiers(_ identifiers: Set<String>) async throws -> Set<String> {
         guard !identifiers.isEmpty else { return [] }
         guard await authorizationStatus() == .full else {
@@ -362,6 +385,11 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
         handler()
     }
 
+}
+
+// MARK: - PhotoKit request helpers
+
+extension PhotosLibraryService {
     private func fetchAsset(identifier: String) -> PHAsset? {
         PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
     }
@@ -502,6 +530,7 @@ private struct ThumbnailCacheGroup {
     let assets: [PHAsset]
 }
 
+/// The lock makes claiming a continuation a single-consumer operation.
 private final class ContinuationGate: @unchecked Sendable {
     private let lock = NSLock()
     private var claimed = false
@@ -514,6 +543,7 @@ private final class ContinuationGate: @unchecked Sendable {
     }
 }
 
+/// The lock serializes request registration and cancellation across callbacks.
 private final class PhotoRequestCancellationState: @unchecked Sendable {
     private let lock = NSLock()
     private var requestID = PHInvalidImageRequestID

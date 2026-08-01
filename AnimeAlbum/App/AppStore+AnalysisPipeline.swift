@@ -1,9 +1,10 @@
 import Foundation
-import OSLog
 import UIKit
 
-@MainActor
-extension AppStore {
+struct AssetAnalysisPipeline: Sendable {
+    let inference: any InferenceEngine
+    let photos: any PhotoLibraryService
+
     /// Detection produces bounded B1 windows independently while embedding
     /// consumes the resulting bounding boxes one at a time.
     func analyzeAssetWindows(
@@ -241,5 +242,4 @@ extension AppStore {
             )
         }
     }
-
 }

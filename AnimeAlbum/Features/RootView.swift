@@ -1,15 +1,15 @@
 import SwiftUI
 
 struct RootView: View {
-    let store: AppStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppStore.self) private var store
 
     var body: some View {
         Group {
             if store.isPreparingInitialContent {
                 ProgressView()
             } else if store.access == .full {
-                AlbumsView(store: store)
+                AlbumsView()
             } else {
                 PermissionView(store: store)
             }

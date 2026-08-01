@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct CharacterAssignmentRequest: Identifiable {
     enum Purpose {

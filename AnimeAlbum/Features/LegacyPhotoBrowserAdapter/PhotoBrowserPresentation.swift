@@ -2,9 +2,41 @@
 import SwiftUI
 import UIKit
 
+extension View {
+    func photoBrowser(
+        photos: any PhotoThumbnailProviding,
+        request: Binding<PhotoBrowserRequest?>,
+        onPerformAction: @escaping (Set<UUID>) -> Void
+    ) -> some View {
+        background {
+            PhotoBrowserPresentationHost(
+                photos: photos,
+                request: request,
+                onPerformAction: onPerformAction
+            )
+            .frame(width: 0, height: 0)
+        }
+    }
+
+    func photoBrowser<ActionContent: View>(
+        photos: any PhotoThumbnailProviding,
+        request: Binding<PhotoBrowserRequest?>,
+        @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
+    ) -> some View {
+        background {
+            PhotoBrowserPresentationHost(
+                photos: photos,
+                request: request,
+                actionSheet: actionSheet
+            )
+            .frame(width: 0, height: 0)
+        }
+    }
+}
+
 @MainActor
-struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
-    let photos: any PhotoLibraryService
+private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
+    let photos: any PhotoThumbnailProviding
     @Binding var request: PhotoBrowserRequest?
     private let makeActionSheetPresenter: ((
         Set<UUID>,
@@ -13,7 +45,7 @@ struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     private let onPerformAction: (Set<UUID>) -> Void
 
     init(
-        photos: any PhotoLibraryService,
+        photos: any PhotoThumbnailProviding,
         request: Binding<PhotoBrowserRequest?>,
         onPerformAction: @escaping (Set<UUID>) -> Void
     ) {
@@ -24,7 +56,7 @@ struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     }
 
     init<ActionContent: View>(
-        photos: any PhotoLibraryService,
+        photos: any PhotoThumbnailProviding,
         request: Binding<PhotoBrowserRequest?>,
         @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
     ) {
@@ -190,7 +222,7 @@ private struct PhotoBrowserActionSheetPresentation<Content: View>: View {
 
 @MainActor
 final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowserDelegate {
-    private let photos: any PhotoLibraryService
+    private let photos: any PhotoThumbnailProviding
     private let request: PhotoBrowserRequest
     private let items: [PhotoBrowserItem]
     private let initialIndex: Int
@@ -205,7 +237,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         (any PhotoBrowserActionSheetPresenting)?
 
     fileprivate init(
-        photos: any PhotoLibraryService,
+        photos: any PhotoThumbnailProviding,
         request: PhotoBrowserRequest,
         makeActionSheetPresenter: ((
             Set<UUID>,

@@ -40,6 +40,7 @@ final class AppStore {
     let clustering: any ClusteringService
     let repository: any CharacterRepository
     let photos: any PhotoLibraryService
+    let analysisPipeline: AssetAnalysisPipeline
     let syncLogger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "AnimeAlbum",
         category: "PhotoSync"
@@ -60,6 +61,10 @@ final class AppStore {
         self.clustering = clustering
         self.repository = repository
         self.photos = photos
+        analysisPipeline = AssetAnalysisPipeline(
+            inference: inference,
+            photos: photos
+        )
     }
 
     var isBusy: Bool {
@@ -72,6 +77,12 @@ final class AppStore {
 
     var hasAnalysisReview: Bool {
         syncProgress.total > 0 || !syncResults.isEmpty
+    }
+
+    func logRecoveryFailure(_ operation: String, error: Error) {
+        syncLogger.error(
+            "복구 작업에 실패했습니다. operation=\(operation, privacy: .public), error=\(error.localizedDescription, privacy: .public)"
+        )
     }
 
     func start() async {

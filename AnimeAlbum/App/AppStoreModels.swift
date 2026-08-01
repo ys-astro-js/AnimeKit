@@ -2,6 +2,40 @@ import Foundation
 import OSLog
 import UIKit
 
+struct LibraryIndexes: Sendable {
+    let headsByID: [UUID: HeadDetection]
+    let unresolvedHeads: [HeadDetection]
+    let headsByCharacterID: [UInt64: [HeadDetection]]
+    let assetsByCharacterID: [UInt64: [CharacterAlbumAsset]]
+    let headsByAssetIdentifier: [String: [HeadDetection]]
+    let characterImageCounts: [UInt64: Int]
+    let characterLabelsByID: [UInt64: String]
+
+    init(heads: [HeadDetection], characters: [CharacterRecord]) {
+        headsByID = Dictionary(
+            uniqueKeysWithValues: heads.map { ($0.id, $0) }
+        )
+        unresolvedHeads = heads.filter { $0.characterID == nil }
+        headsByCharacterID = Dictionary(
+            grouping: heads.compactMap { head in
+                head.characterID.map { ($0, head) }
+            },
+            by: \.0
+        ).mapValues { $0.map(\.1) }
+        assetsByCharacterID = headsByCharacterID.mapValues {
+            CharacterAlbumAsset.groupedPreservingOrder(from: $0)
+        }
+        headsByAssetIdentifier = Dictionary(
+            grouping: heads,
+            by: \.assetIdentifier
+        )
+        characterImageCounts = assetsByCharacterID.mapValues(\.count)
+        characterLabelsByID = Dictionary(
+            uniqueKeysWithValues: characters.map { ($0.id, $0.label) }
+        )
+    }
+}
+
 struct AssetAnalysisFailure {
     let isImageUnavailable: Bool
     let message: String
@@ -19,12 +53,14 @@ struct AssetAnalysisFailure {
     }
 }
 
+/// `UIImage` is immutable after capture and is only read by the analysis actors.
 struct DetectedAsset: @unchecked Sendable {
     let asset: PhotoAssetRecord
     let image: UIImage
     let heads: [HeadDetection]
 }
 
+/// Sendability follows `DetectedAsset`'s immutable-image ownership invariant.
 struct DetectedAssetWindow: @unchecked Sendable {
     let requestedAssets: [PhotoAssetRecord]
     let detected: [DetectedAsset]
@@ -47,6 +83,7 @@ struct PendingAssetEmbeddingState {
     var remainingEmbeddingCount: Int
 }
 
+/// The image is immutable and shared only for inference reads.
 struct PendingEmbeddingWork: @unchecked Sendable {
     let assetIdentifier: String
     let headIndex: Int
@@ -183,4 +220,3 @@ struct LiveAssetClassificationResult: Identifiable, Sendable {
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
 }
-

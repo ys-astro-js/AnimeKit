@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AnalysisPreviewView: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let assetIdentifier: String
     let heads: [HeadDetection]
     let onSelectHead: ((HeadDetection) -> Void)?
@@ -11,7 +11,7 @@ struct AnalysisPreviewView: View {
     @State private var isLoading = true
 
     init(
-        photos: any PhotoLibraryService,
+        photos: any PhotoThumbnailProviding,
         assetIdentifier: String,
         heads: [HeadDetection],
         classifications: [LiveHeadClassification] = [],

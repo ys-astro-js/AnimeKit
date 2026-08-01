@@ -146,7 +146,14 @@ extension AppStore {
             return true
         } catch {
             if let albumIdentifier = character.albumIdentifier {
-                try? await photos.renameAlbum(albumIdentifier, to: previousLabel)
+                do {
+                    try await photos.renameAlbum(
+                        albumIdentifier,
+                        to: previousLabel
+                    )
+                } catch {
+                    logRecoveryFailure("앨범 이름 복원", error: error)
+                }
             }
             errorMessage = "앨범 이름 변경 실패: \(error.localizedDescription)"
             await reloadPersistedData()
@@ -179,14 +186,22 @@ extension AppStore {
                     try await photos.deleteAlbum(albumIdentifier)
                 }
             } catch {
-                _ = try? await repository.saveCharacters([character])
-                try? await repository.replaceCharacterAssignments(
-                    Dictionary(
-                        uniqueKeysWithValues: memberHeadIDs.map {
-                            ($0, Optional(characterID))
-                        }
+                do {
+                    _ = try await repository.saveCharacters([character])
+                } catch {
+                    logRecoveryFailure("캐릭터 레코드 복원", error: error)
+                }
+                do {
+                    try await repository.replaceCharacterAssignments(
+                        Dictionary(
+                            uniqueKeysWithValues: memberHeadIDs.map {
+                                ($0, Optional(characterID))
+                            }
+                        )
                     )
-                )
+                } catch {
+                    logRecoveryFailure("캐릭터 할당 복원", error: error)
+                }
                 throw error
             }
             await reloadPersistedData()
@@ -232,7 +247,11 @@ extension AppStore {
             return false
         } catch {
             errorMessage = "사진 삭제 실패: \(error.localizedDescription)"
-            try? await reconcileDeletedAssets()
+            do {
+                try await reconcileDeletedAssets()
+            } catch {
+                logRecoveryFailure("사진 삭제 상태 조정", error: error)
+            }
             return false
         }
     }

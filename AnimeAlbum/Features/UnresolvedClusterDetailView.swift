@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct UnresolvedClusterDetailView: View {
     let store: AppStore
@@ -17,11 +16,6 @@ struct UnresolvedClusterDetailView: View {
     @State private var retainedHeadIDs: Set<UUID>?
     @State private var isRegisteringCharacter = false
     @State private var hasRequestedDismissal = false
-    private let gridSpacing: CGFloat = 2
-    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
-        columnCount: 3,
-        spacing: 2
-    )
 
     init(store: AppStore, cluster: ClusterResult) {
         self.store = store
@@ -91,42 +85,21 @@ struct UnresolvedClusterDetailView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let preheatTargets = photoGridPreheatTargets(
+            UnresolvedHeadGrid(
+                photos: store.photos,
+                members: members,
+                isSelecting: isSelecting,
                 width: proxy.size.width,
-                displayScale: displayScale
-            )
-            ScrollView {
-                LazyVGrid(
-                    columns: photoGridGeometry.columns,
-                    spacing: gridSpacing
-                ) {
-                    ForEach(members) { head in
-                        let isSelected = selectedHeadIDs.contains(head.id)
-                        UnresolvedHeadThumbnailButton(
-                            photos: store.photos,
-                            head: head,
-                            isSelecting: isSelecting,
-                            isSelected: isSelected,
-                            onToggleSelection: { toggleHeadSelection(head.id) },
-                            onOpen: { image in openPhoto(head, initialImage: image) }
-                        )
-                    }
-                }
-                .scrollTargetLayout()
-                .background {
-                    HorizontalPhotoSelectionInteraction(
-                        isEnabled: isSelecting,
-                        canBegin: { headIndex(at: $0) != nil },
-                        onBegan: updateDragSelection,
-                        onChanged: updateDragSelection,
-                        onEnded: { dragSelectionState = nil }
+                displayScale: displayScale,
+                selectedHeadIDs: $selectedHeadIDs,
+                dragSelectionState: $dragSelectionState,
+                onOpen: { head, image in
+                    photoBrowserRequest = PhotoBrowserRequest(
+                        items: photoBrowserItems,
+                        initialItemID: head.id,
+                        initialImage: image
                     )
                 }
-                .padding(.vertical, gridSpacing)
-            }
-            .preheatPhotoThumbnails(
-                targets: preheatTargets,
-                photos: store.photos
             )
         }
         .scrollDismissesKeyboard(.interactively)
@@ -135,91 +108,40 @@ struct UnresolvedClusterDetailView: View {
         .toolbarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
-            if isSelecting {
-                ToolbarItem(
-                    placement: .topBarLeading
-                ) {
-                    toggleAllSelectionButton
-                }
-            }
-
-            if isSelecting {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(role: .close) {
-                            toggleSelecting()
-                        }
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        selectionModeButton
-                    }
-                }
-            } else {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if suggestedCharacter != nil {
-                        acceptSuggestedCharacterButton
-                    }
-
-                    beginSelectionButton
-                }
-            }
-
-            if #available(iOS 26.0, *) {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    addCharacterButton
-                    moveButton
-
-                    if isSelecting {
-                        splitButton
-                    }
-                }
-
-                ToolbarSpacer(.flexible, placement: .bottomBar)
-
-                if isSelecting {
-                    ToolbarItem(
-                        id: "delete-selected-heads",
-                        placement: .bottomBar
-                    ) {
-                        deleteSelectionButton
-                    }
-                }
-            } else {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    addCharacterButton
-                    moveButton
-
-                    if isSelecting {
-                        splitButton
-                    }
-
-                    Spacer()
-
-                    if isSelecting {
-                        deleteSelectionButton
-                    }
-                }
-            }
-        }
-        .background {
-            PhotoBrowserPresentationHost(
-                photos: store.photos,
-                request: $photoBrowserRequest,
-                actionSheet: { headIDs in
-                    let request = CharacterAssignmentRequest(
-                        headIDs: headIDs,
-                        purpose: .addToExistingAlbum(clusterID: activeClusterID)
-                    )
-                    CharacterAssignmentSheet(
-                        store: store,
-                        request: request
-                    ) {
-                        finishOrganization(removing: request.headIDs)
-                    }
-                }
+            UnresolvedClusterToolbar(
+                isSelecting: isSelecting,
+                areAllHeadsSelected: areAllHeadsSelected,
+                hasHeads: !allHeadIDs.isEmpty,
+                headCount: allHeadIDs.count,
+                hasSuggestedCharacter: suggestedCharacter != nil,
+                hasCharacters: !store.characters.isEmpty,
+                targetHeadIDs: targetHeadIDs,
+                selectedHeadIDs: selectedHeadIDs,
+                isBusy: store.isBusy,
+                isDeleteConfirmationPresented: $isDeleteConfirmationPresented,
+                onToggleAllSelection: toggleAllSelection,
+                onToggleSelecting: toggleSelecting,
+                onAcceptSuggestedCharacter: acceptSuggestedCharacter,
+                onAddCharacter: presentAddCharacterSheet,
+                onMove: presentCharacterPicker,
+                onSplit: splitSelection,
+                onDelete: deleteSelection
             )
-            .frame(width: 0, height: 0)
+        }
+        .photoBrowser(
+            photos: store.photos,
+            request: $photoBrowserRequest
+        ) { headIDs in
+            let request = CharacterAssignmentRequest(
+                headIDs: headIDs,
+                purpose: .addToExistingAlbum(clusterID: activeClusterID)
+            )
+            return CharacterAssignmentSheet(
+                store: store,
+                request: request
+            ) {
+                finishOrganization(removing: request.headIDs)
+            }
         }
         .sheet(item: $characterPickerRequest) { request in
             CharacterAssignmentSheet(
@@ -248,176 +170,10 @@ struct UnresolvedClusterDetailView: View {
         }
     }
 
-    private var toggleAllSelectionButton: some View {
-        Button(areAllHeadsSelected ? "전체 해제" : "전체 선택") {
-            toggleAllSelection()
-        }
-        .disabled(allHeadIDs.isEmpty || store.isBusy)
-    }
-
-    @ViewBuilder
-    private var addCharacterButton: some View {
-        if isAcceptSuggestedCharacterButtonPresented {
-            addCharacterControl
-        } else {
-            addCharacterControl
-                .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private var addCharacterControl: some View {
-        Button(action: presentAddCharacterSheet) {
-            Label(
-                "새로운 캐릭터",
-                systemImage: "person.badge.plus"
-            )
-            .labelStyle(.iconOnly)
-        }
-        .disabled(targetHeadIDs.isEmpty || store.isBusy)
-    }
-
-    private var isAcceptSuggestedCharacterButtonPresented: Bool {
-        !isSelecting && suggestedCharacter != nil
-    }
-
-    private var moveButton: some View {
-        Button(action: presentCharacterPicker) {
-            Label("이동", systemImage: "folder")
-                .labelStyle(.iconOnly)
-        }
-        .disabled(
-            targetHeadIDs.isEmpty
-                || store.characters.isEmpty
-                || store.isBusy
-        )
-    }
-
-    private var splitButton: some View {
-        Button(action: splitSelection) {
-            Label("분할", systemImage: "arrow.trianglehead.branch")
-                .labelStyle(.iconOnly)
-        }
-        .disabled(
-            selectedHeadIDs.isEmpty
-                || allHeadIDs.count < 2
-                || store.isBusy
-        )
-    }
-
-    private var deleteSelectionButton: some View {
-        Button(role: .destructive) {
-            isDeleteConfirmationPresented = true
-        } label: {
-            Label("삭제", systemImage: "trash")
-        }
-        .disabled(selectedHeadIDs.isEmpty || store.isBusy)
-        .confirmationDialog(
-            "선택한 항목을 검토 목록에서 제거할까요?",
-            isPresented: $isDeleteConfirmationPresented,
-            titleVisibility: .visible
-        ) {
-            Button("제거", role: .destructive) {
-                deleteSelection()
-            }
-            Button("취소", role: .cancel) {}
-        }
-    }
-
-    @ViewBuilder
-    private var selectionModeButton: some View {
-        if isSelecting {
-            Button {
-                toggleSelecting()
-            } label: {
-                Label("선택 종료", systemImage: "xmark")
-            }
-        } else {
-            beginSelectionButton
-        }
-    }
-
-    private var beginSelectionButton: some View {
-        Button("선택") {
-            toggleSelecting()
-        }
-        .disabled(allHeadIDs.isEmpty || store.isBusy)
-    }
-
-    private var acceptSuggestedCharacterButton: some View {
-        acceptSuggestedCharacterControl
-            .buttonStyle(.borderedProminent)
-    }
-
-    private var acceptSuggestedCharacterControl: some View {
-        Button(action: acceptSuggestedCharacter) {
-            Label(
-                "제안 수락",
-                systemImage: "person.badge.checkmark"
-            )
-            .labelStyle(.iconOnly)
-        }
-        .disabled(store.isBusy)
-    }
-
     private func toggleSelecting() {
         withAnimation(reduceMotion ? nil : .snappy) {
             isSelecting.toggle()
             selectedHeadIDs.removeAll()
-        }
-    }
-
-    private func updateDragSelection(
-        at location: PhotoGridSelectionLocation
-    ) {
-        guard isSelecting,
-              let currentIndex = headIndex(at: location),
-              let update = PhotoGridDragSelectionState<UUID>.update(
-                existing: dragSelectionState,
-                currentIndex: currentIndex,
-                itemIDs: members.map(\.id),
-                selection: selectedHeadIDs
-              ) else {
-            return
-        }
-        dragSelectionState = update.state
-        guard update.selection != selectedHeadIDs else { return }
-        performWithoutAnimation {
-            selectedHeadIDs = update.selection
-        }
-    }
-
-    private func headIndex(
-        at location: PhotoGridSelectionLocation
-    ) -> Int? {
-        photoGridGeometry.itemIndex(
-            at: location,
-            itemCount: members.count
-        )
-    }
-
-    private func photoGridPreheatTargets(
-        width: CGFloat,
-        displayScale: CGFloat
-    ) -> [PhotoThumbnailPreheatTarget<UUID>] {
-        return members.compactMap { head in
-            PhotoThumbnailPreheatTarget.square(
-                id: head.id,
-                assetIdentifier: head.assetIdentifier,
-                crop: head.box,
-                geometry: photoGridGeometry,
-                containerWidth: width,
-                displayScale: displayScale
-            )
-        }
-    }
-
-    private func toggleHeadSelection(_ headID: UUID) {
-        performWithoutAnimation {
-            if selectedHeadIDs.contains(headID) {
-                selectedHeadIDs.remove(headID)
-            } else {
-                selectedHeadIDs.insert(headID)
-            }
         }
     }
 
@@ -452,14 +208,6 @@ struct UnresolvedClusterDetailView: View {
 
     private func presentCharacterPicker() {
         characterPickerRequest = selectionRequest()
-    }
-
-    private func openPhoto(_ head: HeadDetection, initialImage: UIImage?) {
-        photoBrowserRequest = PhotoBrowserRequest(
-            items: photoBrowserItems,
-            initialItemID: head.id,
-            initialImage: initialImage
-        )
     }
 
     private func selectionRequest() -> CharacterAssignmentRequest {
@@ -559,32 +307,6 @@ struct UnresolvedClusterDetailView: View {
         }
 
         return bestMatch?.cluster
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func suggestedCharacterNavigationTitle(
-        _ suggestedCharacterName: String?
-    ) -> some View {
-        if #available(iOS 26.0, *) {
-            navigationTitle(suggestedCharacterName ?? "")
-                .navigationSubtitle(
-                    suggestedCharacterName == nil ? "" : "제안됨"
-                )
-        } else {
-            navigationTitle(suggestedCharacterName ?? "")
-        }
-    }
-
-    @ViewBuilder
-    func activeTopScrollEdgeEffect() -> some View {
-        if #available(iOS 26.0, *) {
-            scrollEdgeEffectStyle(.automatic, for: .top)
-                .scrollEdgeEffectHidden(false, for: .top)
-        } else {
-            self
-        }
     }
 }
 

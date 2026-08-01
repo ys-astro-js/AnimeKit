@@ -4,7 +4,7 @@ import UIKit
 struct CharacterResultStrip: View {
     let title: String
     let heads: [HeadDetection]
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let onOpen: (HeadDetection, UIImage?) -> Void
     let onChange: (HeadDetection) -> Void
 
@@ -30,7 +30,7 @@ struct CharacterResultStrip: View {
 }
 
 struct ReviewHeadThumbnail: View {
-    let photos: any PhotoLibraryService
+    let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     var count: Int?
     let onOpen: (UIImage?) -> Void
@@ -39,7 +39,7 @@ struct ReviewHeadThumbnail: View {
     @State private var thumbnailImage: UIImage?
 
     init(
-        photos: any PhotoLibraryService,
+        photos: any PhotoThumbnailProviding,
         head: HeadDetection,
         count: Int? = nil,
         onOpen: @escaping (UIImage?) -> Void,

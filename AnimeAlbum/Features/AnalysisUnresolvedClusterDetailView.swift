@@ -61,21 +61,17 @@ struct AnalysisUnresolvedClusterDetailView: View {
         }
         .navigationTitle("검토 필요")
         .navigationBarTitleDisplayMode(.inline)
-        .background {
-            PhotoBrowserPresentationHost(
-                photos: store.photos,
-                request: $photoBrowserRequest,
-                actionSheet: { headIDs in
-                    CharacterAssignmentSheet(
-                        store: store,
-                        request: CharacterAssignmentRequest(
-                            headIDs: headIDs,
-                            purpose: .changeCharacter
-                        )
-                    )
-                }
+        .photoBrowser(
+            photos: store.photos,
+            request: $photoBrowserRequest
+        ) { headIDs in
+            CharacterAssignmentSheet(
+                store: store,
+                request: CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .changeCharacter
+                )
             )
-            .frame(width: 0, height: 0)
         }
     }
 

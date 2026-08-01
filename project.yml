@@ -20,10 +20,16 @@ targets:
       - path: AnimeAlbum
         excludes:
           - Resources/Models/README.md
+      - path: generated
+    preBuildScripts:
+      - name: "[OBX] Update Sourcery Generated Files"
+        script: |
+          "$PODS_ROOT/ObjectBox/generate_sources.sh" -- --output "$PROJECT_DIR/generated/EntityInfo-AnimeAlbum.generated.swift" --model-json "$PROJECT_DIR/model-AnimeAlbum.json"
+        basedOnDependencyAnalysis: false
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AnimeKit
-        PRODUCT_BUNDLE_IDENTIFIER: com.jeonghoshin.AnimeKit
+        PRODUCT_BUNDLE_IDENTIFIER: com.stratocanvas.AnimeKit
         INFOPLIST_FILE: AnimeAlbum/Resources/Info.plist
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO

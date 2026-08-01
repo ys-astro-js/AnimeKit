@@ -273,28 +273,24 @@ extension AppStore {
             return true
         } catch {
             errorMessage = "중복 이미지 병합 실패: \(error.localizedDescription)"
-            try? await reconcileDeletedAssets()
+            do {
+                try await reconcileDeletedAssets()
+            } catch {
+                logRecoveryFailure("중복 이미지 삭제 상태 조정", error: error)
+            }
             return false
         }
     }
 
     func rebuildDerivedIndexes() {
-        headsByID = Dictionary(uniqueKeysWithValues: heads.map { ($0.id, $0) })
-        unresolvedHeads = heads.filter { $0.characterID == nil }
-        headsByCharacterID = Dictionary(
-            grouping: heads.compactMap { head in
-                head.characterID.map { ($0, head) }
-            },
-            by: \.0
-        ).mapValues { $0.map(\.1) }
-        assetsByCharacterID = headsByCharacterID.mapValues { members in
-            CharacterAlbumAsset.groupedPreservingOrder(from: members)
-        }
-        headsByAssetIdentifier = Dictionary(grouping: heads, by: \.assetIdentifier)
-        characterImageCounts = assetsByCharacterID.mapValues(\.count)
-        characterLabelsByID = Dictionary(
-            uniqueKeysWithValues: characters.map { ($0.id, $0.label) }
-        )
+        let indexes = LibraryIndexes(heads: heads, characters: characters)
+        headsByID = indexes.headsByID
+        unresolvedHeads = indexes.unresolvedHeads
+        headsByCharacterID = indexes.headsByCharacterID
+        assetsByCharacterID = indexes.assetsByCharacterID
+        headsByAssetIdentifier = indexes.headsByAssetIdentifier
+        characterImageCounts = indexes.characterImageCounts
+        characterLabelsByID = indexes.characterLabelsByID
         dataRevision &+= 1
     }
 

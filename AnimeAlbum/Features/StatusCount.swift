@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct StatusCount: View {
     let title: String
@@ -15,5 +14,4 @@ struct StatusCount: View {
         }
     }
 }
-
 
