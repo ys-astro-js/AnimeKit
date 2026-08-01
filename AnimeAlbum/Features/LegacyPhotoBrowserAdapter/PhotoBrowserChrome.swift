@@ -14,7 +14,6 @@ final class ReviewPhotoBrowserChromeModel {
     let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
     let onBack: () -> Void
     let onAction: () -> Void
-    let onOpenInPhotos: () -> Void
     let onReanalyze: () -> Void
     let onDelete: (PhotoBrowserDeletionAction) -> Void
 
@@ -25,7 +24,6 @@ final class ReviewPhotoBrowserChromeModel {
         assetActionConfiguration: PhotoBrowserAssetActionConfiguration?,
         onBack: @escaping () -> Void,
         onAction: @escaping () -> Void,
-        onOpenInPhotos: @escaping () -> Void,
         onReanalyze: @escaping () -> Void,
         onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
@@ -35,7 +33,6 @@ final class ReviewPhotoBrowserChromeModel {
         self.assetActionConfiguration = assetActionConfiguration
         self.onBack = onBack
         self.onAction = onAction
-        self.onOpenInPhotos = onOpenInPhotos
         self.onReanalyze = onReanalyze
         self.onDelete = onDelete
     }
@@ -116,7 +113,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         assetActionConfiguration: PhotoBrowserAssetActionConfiguration?,
         onBack: @escaping () -> Void,
         onAction: @escaping () -> Void,
-        onOpenInPhotos: @escaping () -> Void,
         onReanalyze: @escaping () -> Void,
         onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
@@ -127,7 +123,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             assetActionConfiguration: assetActionConfiguration,
             onBack: onBack,
             onAction: onAction,
-            onOpenInPhotos: onOpenInPhotos,
             onReanalyze: onReanalyze,
             onDelete: onDelete
         )
@@ -248,12 +243,6 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func makeMoreItem() -> UIBarButtonItem {
         let menu = UIMenu(children: [
-            UIAction(
-                title: "사진 앱에서 보기",
-                image: UIImage(systemName: "photo")
-            ) { [weak self] _ in
-                self?.model.onOpenInPhotos()
-            },
             UIAction(
                 title: "다시 분석",
                 image: UIImage(systemName: "arrow.clockwise")

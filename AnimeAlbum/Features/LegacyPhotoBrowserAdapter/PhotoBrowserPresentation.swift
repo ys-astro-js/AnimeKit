@@ -350,14 +350,6 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                     }
                 }
             },
-            onOpenInPhotos: { [weak self, weak browser] in
-                guard let item = self?.itemDisplayed(in: browser) else {
-                    return
-                }
-                PhotosAppAssetOpener.open(
-                    assetIdentifier: item.assetIdentifier
-                )
-            },
             onReanalyze: { [weak self, weak browser] in
                 guard let self,
                       let browser,
@@ -478,41 +470,5 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
     ) {
         guard items.indices.contains(index) else { return }
         PhotoBrowserSourceRegistry.shared.source(for: items[index].id)?.isHidden = hidden
-    }
-}
-
-@MainActor
-private enum PhotosAppAssetOpener {
-    static func open(assetIdentifier: String) {
-        guard let url = PhotosAppAssetURL.url(
-            assetIdentifier: assetIdentifier
-        ) else {
-            return
-        }
-        UIApplication.shared.open(url)
-    }
-}
-
-enum PhotosAppAssetURL {
-    static func url(assetIdentifier: String) -> URL? {
-        guard let identifierComponent = assetIdentifier.split(
-            separator: "/",
-            maxSplits: 1
-        ).first,
-              UUID(uuidString: String(identifierComponent)) != nil else {
-            return nil
-        }
-
-        var components = URLComponents()
-        components.scheme = "photos-navigation"
-        components.host = "album"
-        components.queryItems = [
-            URLQueryItem(name: "name", value: "recents"),
-            URLQueryItem(
-                name: "revealassetuuid",
-                value: String(identifierComponent)
-            ),
-        ]
-        return components.url
     }
 }
