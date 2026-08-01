@@ -38,6 +38,22 @@ extension AppStore {
                 selectedHeads.map(\.assetIdentifier)
             )
 
+            if let characterID,
+               var target = characters.first(where: { $0.id == characterID }) {
+                let albumID = try await photos.createOrFetchAlbum(
+                    label: target.label,
+                    knownIdentifier: target.albumIdentifier
+                )
+                try await photos.addAssets(
+                    assetIdentifiers,
+                    toAlbum: albumID
+                )
+                if target.albumIdentifier != albumID {
+                    target.albumIdentifier = albumID
+                    _ = try await repository.saveCharacters([target])
+                }
+            }
+
             try await repository.replaceCharacterAssignments(
                 Dictionary(
                     uniqueKeysWithValues: selectedHeads.map {
@@ -71,19 +87,6 @@ extension AppStore {
         previousCharacterIDs: Set<UInt64>,
         characterID: UInt64?
     ) async throws {
-        if let characterID,
-           var target = characters.first(where: { $0.id == characterID }) {
-            let albumID = try await photos.createOrFetchAlbum(
-                label: target.label,
-                knownIdentifier: target.albumIdentifier
-            )
-            try await photos.addAssets(assetIdentifiers, toAlbum: albumID)
-            if target.albumIdentifier != albumID {
-                target.albumIdentifier = albumID
-                _ = try await repository.saveCharacters([target])
-            }
-        }
-
         for previousID in previousCharacterIDs where previousID != characterID {
             if let previous = characters.first(where: {
                 $0.id == previousID

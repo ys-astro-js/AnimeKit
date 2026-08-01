@@ -444,6 +444,7 @@ struct DeletedAssetTestClusteringService: ClusteringService {
 struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     let existingIdentifiers: Set<String>
     var access: PhotoLibraryAccess = .full
+    var failsAddingAssets = false
 
     func authorizationStatus() async -> PhotoLibraryAccess { access }
     func requestFullAccess() async -> PhotoLibraryAccess { access }
@@ -482,7 +483,11 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     func addAssets(
         _ assetIdentifiers: Set<String>,
         toAlbum identifier: String
-    ) async throws {}
+    ) async throws {
+        if failsAddingAssets {
+            throw AnalysisError.imageUnavailable
+        }
+    }
 
     func removeAssets(
         _ assetIdentifiers: Set<String>,

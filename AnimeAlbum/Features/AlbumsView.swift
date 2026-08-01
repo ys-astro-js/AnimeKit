@@ -63,11 +63,6 @@ struct AlbumsView: View {
                 isAnalysisStatusDismissed = false
             }
         }
-        .onChange(of: store.characterAlbumNavigationRequest) { _, request in
-            guard let request else { return }
-            openCharacterAlbum(request.characterID)
-            store.characterAlbumNavigationRequest = nil
-        }
         .sheet(item: $presentedSheet) { destination in
             switch destination {
             case .analysisStatus(let sourceID):
@@ -241,16 +236,6 @@ struct AlbumsView: View {
         navigationPath.append(
             AlbumsNavigationRoute.unresolvedCluster(clusterID)
         )
-    }
-
-    private func openCharacterAlbum(_ characterID: UInt64) {
-        guard store.characters.contains(where: { $0.id == characterID }) else {
-            return
-        }
-        presentedSheet = nil
-        var path = NavigationPath()
-        path.append(AlbumsNavigationRoute.character(characterID))
-        navigationPath = path
     }
 
     private var showsAnalysisStatus: Bool {

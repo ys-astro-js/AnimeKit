@@ -206,11 +206,10 @@ extension AppStore {
             label,
             among: characters
         ) {
-            errorMessage = nil
-            characterAlbumNavigationRequest = CharacterAlbumNavigationRequest(
-                characterID: existingCharacter.id
+            return await reassignHeads(
+                selectedHeadIDs,
+                to: existingCharacter.id
             )
-            return false
         }
         let members = characterRegistrationMembers(for: selectedHeadIDs)
         guard !members.isEmpty else { return false }

@@ -20,35 +20,70 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
     }
 
-    func testDuplicateCharacterRegistrationRequestsExistingAlbum() async throws {
+    func testDuplicateCharacterRegistrationAssignsHeadsToExistingCharacter() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let character = makeCharacter(
-            id: 7,
-            label: "Existing",
-            embeddingIndex: 0
+        let context = try await makeDuplicateRegistrationContext(
+            directory: directory,
+            failsAddingAssets: false
         )
-        let store = AppStore(
-            inference: DeletedAssetTestInferenceEngine(),
-            clustering: DeletedAssetTestClusteringService(),
-            repository: try ObjectBoxCharacterRepository(directory: directory),
-            photos: DeletedAssetTestPhotoLibrary(existingIdentifiers: [])
+        context.store.errorMessage = "이전 오류"
+        let clusterID = try XCTUnwrap(
+            context.store.unresolvedClusters.first?.id
         )
-        store.characters = [character]
-        store.errorMessage = "이전 오류"
 
-        let didRegister = await store.registerCharacter(
-            headIDs: [],
+        let didRegister = await context.store.registerUnresolvedCluster(
+            clusterID,
+            headIDs: [context.headID],
             label: "  EXISTING  "
         )
 
-        XCTAssertFalse(didRegister)
-        XCTAssertNil(store.errorMessage)
+        XCTAssertTrue(didRegister)
+        XCTAssertNil(context.store.errorMessage)
         XCTAssertEqual(
-            store.characterAlbumNavigationRequest?.characterID,
-            character.id
+            context.store.headsByID[context.headID]?.characterID,
+            context.characterID
         )
+        XCTAssertFalse(
+            context.store.unresolvedHeads.contains { $0.id == context.headID }
+        )
+    }
+
+    func testDuplicateCharacterRegistrationKeepsHeadUnresolvedWhenAlbumAddFails() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let context = try await makeDuplicateRegistrationContext(
+            directory: directory,
+            failsAddingAssets: true
+        )
+        let clusterID = try XCTUnwrap(
+            context.store.unresolvedClusters.first?.id
+        )
+
+        let didRegister = await context.store.registerUnresolvedCluster(
+            clusterID,
+            headIDs: [context.headID],
+            label: "Existing"
+        )
+
+        let snapshot = try await context.repository.snapshot()
+        XCTAssertFalse(didRegister)
+        XCTAssertNil(
+            snapshot.heads.first(where: { $0.id == context.headID })?
+                .characterID
+        )
+        XCTAssertNil(context.store.headsByID[context.headID]?.characterID)
+        XCTAssertTrue(
+            context.store.unresolvedHeads.contains { $0.id == context.headID }
+        )
+        XCTAssertTrue(
+            context.store.unresolvedClusters.contains {
+                $0.headIDs.contains(context.headID)
+            }
+        )
+        XCTAssertNotNil(context.store.errorMessage)
     }
 
     func testUnresolvedClusteringOnlyUsesUnassignedCompleteEmbeddings() {
@@ -254,5 +289,101 @@ final class DomainModelTests: XCTestCase {
                 candidateEmbedding: basisEmbedding(at: 0)
             )
         )
+    }
+
+    private func makeDuplicateRegistrationContext(
+        directory: URL,
+        failsAddingAssets: Bool
+    ) async throws -> (
+        store: AppStore,
+        repository: ObjectBoxCharacterRepository,
+        characterID: UInt64,
+        headID: UUID
+    ) {
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let head = makeHead(
+            assetIdentifier: "new-asset",
+            embedding: basisEmbedding(at: 0)
+        )
+        var character = makeCharacter(
+            id: 0,
+            label: "Existing",
+            embeddingIndex: 0
+        )
+        character.representativeAssetIdentifier = head.assetIdentifier
+        character.representativeHeadID = head.id
+        let savedCharacters = try await repository.saveCharacters([character])
+        let savedCharacter = try XCTUnwrap(savedCharacters.first)
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        let store = AppStore(
+            inference: CharacterRegistrationTestInferenceEngine(),
+            clustering: CharacterRegistrationTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [],
+                failsAddingAssets: failsAddingAssets
+            )
+        )
+        await store.reloadPersistedData()
+        await store.refreshUnresolvedClusters()
+        return (store, repository, savedCharacter.id, head.id)
+    }
+}
+
+private struct CharacterRegistrationTestInferenceEngine: InferenceEngine {
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        throw AnalysisError.imageUnavailable
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(
+            dimension: embeddings.count,
+            values: [Float](
+                repeating: 0,
+                count: embeddings.count * embeddings.count
+            )
+        )
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        throw AnalysisError.imageUnavailable
+    }
+}
+
+private struct CharacterRegistrationTestClusteringService: ClusteringService {
+    func cluster(
+        heads: [HeadDetection],
+        distances: DistanceMatrix
+    ) async throws -> [ClusterResult] {
+        heads.enumerated().map { index, head in
+            ClusterResult(
+                id: index,
+                label: "",
+                headIDs: [head.id],
+                representativeHeadID: head.id,
+                mergedEmbedding: head.embedding
+            )
+        }
     }
 }
