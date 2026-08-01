@@ -158,10 +158,53 @@ extension AppStore {
         }
     }
 
+    func reanalyzeAsset(_ assetIdentifier: String) async {
+        guard access == .full else {
+            errorMessage = AnalysisError.fullPhotoAccessRequired
+                .localizedDescription
+            return
+        }
+        guard !assetIdentifier.isEmpty, !isBusy else { return }
+
+        isSyncing = true
+        errorMessage = nil
+        var shouldRefreshDuplicateImages = false
+        defer {
+            isSyncing = false
+            if shouldRefreshDuplicateImages {
+                scheduleDuplicateImageRefreshAfterPhotoProcessing()
+            }
+            scheduleQueuedSyncIfNeeded()
+        }
+
+        do {
+            try await reconcileDeletedAssets()
+            let assets = try await photos.assets(
+                identifiers: [assetIdentifier]
+            )
+            guard !assets.isEmpty else {
+                throw AnalysisError.imageUnavailable
+            }
+            shouldRefreshDuplicateImages = try await processIncrementalAssets(
+                assets,
+                forceReanalysis: true
+            )
+        } catch {
+            syncLogger.error("사진 다시 분석에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
+            errorMessage = "사진 다시 분석 실패: \(error.localizedDescription)"
+        }
+    }
+
     func processIncrementalAssets(
-        _ assets: [PhotoAssetRecord]
+        _ assets: [PhotoAssetRecord],
+        forceReanalysis: Bool = false
     ) async throws -> Bool {
-        let pending = try await pendingAssets(from: assets)
+        let pending: [PhotoAssetRecord]
+        if forceReanalysis {
+            pending = assets
+        } else {
+            pending = try await pendingAssets(from: assets)
+        }
         syncLogger.info("새 사진 동기화를 시작합니다. pendingCount=\(pending.count)")
         guard !pending.isEmpty else {
             await reloadPersistedData()

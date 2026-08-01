@@ -16,6 +16,8 @@ struct CharacterDetailToolbar: ToolbarContent {
     let onDeleteCharacter: () -> Void
     let onChangeCharacter: () -> Void
     let onDeleteSelection: (SelectionDeletionAction) -> Void
+    private let deletionConfiguration = PhotoBrowserAssetActionConfiguration
+        .characterAlbum
 
     @ToolbarContentBuilder
     var body: some ToolbarContent {
@@ -118,16 +120,19 @@ struct CharacterDetailToolbar: ToolbarContent {
             Label("삭제", systemImage: "trash")
         }
         .confirmationDialog(
-            "이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?",
+            deletionConfiguration.deletionTitle,
             isPresented: $isDeletionConfirmationPresented,
             titleVisibility: .visible
         ) {
-            Button("앨범에서 제거") {
+            Button(deletionConfiguration.removeActionTitle) {
                 onDeleteSelection(.character)
             }
             .disabled(selectedHeadIDs.isEmpty || isBusy)
 
-            Button("삭제", role: .destructive) {
+            Button(
+                deletionConfiguration.deleteActionTitle,
+                role: .destructive
+            ) {
                 onDeleteSelection(.photo)
             }
             .disabled(selectedAssetIdentifiers.isEmpty || isBusy)

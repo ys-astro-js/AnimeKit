@@ -21,12 +21,19 @@ extension View {
     func photoBrowser<ActionContent: View>(
         photos: any PhotoThumbnailProviding,
         request: Binding<PhotoBrowserRequest?>,
+        onReanalyze: @escaping (String) -> Void = { _ in },
+        onDelete: @escaping (
+            PhotoBrowserItem,
+            PhotoBrowserDeletionAction
+        ) -> Void = { _, _ in },
         @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
     ) -> some View {
         background {
             PhotoBrowserPresentationHost(
                 photos: photos,
                 request: request,
+                onReanalyze: onReanalyze,
+                onDelete: onDelete,
                 actionSheet: actionSheet
             )
             .frame(width: 0, height: 0)
@@ -43,6 +50,11 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
         @escaping () -> Void
     ) -> any PhotoBrowserActionSheetPresenting)?
     private let onPerformAction: (Set<UUID>) -> Void
+    private let onReanalyze: (String) -> Void
+    private let onDelete: (
+        PhotoBrowserItem,
+        PhotoBrowserDeletionAction
+    ) -> Void
 
     init(
         photos: any PhotoThumbnailProviding,
@@ -53,11 +65,18 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
         _request = request
         makeActionSheetPresenter = nil
         self.onPerformAction = onPerformAction
+        onReanalyze = { _ in }
+        onDelete = { _, _ in }
     }
 
     init<ActionContent: View>(
         photos: any PhotoThumbnailProviding,
         request: Binding<PhotoBrowserRequest?>,
+        onReanalyze: @escaping (String) -> Void,
+        onDelete: @escaping (
+            PhotoBrowserItem,
+            PhotoBrowserDeletionAction
+        ) -> Void,
         @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
     ) {
         self.photos = photos
@@ -69,6 +88,8 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
             )
         }
         onPerformAction = { _ in }
+        self.onReanalyze = onReanalyze
+        self.onDelete = onDelete
     }
 
     func makeCoordinator() -> Coordinator {
@@ -113,7 +134,9 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
                 photos: parent.photos,
                 request: request,
                 makeActionSheetPresenter: parent.makeActionSheetPresenter,
-                onPerformAction: parent.onPerformAction
+                onPerformAction: parent.onPerformAction,
+                onReanalyze: parent.onReanalyze,
+                onDelete: parent.onDelete
             ) { [weak self] in
                 guard let self else { return }
                 self.presenter = nil
@@ -231,6 +254,11 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         @escaping () -> Void
     ) -> any PhotoBrowserActionSheetPresenting)?
     private let onPerformAction: (Set<UUID>) -> Void
+    private let onReanalyze: (String) -> Void
+    private let onDelete: (
+        PhotoBrowserItem,
+        PhotoBrowserDeletionAction
+    ) -> Void
     private let onDismiss: () -> Void
     private weak var browser: ReviewPhotoBrowserController?
     private var actionSheetPresenter:
@@ -244,6 +272,11 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             @escaping () -> Void
         ) -> any PhotoBrowserActionSheetPresenting)?,
         onPerformAction: @escaping (Set<UUID>) -> Void,
+        onReanalyze: @escaping (String) -> Void,
+        onDelete: @escaping (
+            PhotoBrowserItem,
+            PhotoBrowserDeletionAction
+        ) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.photos = photos
@@ -252,6 +285,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         initialIndex = items.firstIndex { $0.id == request.initialItemID } ?? 0
         self.makeActionSheetPresenter = makeActionSheetPresenter
         self.onPerformAction = onPerformAction
+        self.onReanalyze = onReanalyze
+        self.onDelete = onDelete
         self.onDismiss = onDismiss
     }
 
@@ -286,6 +321,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             labels: items.map(\.title),
             subtitles: items.map(\.subtitle),
             actionConfiguration: request.actionConfiguration,
+            assetActionConfiguration: request.assetActionConfiguration,
             onBack: { [weak browser] in browser?.dismissViewer() },
             onAction: { [weak self, weak browser] in
                 guard let self, let browser else { return }
@@ -313,12 +349,49 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                         self.onPerformAction(item.actionIDs)
                     }
                 }
+            },
+            onOpenInPhotos: { [weak self, weak browser] in
+                guard let item = self?.itemDisplayed(in: browser) else {
+                    return
+                }
+                PhotosAppAssetOpener.open(
+                    assetIdentifier: item.assetIdentifier
+                )
+            },
+            onReanalyze: { [weak self, weak browser] in
+                guard let self,
+                      let browser,
+                      let item = self.itemDisplayed(in: browser) else {
+                    return
+                }
+                browser.dismissViewer {
+                    self.onReanalyze(item.assetIdentifier)
+                }
+            },
+            onDelete: { [weak self, weak browser] action in
+                guard let self,
+                      let browser,
+                      let item = self.itemDisplayed(in: browser) else {
+                    return
+                }
+                browser.dismissViewer {
+                    self.onDelete(item, action)
+                }
             }
         )
         browser.chromeOverlay = chrome
         browser.addOverlay(chrome)
         self.browser = browser
         browser.present(from: viewController)
+    }
+
+    private func itemDisplayed(
+        in browser: JXPhotoBrowserViewController?
+    ) -> PhotoBrowserItem? {
+        guard let browser, items.indices.contains(browser.pageIndex) else {
+            return nil
+        }
+        return items[browser.pageIndex]
     }
 
     func numberOfItems(in browser: JXPhotoBrowserViewController) -> Int {
@@ -405,5 +478,27 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
     ) {
         guard items.indices.contains(index) else { return }
         PhotoBrowserSourceRegistry.shared.source(for: items[index].id)?.isHidden = hidden
+    }
+}
+
+@MainActor
+private enum PhotosAppAssetOpener {
+    static func open(assetIdentifier: String) {
+        guard let identifierComponent = assetIdentifier.split(
+            separator: "/",
+            maxSplits: 1
+        ).first,
+              UUID(uuidString: String(identifierComponent)) != nil else {
+            return
+        }
+
+        var components = URLComponents()
+        components.scheme = "photos-navigation"
+        components.host = "asset"
+        components.queryItems = [
+            URLQueryItem(name: "uuid", value: String(identifierComponent)),
+        ]
+        guard let url = components.url else { return }
+        UIApplication.shared.open(url)
     }
 }

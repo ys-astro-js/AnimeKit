@@ -11,21 +11,33 @@ final class ReviewPhotoBrowserChromeModel {
     let labels: [String]
     let subtitles: [String?]
     let actionConfiguration: PhotoBrowserActionConfiguration
+    let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
     let onBack: () -> Void
     let onAction: () -> Void
+    let onOpenInPhotos: () -> Void
+    let onReanalyze: () -> Void
+    let onDelete: (PhotoBrowserDeletionAction) -> Void
 
     init(
         labels: [String],
         subtitles: [String?],
         actionConfiguration: PhotoBrowserActionConfiguration,
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration?,
         onBack: @escaping () -> Void,
-        onAction: @escaping () -> Void
+        onAction: @escaping () -> Void,
+        onOpenInPhotos: @escaping () -> Void,
+        onReanalyze: @escaping () -> Void,
+        onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
         self.labels = labels
         self.subtitles = subtitles
         self.actionConfiguration = actionConfiguration
+        self.assetActionConfiguration = assetActionConfiguration
         self.onBack = onBack
         self.onAction = onAction
+        self.onOpenInPhotos = onOpenInPhotos
+        self.onReanalyze = onReanalyze
+        self.onDelete = onDelete
     }
 
     var name: String {
@@ -93,21 +105,31 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     private let model: ReviewPhotoBrowserChromeModel
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
+    private let bottomToolbar = UIToolbar()
+    private var deleteItem: UIBarButtonItem?
     private weak var browser: JXPhotoBrowserViewController?
 
     init(
         labels: [String],
         subtitles: [String?],
         actionConfiguration: PhotoBrowserActionConfiguration,
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration?,
         onBack: @escaping () -> Void,
-        onAction: @escaping () -> Void
+        onAction: @escaping () -> Void,
+        onOpenInPhotos: @escaping () -> Void,
+        onReanalyze: @escaping () -> Void,
+        onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
         model = ReviewPhotoBrowserChromeModel(
             labels: labels,
             subtitles: subtitles,
             actionConfiguration: actionConfiguration,
+            assetActionConfiguration: assetActionConfiguration,
             onBack: onBack,
-            onAction: onAction
+            onAction: onAction,
+            onOpenInPhotos: onOpenInPhotos,
+            onReanalyze: onReanalyze,
+            onDelete: onDelete
         )
         super.init(frame: .zero)
         alpha = 0
@@ -148,24 +170,12 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         backItem.accessibilityLabel = "뒤로"
         navigationItem.leftBarButtonItems = [backItem]
 
-        let actionItem: UIBarButtonItem
-        if let systemImage = model.actionConfiguration.systemImage {
-            actionItem = UIBarButtonItem(
-                image: UIImage(systemName: systemImage),
-                style: .plain,
-                target: self,
-                action: #selector(actionTapped)
-            )
+        if model.assetActionConfiguration == nil {
+            navigationItem.rightBarButtonItems = [makePrimaryActionItem()]
         } else {
-            actionItem = UIBarButtonItem(
-                title: model.actionConfiguration.title,
-                style: .plain,
-                target: self,
-                action: #selector(actionTapped)
-            )
+            navigationItem.rightBarButtonItems = [makeMoreItem()]
+            configureBottomToolbar(in: browser)
         }
-        actionItem.accessibilityLabel = model.actionConfiguration.title
-        navigationItem.rightBarButtonItems = [actionItem]
         navigationBar.setItems([navigationItem], animated: false)
 
         addSubview(navigationBar)
@@ -178,6 +188,85 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         browser.view.layoutIfNeeded()
         navigationBar.layoutIfNeeded()
         configureTitle()
+    }
+
+    private func configureBottomToolbar(
+        in browser: JXPhotoBrowserViewController
+    ) {
+        bottomToolbar.translatesAutoresizingMaskIntoConstraints = false
+
+        let primaryItem = makePrimaryActionItem()
+        let deleteItem = UIBarButtonItem(
+            barButtonSystemItem: .trash,
+            target: self,
+            action: #selector(deleteTapped)
+        )
+        deleteItem.accessibilityLabel = "삭제"
+        self.deleteItem = deleteItem
+        bottomToolbar.items = [
+            primaryItem,
+            UIBarButtonItem(
+                barButtonSystemItem: .flexibleSpace,
+                target: nil,
+                action: nil
+            ),
+            deleteItem,
+        ]
+
+        addSubview(bottomToolbar)
+        NSLayoutConstraint.activate([
+            bottomToolbar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottomToolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomToolbar.bottomAnchor.constraint(
+                equalTo: browser.view.safeAreaLayoutGuide.bottomAnchor
+            ),
+        ])
+    }
+
+    private func makePrimaryActionItem() -> UIBarButtonItem {
+        let item: UIBarButtonItem
+        let systemImage = model.assetActionConfiguration?.primarySystemImage
+            ?? model.actionConfiguration.systemImage
+        if let systemImage {
+            item = UIBarButtonItem(
+                image: UIImage(systemName: systemImage),
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped)
+            )
+        } else {
+            item = UIBarButtonItem(
+                title: model.actionConfiguration.title,
+                style: .plain,
+                target: self,
+                action: #selector(actionTapped)
+            )
+        }
+        item.accessibilityLabel = model.actionConfiguration.title
+        return item
+    }
+
+    private func makeMoreItem() -> UIBarButtonItem {
+        let menu = UIMenu(children: [
+            UIAction(
+                title: "사진 앱에서 보기",
+                image: UIImage(systemName: "photo")
+            ) { [weak self] _ in
+                self?.model.onOpenInPhotos()
+            },
+            UIAction(
+                title: "다시 분석",
+                image: UIImage(systemName: "arrow.clockwise")
+            ) { [weak self] _ in
+                self?.model.onReanalyze()
+            },
+        ])
+        let item = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis"),
+            menu: menu
+        )
+        item.accessibilityLabel = "메뉴"
+        return item
     }
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
@@ -225,6 +314,44 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         }
     }
 
+    @objc private func deleteTapped() {
+        guard let configuration = model.assetActionConfiguration else {
+            return
+        }
+        presentDeletionConfirmation(configuration)
+    }
+
+    private func presentDeletionConfirmation(
+        _ configuration: PhotoBrowserAssetActionConfiguration
+    ) {
+        guard let browser, browser.presentedViewController == nil else { return }
+
+        let alert = UIAlertController(
+            title: configuration.deletionTitle,
+            message: nil,
+            preferredStyle: .actionSheet
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: configuration.removeActionTitle,
+                style: .default
+            ) { [weak self] _ in
+                self?.model.onDelete(.removeFromAlbum)
+            }
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: configuration.deleteActionTitle,
+                style: .destructive
+            ) { [weak self] _ in
+                self?.model.onDelete(.deleteFromPhotoLibrary)
+            }
+        )
+        alert.addAction(UIAlertAction(title: "취소", style: .cancel))
+        alert.popoverPresentationController?.barButtonItem = deleteItem
+        browser.present(alert, animated: true)
+    }
+
     private func presentConfirmation(message: String, actionTitle: String) {
         guard let browser, browser.presentedViewController == nil else { return }
 
@@ -261,6 +388,8 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let navigationPoint = convert(point, to: navigationBar)
+        let bottomToolbarPoint = convert(point, to: bottomToolbar)
         return navigationBar.point(inside: navigationPoint, with: event)
+            || bottomToolbar.point(inside: bottomToolbarPoint, with: event)
     }
 }

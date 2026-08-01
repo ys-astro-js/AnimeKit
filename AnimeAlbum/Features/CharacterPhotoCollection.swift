@@ -70,7 +70,8 @@ struct CharacterPhotoCollection: View {
                     photoBrowserRequest = PhotoBrowserRequest(
                         items: photoBrowserItems,
                         initialItemID: asset.sourceHeadID,
-                        initialImage: image
+                        initialImage: image,
+                        assetActionConfiguration: .characterAlbum
                     )
                 }
             }

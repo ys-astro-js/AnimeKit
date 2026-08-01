@@ -62,23 +62,45 @@ struct PhotoBrowserActionConfiguration {
     )
 }
 
+struct PhotoBrowserAssetActionConfiguration {
+    let primarySystemImage: String
+    let deletionTitle: String
+    let removeActionTitle: String
+    let deleteActionTitle: String
+
+    static let characterAlbum = PhotoBrowserAssetActionConfiguration(
+        primarySystemImage: "folder",
+        deletionTitle: "이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?",
+        removeActionTitle: "앨범에서 제거",
+        deleteActionTitle: "삭제"
+    )
+}
+
+enum PhotoBrowserDeletionAction {
+    case removeFromAlbum
+    case deleteFromPhotoLibrary
+}
+
 struct PhotoBrowserRequest: Identifiable {
     let id = UUID()
     let items: [PhotoBrowserItem]
     let initialItemID: UUID
     let initialImage: UIImage?
     let actionConfiguration: PhotoBrowserActionConfiguration
+    let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
 
     init(
         items: [PhotoBrowserItem],
         initialItemID: UUID,
         initialImage: UIImage? = nil,
-        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment
+        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil
     ) {
         self.items = items
         self.initialItemID = initialItemID
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
+        self.assetActionConfiguration = assetActionConfiguration
     }
 
     init(
@@ -88,7 +110,8 @@ struct PhotoBrowserRequest: Identifiable {
         title: (HeadDetection) -> String,
         actionIDs: (HeadDetection) -> Set<UUID> = { [$0.id] },
         transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil },
-        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment
+        actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil
     ) {
         items = heads.map { head in
             PhotoBrowserItem(
@@ -103,6 +126,7 @@ struct PhotoBrowserRequest: Identifiable {
         initialItemID = initialHeadID
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
+        self.assetActionConfiguration = assetActionConfiguration
     }
 }
 

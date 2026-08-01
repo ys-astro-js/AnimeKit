@@ -155,7 +155,9 @@ struct CharacterDetailView: View {
         }
         .photoBrowser(
             photos: store.photos,
-            request: $photoBrowserRequest
+            request: $photoBrowserRequest,
+            onReanalyze: reanalyzeAsset,
+            onDelete: deletePhotoBrowserItem
         ) { headIDs in
             CharacterAssignmentSheet(
                 store: store,
@@ -288,6 +290,30 @@ struct CharacterDetailView: View {
                 if await store.deleteCharacterAssets(assetIdentifiers) {
                     finishSelectionDeletion()
                 }
+            }
+        }
+    }
+
+    private func reanalyzeAsset(_ assetIdentifier: String) {
+        Task {
+            await store.reanalyzeAsset(assetIdentifier)
+        }
+    }
+
+    private func deletePhotoBrowserItem(
+        _ item: PhotoBrowserItem,
+        action: PhotoBrowserDeletionAction
+    ) {
+        switch action {
+        case .removeFromAlbum:
+            Task {
+                _ = await store.reassignHeads(item.actionIDs, to: nil)
+            }
+        case .deleteFromPhotoLibrary:
+            Task {
+                _ = await store.deleteCharacterAssets([
+                    item.assetIdentifier,
+                ])
             }
         }
     }
