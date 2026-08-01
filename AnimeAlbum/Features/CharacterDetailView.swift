@@ -48,10 +48,12 @@ struct CharacterDetailView: View {
     }
 
     private var heroAssetIdentifiers: [String] {
-        let identifiers = memberAssets.map(\.assetIdentifier)
-        return identifiers.isEmpty
-            ? [currentCharacter.representativeAssetIdentifier]
-            : identifiers
+        let thumbnailAssetIdentifier = store.headsByID[
+            currentCharacter.representativeHeadID
+        ]?.assetIdentifier ?? currentCharacter.representativeAssetIdentifier
+        return [thumbnailAssetIdentifier] + memberAssets
+            .map(\.assetIdentifier)
+            .filter { $0 != thumbnailAssetIdentifier }
     }
 
     private var allAssetIdentifiers: Set<String> {
