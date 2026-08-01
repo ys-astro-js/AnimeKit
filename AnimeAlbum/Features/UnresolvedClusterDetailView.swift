@@ -134,23 +134,22 @@ struct UnresolvedClusterDetailView: View {
             request: $photoBrowserRequest,
             onReanalyze: reanalyzeAsset,
             onDelete: deletePhotoBrowserItem
-        ) { headIDs in
+        ) { headIDs, onAssigned in
             let request = CharacterAssignmentRequest(
                 headIDs: headIDs,
                 purpose: .addToExistingAlbum(clusterID: activeClusterID)
             )
             return CharacterAssignmentSheet(
                 store: store,
-                request: request
-            ) {
-                finishOrganization(removing: request.headIDs)
-            }
+                request: request,
+                onAssigned: onAssigned
+            )
         }
         .sheet(item: $characterPickerRequest) { request in
             CharacterAssignmentSheet(
                 store: store,
                 request: request
-            ) {
+            ) { _ in
                 finishOrganization(removing: request.headIDs)
             }
         }
@@ -199,7 +198,7 @@ struct UnresolvedClusterDetailView: View {
                 activeClusterID,
                 headIDs: headIDs,
                 to: characterID
-            ) {
+            ).succeeded {
                 dismissDetail()
             }
         }
@@ -251,30 +250,28 @@ struct UnresolvedClusterDetailView: View {
     private func deletePhotoBrowserItem(
         _ item: PhotoBrowserItem,
         action: PhotoBrowserDeletionAction
-    ) {
+    ) async -> Bool {
         guard case .removeFromReview = action else {
             assertionFailure("검토 필요 화면에서는 검토 목록 제거만 지원합니다.")
-            return
+            return false
         }
-        Task {
-            _ = await store.deleteUnresolvedHeads([item.id])
-        }
+        return await store.deleteUnresolvedHeads([item.id])
     }
 
     private func registerCluster(label: String) async -> Bool {
         let headIDs = targetHeadIDs
         let clusterID = activeClusterID
         isRegisteringCharacter = true
-        let didRegister = await store.registerUnresolvedCluster(
+        let result = await store.registerUnresolvedCluster(
             clusterID,
             headIDs: headIDs,
             label: label
         )
         isRegisteringCharacter = false
-        if didRegister {
+        if result.succeeded {
             finishOrganization(removing: headIDs)
         }
-        return didRegister
+        return result.succeeded
     }
 
     private func finishOrganization(removing processedHeadIDs: Set<UUID>) {

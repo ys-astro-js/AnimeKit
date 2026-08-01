@@ -6,6 +6,20 @@
     {
       "layers" : [
         {
+          "fill" : {
+            "automatic-gradient" : "extended-srgb:1.00000,0.80000,0.00000,1.00000"
+          },
+          "image-name" : "Frame 8 2.png",
+          "name" : "Frame 8 2",
+          "position" : {
+            "scale" : 0.92,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
           "blend-mode" : "normal",
           "fill-specializations" : [
             {
@@ -20,6 +34,7 @@
               }
             }
           ],
+          "hidden" : true,
           "image-name" : "Frame 8.png",
           "name" : "Frame 8",
           "position" : {

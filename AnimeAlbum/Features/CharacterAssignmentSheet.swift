@@ -4,7 +4,7 @@ struct CharacterAssignmentSheet: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
     let request: CharacterAssignmentRequest
-    var onAssigned: () -> Void = {}
+    var onAssigned: (Set<UUID>) -> Void = { _ in }
     @State private var isSaving = false
     @State private var assigningCharacterID: UInt64?
     @State private var sortOrder = CharacterListSortOrder.similarity
@@ -165,7 +165,7 @@ struct CharacterAssignmentSheet: View {
         isSaving = true
         assigningCharacterID = characterID
         Task {
-            let didAssign: Bool
+            let result: HeadAssignmentMutationResult
             switch request.purpose {
             case let .addToExistingAlbum(clusterID):
                 guard let characterID else {
@@ -173,22 +173,25 @@ struct CharacterAssignmentSheet: View {
                     assigningCharacterID = nil
                     return
                 }
-                didAssign = await store.assignUnresolvedCluster(
+                result = await store.assignUnresolvedCluster(
                     clusterID,
                     headIDs: request.headIDs,
                     to: characterID
                 )
             case .changeCharacter:
-                didAssign = await store.reassignHeads(
+                result = await store.reassignHeads(
                     request.headIDs,
                     to: characterID
                 )
             }
 
-            if didAssign {
+            switch result {
+            case let .changed(changedHeadIDs):
                 dismiss()
-                onAssigned()
-            } else {
+                onAssigned(changedHeadIDs)
+            case .unchanged:
+                dismiss()
+            case .failed:
                 isSaving = false
                 assigningCharacterID = nil
             }
@@ -197,27 +200,32 @@ struct CharacterAssignmentSheet: View {
 
     private func registerCharacter(label: String) async -> Bool {
         isSaving = true
-        let didRegister: Bool
+        let result: HeadAssignmentMutationResult
         switch request.purpose {
         case let .addToExistingAlbum(clusterID):
-            didRegister = await store.registerUnresolvedCluster(
+            result = await store.registerUnresolvedCluster(
                 clusterID,
                 headIDs: request.headIDs,
                 label: label
             )
         case .changeCharacter:
-            didRegister = await store.registerCharacter(
+            result = await store.registerCharacter(
                 headIDs: request.headIDs,
                 label: label
             )
         }
 
-        if didRegister {
+        switch result {
+        case let .changed(changedHeadIDs):
             dismiss()
-            onAssigned()
-        } else {
+            onAssigned(changedHeadIDs)
+            return true
+        case .unchanged:
+            dismiss()
+            return true
+        case .failed:
             isSaving = false
+            return false
         }
-        return didRegister
     }
 }

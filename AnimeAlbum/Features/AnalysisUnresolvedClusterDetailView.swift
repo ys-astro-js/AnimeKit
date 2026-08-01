@@ -72,13 +72,14 @@ struct AnalysisUnresolvedClusterDetailView: View {
             request: $photoBrowserRequest,
             onReanalyze: reanalyzeAsset,
             onDelete: deletePhotoBrowserItem
-        ) { headIDs in
+        ) { headIDs, onAssigned in
             CharacterAssignmentSheet(
                 store: store,
                 request: CharacterAssignmentRequest(
                     headIDs: headIDs,
                     purpose: .changeCharacter
-                )
+                ),
+                onAssigned: onAssigned
             )
         }
     }
@@ -93,16 +94,16 @@ struct AnalysisUnresolvedClusterDetailView: View {
     private func deletePhotoBrowserItem(
         _ item: PhotoBrowserItem,
         action: PhotoBrowserDeletionAction
-    ) {
+    ) async -> Bool {
         guard case .removeFromReview = action else {
             assertionFailure("검토 필요 화면에서는 검토 목록 제거만 지원합니다.")
-            return
+            return false
         }
-        Task {
-            if await store.deleteUnresolvedHeads([item.id]) {
-                removedHeadIDs.insert(item.id)
-            }
+        guard await store.deleteUnresolvedHeads([item.id]) else {
+            return false
         }
+        removedHeadIDs.insert(item.id)
+        return true
     }
 
     private func photoGridPreheatTargets(

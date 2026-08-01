@@ -8,8 +8,8 @@ import UIKit
 final class ReviewPhotoBrowserChromeModel {
     var pageIndex = 0
     var isVisible = true
-    let labels: [String]
-    let subtitles: [String?]
+    var labels: [String]
+    var subtitles: [String?]
     let actionConfiguration: PhotoBrowserActionConfiguration
     let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
     let onBack: () -> Void
@@ -260,6 +260,20 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
         updateTitle(for: pageIndex)
+    }
+
+    func removeItems(at indices: IndexSet) {
+        guard indices.allSatisfy({
+            model.labels.indices.contains($0)
+                && model.subtitles.indices.contains($0)
+        }) else {
+            assertionFailure("사진 브라우저 제목과 제거 대상이 일치하지 않습니다.")
+            return
+        }
+        for index in indices.reversed() {
+            model.labels.remove(at: index)
+            model.subtitles.remove(at: index)
+        }
     }
 
     func didChangedPageIndex(_ index: Int) {

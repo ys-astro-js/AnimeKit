@@ -8,15 +8,17 @@ extension AppStore {
         _ clusterID: Int,
         headIDs selectedHeadIDs: Set<UUID>,
         to characterID: UInt64
-    ) async -> Bool {
+    ) async -> HeadAssignmentMutationResult {
         guard !isBusy,
               let cluster = unresolvedClusters.first(where: { $0.id == clusterID }),
-              var character = characters.first(where: { $0.id == characterID }) else { return false }
+              var character = characters.first(where: { $0.id == characterID }) else {
+            return .failed
+        }
         let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
         let members = heads.filter {
             headIDs.contains($0.id) && $0.characterID == nil
         }
-        guard !members.isEmpty else { return false }
+        guard !members.isEmpty else { return .failed }
 
         isUpdatingUnresolved = true
         errorMessage = nil
@@ -46,10 +48,10 @@ extension AppStore {
             try await refreshCharacter(characterID)
             await reloadPersistedData()
             await refreshUnresolvedClusters()
-            return true
+            return .changed(Set(members.map(\.id)))
         } catch {
             errorMessage = error.localizedDescription
-            return false
+            return .failed
         }
     }
 
@@ -180,10 +182,10 @@ extension AppStore {
         _ clusterID: Int,
         headIDs selectedHeadIDs: Set<UUID>,
         label: String
-    ) async -> Bool {
+    ) async -> HeadAssignmentMutationResult {
         guard let cluster = unresolvedClusters.first(where: {
             $0.id == clusterID
-        }) else { return false }
+        }) else { return .failed }
         let headIDs = Set(cluster.headIDs).intersection(selectedHeadIDs)
         let unresolvedHeadIDs = Set(
             heads.lazy
@@ -199,9 +201,9 @@ extension AppStore {
     func registerCharacter(
         headIDs selectedHeadIDs: Set<UUID>,
         label: String
-    ) async -> Bool {
+    ) async -> HeadAssignmentMutationResult {
         let label = CharacterRecord.normalizedLabel(label)
-        guard !isBusy, !label.isEmpty else { return false }
+        guard !isBusy, !label.isEmpty else { return .failed }
         if let existingCharacter = CharacterRecord.matchingLabel(
             label,
             among: characters
@@ -212,7 +214,7 @@ extension AppStore {
             )
         }
         let members = characterRegistrationMembers(for: selectedHeadIDs)
-        guard !members.isEmpty else { return false }
+        guard !members.isEmpty else { return .failed }
 
         isUpdatingUnresolved = true
         errorMessage = nil
@@ -225,7 +227,7 @@ extension AppStore {
             let assetIdentifiers = Set(members.map(\.assetIdentifier))
             guard let representative = try await representativeHead(in: members)
             else {
-                return false
+                return .failed
             }
             let albumID = try await photos.createOrFetchAlbum(
                 label: label,
@@ -258,12 +260,12 @@ extension AppStore {
                 previousCharacterIDs: previousCharacterIDs,
                 characterID: character.id
             )
-            return true
+            return .changed(Set(members.map(\.id)))
         } catch {
             errorMessage = error.localizedDescription
             await reloadPersistedData()
             await refreshUnresolvedClusters()
-            return false
+            return .failed
         }
     }
 

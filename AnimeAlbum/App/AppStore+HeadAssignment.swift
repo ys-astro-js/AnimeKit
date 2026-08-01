@@ -2,6 +2,26 @@ import Foundation
 import OSLog
 import UIKit
 
+enum HeadAssignmentMutationResult: Equatable {
+    case changed(Set<UUID>)
+    case unchanged
+    case failed
+
+    var succeeded: Bool {
+        if case .failed = self {
+            return false
+        }
+        return true
+    }
+
+    var didChange: Bool {
+        if case .changed = self {
+            return true
+        }
+        return false
+    }
+}
+
 @MainActor
 extension AppStore {
     func reassignHead(_ headID: UUID, to characterID: UInt64?) async {
@@ -11,16 +31,16 @@ extension AppStore {
     func reassignHeads(
         _ headIDs: Set<UUID>,
         to characterID: UInt64?
-    ) async -> Bool {
-        guard !isBusy, !headIDs.isEmpty else { return false }
+    ) async -> HeadAssignmentMutationResult {
+        guard !isBusy, !headIDs.isEmpty else { return .failed }
         if let characterID,
            !characters.contains(where: { $0.id == characterID }) {
-            return false
+            return .failed
         }
         let selectedHeads = heads.filter { headIDs.contains($0.id) }
-        guard !selectedHeads.isEmpty else { return false }
+        guard !selectedHeads.isEmpty else { return .failed }
         if selectedHeads.allSatisfy({ $0.characterID == characterID }) {
-            return true
+            return .unchanged
         }
 
         isUpdatingUnresolved = true
@@ -73,12 +93,12 @@ extension AppStore {
                 previousCharacterIDs: previousCharacterIDs,
                 characterID: characterID
             )
-            return true
+            return .changed(Set(selectedHeads.map(\.id)))
         } catch {
             errorMessage = error.localizedDescription
             await reloadPersistedData()
             await refreshUnresolvedClusters()
-            return false
+            return .failed
         }
     }
 

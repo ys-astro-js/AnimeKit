@@ -25,8 +25,11 @@ extension View {
         onDelete: @escaping (
             PhotoBrowserItem,
             PhotoBrowserDeletionAction
-        ) -> Void = { _, _ in },
-        @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
+        ) async -> Bool = { _, _ in false },
+        @ViewBuilder actionSheet: @escaping (
+            Set<UUID>,
+            @escaping (Set<UUID>) -> Void
+        ) -> ActionContent
     ) -> some View {
         background {
             PhotoBrowserPresentationHost(
@@ -47,6 +50,7 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     @Binding var request: PhotoBrowserRequest?
     private let makeActionSheetPresenter: ((
         Set<UUID>,
+        @escaping (Set<UUID>) -> Void,
         @escaping () -> Void
     ) -> any PhotoBrowserActionSheetPresenting)?
     private let onPerformAction: (Set<UUID>) -> Void
@@ -54,7 +58,7 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     private let onDelete: (
         PhotoBrowserItem,
         PhotoBrowserDeletionAction
-    ) -> Void
+    ) async -> Bool
 
     init(
         photos: any PhotoThumbnailProviding,
@@ -66,7 +70,7 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
         makeActionSheetPresenter = nil
         self.onPerformAction = onPerformAction
         onReanalyze = { _ in }
-        onDelete = { _, _ in }
+        onDelete = { _, _ in false }
     }
 
     init<ActionContent: View>(
@@ -76,14 +80,17 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
         onDelete: @escaping (
             PhotoBrowserItem,
             PhotoBrowserDeletionAction
-        ) -> Void,
-        @ViewBuilder actionSheet: @escaping (Set<UUID>) -> ActionContent
+        ) async -> Bool,
+        @ViewBuilder actionSheet: @escaping (
+            Set<UUID>,
+            @escaping (Set<UUID>) -> Void
+        ) -> ActionContent
     ) {
         self.photos = photos
         _request = request
-        makeActionSheetPresenter = { headIDs, onDismiss in
+        makeActionSheetPresenter = { headIDs, onAssigned, onDismiss in
             PhotoBrowserActionSheetPresenter(
-                content: actionSheet(headIDs),
+                content: actionSheet(headIDs, onAssigned),
                 onDismiss: onDismiss
             )
         }
@@ -243,14 +250,88 @@ private struct PhotoBrowserActionSheetPresentation<Content: View>: View {
     }
 }
 
+struct PhotoBrowserItemRemovalPlan {
+    let removedIndices: IndexSet
+    let removedItemIDs: Set<UUID>
+    let targetItem: PhotoBrowserItem?
+    let targetIndex: Int
+
+    static func assignment(
+        items: [PhotoBrowserItem],
+        changedHeadIDs: Set<UUID>,
+        currentItemID: UUID
+    ) -> Self? {
+        let itemIDs = Set(
+            items.lazy
+                .filter { !$0.actionIDs.isDisjoint(with: changedHeadIDs) }
+                .map(\.id)
+        )
+        return Self(
+            items: items,
+            removingItemIDs: itemIDs,
+            currentItemID: currentItemID
+        )
+    }
+
+    static func deletion(
+        items: [PhotoBrowserItem],
+        currentItemID: UUID
+    ) -> Self? {
+        Self(
+            items: items,
+            removingItemIDs: [currentItemID],
+            currentItemID: currentItemID
+        )
+    }
+
+    private init?(
+        items: [PhotoBrowserItem],
+        removingItemIDs: Set<UUID>,
+        currentItemID: UUID
+    ) {
+        guard let currentIndex = items.firstIndex(where: {
+            $0.id == currentItemID
+        }) else { return nil }
+
+        let removedIndices = IndexSet(
+            items.indices.filter { removingItemIDs.contains(items[$0].id) }
+        )
+        guard removedIndices.contains(currentIndex) else { return nil }
+
+        let remainingIndices = items.indices.filter {
+            !removedIndices.contains($0)
+        }
+        let targetOriginalIndex = remainingIndices.last { $0 < currentIndex }
+            ?? remainingIndices.first { $0 > currentIndex }
+
+        self.removedIndices = removedIndices
+        self.removedItemIDs = Set(removedIndices.map { items[$0].id })
+        targetItem = targetOriginalIndex.map { items[$0] }
+        targetIndex = targetOriginalIndex.flatMap {
+            remainingIndices.firstIndex(of: $0)
+        } ?? 0
+    }
+}
+
 @MainActor
 final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowserDelegate {
+    private struct PendingCharacterChange {
+        let itemID: UUID
+        let changedHeadIDs: Set<UUID>
+    }
+
+    private enum LoadedImageCachePolicy {
+        static let countLimit = 3
+        static let totalCostLimit = 64 * 1_024 * 1_024
+    }
+
     private let photos: any PhotoThumbnailProviding
     private let request: PhotoBrowserRequest
-    private let items: [PhotoBrowserItem]
+    private var items: [PhotoBrowserItem]
     private let initialIndex: Int
     private let makeActionSheetPresenter: ((
         Set<UUID>,
+        @escaping (Set<UUID>) -> Void,
         @escaping () -> Void
     ) -> any PhotoBrowserActionSheetPresenting)?
     private let onPerformAction: (Set<UUID>) -> Void
@@ -258,17 +339,26 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
     private let onDelete: (
         PhotoBrowserItem,
         PhotoBrowserDeletionAction
-    ) -> Void
+    ) async -> Bool
     private let onDismiss: () -> Void
     private weak var browser: ReviewPhotoBrowserController?
     private var actionSheetPresenter:
         (any PhotoBrowserActionSheetPresenting)?
+    private let loadedImageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = LoadedImageCachePolicy.countLimit
+        cache.totalCostLimit = LoadedImageCachePolicy.totalCostLimit
+        return cache
+    }()
+    private var pendingCharacterChange: PendingCharacterChange?
+    private var isPerformingItemAction = false
 
     fileprivate init(
         photos: any PhotoThumbnailProviding,
         request: PhotoBrowserRequest,
         makeActionSheetPresenter: ((
             Set<UUID>,
+            @escaping (Set<UUID>) -> Void,
             @escaping () -> Void
         ) -> any PhotoBrowserActionSheetPresenting)?,
         onPerformAction: @escaping (Set<UUID>) -> Void,
@@ -276,7 +366,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         onDelete: @escaping (
             PhotoBrowserItem,
             PhotoBrowserDeletionAction
-        ) -> Void,
+        ) async -> Bool,
         onDismiss: @escaping () -> Void
     ) {
         self.photos = photos
@@ -288,6 +378,10 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         self.onReanalyze = onReanalyze
         self.onDelete = onDelete
         self.onDismiss = onDismiss
+        super.init()
+        if let initialImage = request.initialImage {
+            cacheLoadedImage(initialImage, for: request.initialItemID)
+        }
     }
 
     func present(from viewController: UIViewController) {
@@ -304,9 +398,11 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         browser.isLoopingEnabled = false
         browser.itemSpacing = 0
         browser.isDismissGestureEnabled = false
-        browser.transitionCropRect = { [items] index in
-            guard items.indices.contains(index) else { return nil }
-            return items[index].transitionCropRect
+        browser.transitionCropRect = { [weak self] index in
+            guard let self, self.items.indices.contains(index) else {
+                return nil
+            }
+            return self.items[index].transitionCropRect
         }
         browser.onDismissProgress = { [weak browser] progress in
             browser?.chromeOverlay?.setDismissProgress(progress)
@@ -331,11 +427,33 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                 switch self.request.actionConfiguration.behavior {
                 case .immediate:
                     guard browser.presentedViewController == nil,
-                          self.actionSheetPresenter == nil else { return }
+                          self.actionSheetPresenter == nil,
+                          !self.isPerformingItemAction else { return }
                     if let actionSheetPresenter = self.makeActionSheetPresenter?(
                         item.actionIDs,
+                        { [weak self] changedHeadIDs in
+                            self?.pendingCharacterChange = PendingCharacterChange(
+                                itemID: item.id,
+                                changedHeadIDs: changedHeadIDs
+                            )
+                        },
                         { [weak self] in
-                            self?.actionSheetPresenter = nil
+                            guard let self else { return }
+                            self.actionSheetPresenter = nil
+                            guard let pendingCharacterChange,
+                                  pendingCharacterChange.itemID == item.id else {
+                                return
+                            }
+                            self.pendingCharacterChange = nil
+                            guard let plan = PhotoBrowserItemRemovalPlan.assignment(
+                                items: self.items,
+                                changedHeadIDs: pendingCharacterChange.changedHeadIDs,
+                                currentItemID: item.id
+                            ) else { return }
+                            self.removeItems(
+                                using: plan,
+                                style: .characterChange
+                            )
                         }
                     ) {
                         self.actionSheetPresenter = actionSheetPresenter
@@ -360,14 +478,30 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                     self.onReanalyze(item.assetIdentifier)
                 }
             },
-            onDelete: { [weak self, weak browser] action in
+            onDelete: { [weak self] action in
                 guard let self,
-                      let browser,
-                      let item = self.itemDisplayed(in: browser) else {
+                      let item = self.itemDisplayed(in: self.browser) else {
                     return
                 }
-                browser.dismissViewer {
-                    self.onDelete(item, action)
+                guard !self.isPerformingItemAction else { return }
+                self.isPerformingItemAction = true
+                self.browser?.setItemActionInteractionEnabled(false)
+                Task { [weak self] in
+                    guard let self else { return }
+                    guard await self.onDelete(item, action) else {
+                        self.isPerformingItemAction = false
+                        self.browser?.setItemActionInteractionEnabled(true)
+                        return
+                    }
+                    guard let plan = PhotoBrowserItemRemovalPlan.deletion(
+                        items: self.items,
+                        currentItemID: item.id
+                    ) else {
+                        self.isPerformingItemAction = false
+                        self.browser?.setItemActionInteractionEnabled(true)
+                        return
+                    }
+                    self.removeItems(using: plan, style: .deletion)
                 }
             }
         )
@@ -375,6 +509,102 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         browser.addOverlay(chrome)
         self.browser = browser
         browser.present(from: viewController)
+    }
+
+    private func removeItems(
+        using plan: PhotoBrowserItemRemovalPlan,
+        style: ReviewPhotoBrowserItemTransitionStyle
+    ) {
+        guard let browser else {
+            isPerformingItemAction = false
+            return
+        }
+        isPerformingItemAction = true
+        browser.setItemActionInteractionEnabled(false)
+
+        Task { [weak self, weak browser] in
+            guard let self, let browser else { return }
+            let targetImage = await self.image(
+                for: plan.targetItem,
+                in: browser
+            )
+            guard plan.removedIndices.allSatisfy({ index in
+                self.items.indices.contains(index)
+                    && plan.removedItemIDs.contains(self.items[index].id)
+            }) else {
+                self.isPerformingItemAction = false
+                browser.setItemActionInteractionEnabled(true)
+                return
+            }
+
+            browser.performItemRemovalTransition(
+                style: style,
+                targetImage: targetImage,
+                updates: { [weak self, weak browser] in
+                    guard let self, let browser else { return }
+                    for index in plan.removedIndices.reversed() {
+                        self.removeLoadedImage(for: self.items[index].id)
+                        self.items.remove(at: index)
+                    }
+                    browser.chromeOverlay?.removeItems(
+                        at: plan.removedIndices
+                    )
+                    browser.initialIndex = plan.targetIndex
+                    browser.reloadData(preservingCurrentPage: false)
+                },
+                completion: { [weak self, weak browser] in
+                    guard let self, let browser else { return }
+                    self.isPerformingItemAction = false
+                    if self.items.isEmpty {
+                        browser.dismissViewer(animated: false)
+                    }
+                }
+            )
+        }
+    }
+
+    private func image(
+        for item: PhotoBrowserItem?,
+        in browser: JXPhotoBrowserViewController
+    ) async -> UIImage? {
+        guard let item else { return nil }
+        if let image = loadedImage(for: item.id) {
+            return image
+        }
+        guard let thumbnailRequest = PhotoThumbnailRequest(
+            assetIdentifier: item.assetIdentifier,
+            viewSize: browser.view.bounds.size,
+            displayScale: browser.traitCollection.displayScale
+        ) else {
+            return nil
+        }
+        let image = await photos.thumbnail(
+            for: thumbnailRequest.assetIdentifier,
+            size: thumbnailRequest.size
+        )
+        if let image {
+            cacheLoadedImage(image, for: item.id)
+        }
+        return image
+    }
+
+    private func loadedImage(for itemID: UUID) -> UIImage? {
+        loadedImageCache.object(forKey: itemID.uuidString as NSString)
+    }
+
+    private func cacheLoadedImage(_ image: UIImage, for itemID: UUID) {
+        let cost = image.cgImage.map {
+            $0.bytesPerRow * $0.height
+        } ?? 0
+        loadedImageCache.setObject(
+            image,
+            forKey: itemID.uuidString as NSString,
+            cost: cost
+        )
+    }
+
+    private func removeLoadedImage(for itemID: UUID) {
+        loadedImageCache.removeObject(forKey: itemID.uuidString as NSString)
     }
 
     private func itemDisplayed(
@@ -426,9 +656,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
             over: cell.scrollView
         )
-        cell.imageView.image = item.id == request.initialItemID
-            ? request.initialImage
-            : nil
+        cell.imageView.image = loadedImage(for: item.id)
         guard let thumbnailRequest = PhotoThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             viewSize: browser.view.bounds.size,
@@ -436,12 +664,13 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         ) else {
             return
         }
-        cell.loadTask = Task { [weak cell, photos] in
+        cell.loadTask = Task { [weak self, weak cell, photos] in
             let image = await photos.thumbnail(
                 for: thumbnailRequest.assetIdentifier,
                 size: thumbnailRequest.size
             )
             guard !Task.isCancelled, let image else { return }
+            self?.cacheLoadedImage(image, for: item.id)
             cell?.imageView.image = image
             cell?.setNeedsLayout()
         }

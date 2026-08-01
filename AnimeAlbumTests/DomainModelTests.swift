@@ -5,6 +5,59 @@ import XCTest
 
 @MainActor
 final class DomainModelTests: XCTestCase {
+    func testReassignHeadsDistinguishesChangeFromNoOp() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let context = try await makeDuplicateRegistrationContext(
+            directory: directory,
+            failsAddingAssets: false
+        )
+
+        let changed = await context.store.reassignHeads(
+            [context.headID],
+            to: context.characterID
+        )
+        let unchanged = await context.store.reassignHeads(
+            [context.headID],
+            to: context.characterID
+        )
+
+        XCTAssertEqual(changed, .changed([context.headID]))
+        XCTAssertEqual(unchanged, .unchanged)
+    }
+
+    func testAssignmentRemovalPlanRemovesEveryAffectedItem() throws {
+        let firstHeadID = UUID()
+        let secondHeadID = UUID()
+        let firstItemID = UUID()
+        let secondItemID = UUID()
+        let changedHeadIDs: Set<UUID> = [firstHeadID, secondHeadID]
+        let items = [
+            makePhotoBrowserItem(
+                id: firstItemID,
+                actionIDs: changedHeadIDs
+            ),
+            makePhotoBrowserItem(
+                id: secondItemID,
+                actionIDs: changedHeadIDs
+            ),
+        ]
+
+        let plan = try XCTUnwrap(
+            PhotoBrowserItemRemovalPlan.assignment(
+                items: items,
+                changedHeadIDs: changedHeadIDs,
+                currentItemID: firstItemID
+            )
+        )
+
+        XCTAssertEqual(plan.removedIndices, IndexSet(integersIn: 0..<2))
+        XCTAssertEqual(plan.removedItemIDs, [firstItemID, secondItemID])
+        XCTAssertNil(plan.targetItem)
+        XCTAssertEqual(plan.targetIndex, 0)
+    }
+
     func testNormalizedBoxPaddingClampsToImage() {
         let box = NormalizedBox(minX: 0.02, minY: 0.02, maxX: 0.5, maxY: 0.5).padded(by: 0.1)
         XCTAssertEqual(box.minX, 0)
@@ -33,13 +86,13 @@ final class DomainModelTests: XCTestCase {
             context.store.unresolvedClusters.first?.id
         )
 
-        let didRegister = await context.store.registerUnresolvedCluster(
+        let result = await context.store.registerUnresolvedCluster(
             clusterID,
             headIDs: [context.headID],
             label: "  EXISTING  "
         )
 
-        XCTAssertTrue(didRegister)
+        XCTAssertTrue(result.succeeded)
         XCTAssertNil(context.store.errorMessage)
         XCTAssertEqual(
             context.store.headsByID[context.headID]?.characterID,
@@ -62,14 +115,14 @@ final class DomainModelTests: XCTestCase {
             context.store.unresolvedClusters.first?.id
         )
 
-        let didRegister = await context.store.registerUnresolvedCluster(
+        let result = await context.store.registerUnresolvedCluster(
             clusterID,
             headIDs: [context.headID],
             label: "Existing"
         )
 
         let snapshot = try await context.repository.snapshot()
-        XCTAssertFalse(didRegister)
+        XCTAssertFalse(result.succeeded)
         XCTAssertNil(
             snapshot.heads.first(where: { $0.id == context.headID })?
                 .characterID
@@ -410,6 +463,20 @@ final class DomainModelTests: XCTestCase {
         await store.reloadPersistedData()
         await store.refreshUnresolvedClusters()
         return (store, repository, savedCharacter.id, head.id)
+    }
+
+    private func makePhotoBrowserItem(
+        id: UUID,
+        actionIDs: Set<UUID>
+    ) -> PhotoBrowserItem {
+        PhotoBrowserItem(
+            id: id,
+            assetIdentifier: id.uuidString,
+            title: "Test",
+            actionIDs: actionIDs,
+            annotationHeads: [],
+            transitionCropRect: nil
+        )
     }
 }
 

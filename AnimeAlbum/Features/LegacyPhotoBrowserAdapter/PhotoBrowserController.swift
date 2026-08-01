@@ -1,9 +1,31 @@
 @preconcurrency import JXPhotoBrowser
+import CoreImage
 import SwiftUI
 import UIKit
 
+enum ReviewPhotoBrowserItemTransitionStyle {
+    case deletion
+    case characterChange
+}
+
 @MainActor
 final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
+    private enum ItemRemovalMotion {
+        static let transitionDuration: TimeInterval = 0.3
+        static let transitionPhase: Double = 0.5
+        static let transitionFinalAlpha: CGFloat = 0
+        static let incomingSlideDuration: TimeInterval = 0.23
+        static let incomingSlideDampingRatio: CGFloat = 1
+        static let incomingSlideStartProgress = 0.9
+        static let deletionFinalScale: CGFloat = 0.3
+        static let characterChangePreparationScale: CGFloat = 0.72
+        static let characterChangeFinalScale: CGFloat = 0.3
+        static let blurSigmaPixels = 64.0
+        static let blurExpansionSigmaMultiple = 3.0
+    }
+
+    private static let blurContext = CIContext()
+
     weak var chromeOverlay: ReviewPhotoBrowserChromeOverlay?
     var onDismissProgress: ((CGFloat) -> Void)?
     var onDidDismiss: (() -> Void)?
@@ -16,6 +38,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     private var initialImageCenter = CGPoint.zero
     private var clippingStates: [(UIView, Bool)] = []
     private var didNotifyDismiss = false
+    private var isPerformingItemTransition = false
     private(set) var isChromeVisible = true
 
     override var prefersStatusBarHidden: Bool {
@@ -53,13 +76,120 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         ReviewPhotoDismissAnimator()
     }
 
-    func dismissViewer(completion: (() -> Void)? = nil) {
+    func dismissViewer(
+        animated: Bool? = nil,
+        completion: (() -> Void)? = nil
+    ) {
         chromeOverlay?.setVisible(false, animated: false)
-        dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
+        let shouldAnimate = animated ?? !UIAccessibility.isReduceMotionEnabled
+        dismiss(animated: shouldAnimate) { [weak self] in
             self?.restoreInteractionState()
             self?.notifyDidDismiss()
             completion?()
         }
+    }
+
+    func performItemRemovalTransition(
+        style: ReviewPhotoBrowserItemTransitionStyle,
+        targetImage: UIImage?,
+        updates: @escaping () -> Void,
+        completion: @escaping () -> Void
+    ) {
+        guard !isPerformingItemTransition else { return }
+        isPerformingItemTransition = true
+        collectionView.isUserInteractionEnabled = false
+        chromeOverlay?.isUserInteractionEnabled = false
+
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let cell = visibleZoomImageCell(),
+              let outgoingView = cell.imageView.snapshotView(
+                afterScreenUpdates: false
+              ) else {
+            updates()
+            finishItemRemovalTransition()
+            completion()
+            return
+        }
+
+        let transitionContainer = UIView(frame: view.bounds)
+        transitionContainer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        transitionContainer.clipsToBounds = true
+        transitionContainer.isUserInteractionEnabled = false
+
+        let outgoingFrame = cell.imageView.convert(
+            cell.imageView.bounds,
+            to: view
+        )
+        outgoingView.frame = outgoingFrame
+
+        let outgoingOpacityContainer = UIView(frame: transitionContainer.bounds)
+        outgoingOpacityContainer.autoresizingMask = [
+            .flexibleWidth,
+            .flexibleHeight
+        ]
+        outgoingOpacityContainer.isUserInteractionEnabled = false
+        transitionContainer.addSubview(outgoingOpacityContainer)
+
+        let blurredView = makeBlurredImageView(
+            for: cell.imageView,
+            frame: outgoingFrame
+        )
+        blurredView?.alpha = 0
+        outgoingOpacityContainer.addSubview(outgoingView)
+        if let blurredView {
+            outgoingOpacityContainer.addSubview(blurredView)
+        }
+
+        let incomingView = targetImage.map(makeIncomingImageView(for:))
+        if let incomingView {
+            incomingView.transform = CGAffineTransform(
+                translationX: -view.bounds.width,
+                y: 0
+            )
+            transitionContainer.addSubview(incomingView)
+        }
+
+        if let chromeOverlay {
+            view.insertSubview(transitionContainer, belowSubview: chromeOverlay)
+        } else {
+            view.addSubview(transitionContainer)
+        }
+        collectionView.alpha = 0
+
+        switch style {
+        case .deletion:
+            animateDeletion(
+                outgoingOpacityContainer: outgoingOpacityContainer,
+                outgoingView: outgoingView,
+                blurredView: blurredView,
+                incomingView: incomingView
+            ) { [weak self] in
+                self?.completeItemRemovalTransition(
+                    transitionContainer: transitionContainer,
+                    updates: updates,
+                    completion: completion
+                )
+            }
+
+        case .characterChange:
+            animateCharacterChange(
+                outgoingOpacityContainer: outgoingOpacityContainer,
+                outgoingView: outgoingView,
+                blurredView: blurredView,
+                incomingView: incomingView
+            ) { [weak self] in
+                self?.completeItemRemovalTransition(
+                    transitionContainer: transitionContainer,
+                    updates: updates,
+                    completion: completion
+                )
+            }
+        }
+    }
+
+    func setItemActionInteractionEnabled(_ isEnabled: Bool) {
+        collectionView.isUserInteractionEnabled = isEnabled
+        chromeOverlay?.isUserInteractionEnabled = isEnabled && isChromeVisible
     }
 
     func prioritizeDismiss(over scrollView: UIScrollView) {
@@ -161,6 +291,254 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         } completion: { [weak self] _ in
             self?.restoreInteractionState()
         }
+    }
+
+    private func makeIncomingImageView(for image: UIImage) -> UIImageView {
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.frame = aspectFitFrame(
+            imageSize: image.size,
+            container: view.bounds
+        )
+        return imageView
+    }
+
+    private func aspectFitFrame(
+        imageSize: CGSize,
+        container: CGRect
+    ) -> CGRect {
+        guard imageSize.width > 0,
+              imageSize.height > 0,
+              container.width > 0,
+              container.height > 0 else {
+            return .zero
+        }
+        let scale = min(
+            container.width / imageSize.width,
+            container.height / imageSize.height
+        )
+        let size = CGSize(
+            width: imageSize.width * scale,
+            height: imageSize.height * scale
+        )
+        return CGRect(
+            x: container.midX - size.width / 2,
+            y: container.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    private func makeBlurredImageView(
+        for sourceView: UIView,
+        frame: CGRect
+    ) -> UIImageView? {
+        guard sourceView.bounds.width > 0,
+              sourceView.bounds.height > 0 else { return nil }
+
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = traitCollection.displayScale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(
+            size: sourceView.bounds.size,
+            format: format
+        )
+        let sourceImage = renderer.image { context in
+            sourceView.layer.render(in: context.cgContext)
+        }
+        guard let inputImage = CIImage(image: sourceImage) else { return nil }
+
+        let blurExpansionPixels = CGFloat(
+            ItemRemovalMotion.blurSigmaPixels
+                * ItemRemovalMotion.blurExpansionSigmaMultiple
+        )
+        let outputExtent = inputImage.extent.insetBy(
+            dx: -blurExpansionPixels,
+            dy: -blurExpansionPixels
+        )
+        let blurredImage = inputImage.applyingGaussianBlur(
+            sigma: ItemRemovalMotion.blurSigmaPixels
+        )
+        guard let outputImage = Self.blurContext.createCGImage(
+            blurredImage,
+            from: outputExtent
+        ) else { return nil }
+
+        let image = UIImage(
+            cgImage: outputImage,
+            scale: sourceImage.scale,
+            orientation: .up
+        )
+        let imageView = UIImageView(image: image)
+        let blurExpansionPoints = blurExpansionPixels / sourceImage.scale
+        imageView.frame = frame.insetBy(
+            dx: -blurExpansionPoints,
+            dy: -blurExpansionPoints
+        )
+        imageView.contentMode = .scaleToFill
+        imageView.isUserInteractionEnabled = false
+        return imageView
+    }
+
+    private func animateDeletion(
+        outgoingOpacityContainer: UIView,
+        outgoingView: UIView,
+        blurredView: UIView?,
+        incomingView: UIView?,
+        completion: @escaping () -> Void
+    ) {
+        let duration = ItemRemovalMotion.transitionDuration
+        let finalTransform = CGAffineTransform(
+            scaleX: ItemRemovalMotion.deletionFinalScale,
+            y: ItemRemovalMotion.deletionFinalScale
+        )
+        let scaleAnimator = UIViewPropertyAnimator(
+            duration: duration,
+            curve: .easeOut
+        ) {
+            outgoingView.transform = finalTransform
+            blurredView?.transform = finalTransform
+        }
+        let opacityAnimator = UIViewPropertyAnimator(
+            duration: duration,
+            curve: .linear
+        ) {
+            outgoingOpacityContainer.alpha = ItemRemovalMotion.transitionFinalAlpha
+        }
+        let slideAnimator = incomingView.map { incomingView in
+            let animator = UIViewPropertyAnimator(
+                duration: ItemRemovalMotion.incomingSlideDuration,
+                dampingRatio: ItemRemovalMotion.incomingSlideDampingRatio
+            ) {
+                incomingView.transform = .identity
+            }
+            animator.addCompletion { _ in completion() }
+            return animator
+        }
+        let slideDelay = duration
+            * ItemRemovalMotion.incomingSlideStartProgress
+        let blurBlendAnimator = UIViewPropertyAnimator(
+            duration: duration * ItemRemovalMotion.transitionPhase,
+            curve: .linear
+        ) {
+            guard blurredView != nil else { return }
+            outgoingView.alpha = ItemRemovalMotion.transitionFinalAlpha
+            blurredView?.alpha = 1
+        }
+        if slideAnimator == nil {
+            opacityAnimator.addCompletion { _ in completion() }
+        }
+        scaleAnimator.startAnimation()
+        opacityAnimator.startAnimation()
+        slideAnimator?.startAnimation(afterDelay: slideDelay)
+        blurBlendAnimator.startAnimation()
+    }
+
+    private func animateCharacterChange(
+        outgoingOpacityContainer: UIView,
+        outgoingView: UIView,
+        blurredView: UIView?,
+        incomingView: UIView?,
+        completion: @escaping () -> Void
+    ) {
+        let duration = ItemRemovalMotion.transitionDuration
+        let preparationTransform = CGAffineTransform(
+            scaleX: ItemRemovalMotion.characterChangePreparationScale,
+            y: ItemRemovalMotion.characterChangePreparationScale
+        )
+        let upwardTransform = CGAffineTransform(
+            translationX: 0,
+            y: -(view.bounds.maxY + outgoingView.frame.maxY)
+        ).scaledBy(
+            x: ItemRemovalMotion.characterChangeFinalScale,
+            y: ItemRemovalMotion.characterChangeFinalScale
+        )
+        let phaseDuration = duration * ItemRemovalMotion.transitionPhase
+        let opacityAnimator = UIViewPropertyAnimator(
+            duration: duration,
+            curve: .linear
+        ) {
+            outgoingOpacityContainer.alpha = ItemRemovalMotion.transitionFinalAlpha
+        }
+        let blurBlendAnimator = UIViewPropertyAnimator(
+            duration: phaseDuration,
+            curve: .linear
+        ) {
+            guard blurredView != nil else { return }
+            outgoingView.alpha = ItemRemovalMotion.transitionFinalAlpha
+            blurredView?.alpha = 1
+        }
+        let incomingSlideAnimator = incomingView.map { incomingView in
+            let animator = UIViewPropertyAnimator(
+                duration: ItemRemovalMotion.incomingSlideDuration,
+                dampingRatio: ItemRemovalMotion.incomingSlideDampingRatio
+            ) {
+                incomingView.transform = .identity
+            }
+            animator.addCompletion { _ in completion() }
+            return animator
+        }
+        let incomingSlideDelay = duration
+            * ItemRemovalMotion.incomingSlideStartProgress
+        let preparationAnimator = UIViewPropertyAnimator(
+            duration: phaseDuration,
+            curve: .easeInOut
+        ) {
+            outgoingView.transform = preparationTransform
+            blurredView?.transform = preparationTransform
+        }
+        preparationAnimator.addCompletion { position in
+            guard position == .end else {
+                opacityAnimator.stopAnimation(true)
+                blurBlendAnimator.stopAnimation(true)
+                incomingSlideAnimator?.stopAnimation(true)
+                completion()
+                return
+            }
+
+            let removalAnimator = UIViewPropertyAnimator(
+                duration: phaseDuration,
+                timingParameters: Self.makeOutgoingRemovalTimingParameters()
+            )
+            removalAnimator.addAnimations {
+                outgoingView.transform = upwardTransform
+                blurredView?.transform = upwardTransform
+            }
+            if incomingSlideAnimator == nil {
+                removalAnimator.addCompletion { _ in completion() }
+            }
+            removalAnimator.startAnimation()
+        }
+        opacityAnimator.startAnimation()
+        blurBlendAnimator.startAnimation()
+        incomingSlideAnimator?.startAnimation(afterDelay: incomingSlideDelay)
+        preparationAnimator.startAnimation()
+    }
+
+    private static func makeOutgoingRemovalTimingParameters() -> UICubicTimingParameters {
+        UICubicTimingParameters(
+            controlPoint1: CGPoint(x: 0.75, y: 0),
+            controlPoint2: CGPoint(x: 0.95, y: 0.35)
+        )
+    }
+
+    private func completeItemRemovalTransition(
+        transitionContainer: UIView,
+        updates: () -> Void,
+        completion: () -> Void
+    ) {
+        updates()
+        collectionView.layoutIfNeeded()
+        collectionView.alpha = 1
+        transitionContainer.removeFromSuperview()
+        finishItemRemovalTransition()
+        completion()
+    }
+
+    private func finishItemRemovalTransition() {
+        isPerformingItemTransition = false
+        setItemActionInteractionEnabled(true)
     }
 
     private func disableClipping(from imageView: UIView) {

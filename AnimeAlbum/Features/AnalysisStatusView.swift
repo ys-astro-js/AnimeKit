@@ -53,13 +53,14 @@ struct AnalysisStatusView: View {
         .photoBrowser(
             photos: store.photos,
             request: $photoBrowserRequest
-        ) { headIDs in
+        ) { headIDs, onAssigned in
             CharacterAssignmentSheet(
                 store: store,
                 request: CharacterAssignmentRequest(
                     headIDs: headIDs,
                     purpose: .changeCharacter
-                )
+                ),
+                onAssigned: onAssigned
             )
         }
         .sheet(item: $assignmentRequest) { request in

@@ -158,13 +158,14 @@ struct CharacterDetailView: View {
             request: $photoBrowserRequest,
             onReanalyze: reanalyzeAsset,
             onDelete: deletePhotoBrowserItem
-        ) { headIDs in
+        ) { headIDs, onAssigned in
             CharacterAssignmentSheet(
                 store: store,
                 request: CharacterAssignmentRequest(
                     headIDs: headIDs,
                     purpose: .changeCharacter
-                )
+                ),
+                onAssigned: onAssigned
             )
         }
         .background {
@@ -280,7 +281,7 @@ struct CharacterDetailView: View {
         case .character:
             let headIDs = selectedHeadIDs
             Task {
-                if await store.reassignHeads(headIDs, to: nil) {
+                if await store.reassignHeads(headIDs, to: nil).succeeded {
                     finishSelectionDeletion()
                 }
             }
@@ -303,20 +304,20 @@ struct CharacterDetailView: View {
     private func deletePhotoBrowserItem(
         _ item: PhotoBrowserItem,
         action: PhotoBrowserDeletionAction
-    ) {
+    ) async -> Bool {
         switch action {
         case .removeFromAlbum:
-            Task {
-                _ = await store.reassignHeads(item.actionIDs, to: nil)
-            }
+            return await store.reassignHeads(
+                item.actionIDs,
+                to: nil
+            ).didChange
         case .removeFromReview:
             assertionFailure("캐릭터 앨범에서는 검토 목록 제거를 지원하지 않습니다.")
+            return false
         case .deleteFromPhotoLibrary:
-            Task {
-                _ = await store.deleteCharacterAssets([
-                    item.assetIdentifier,
-                ])
-            }
+            return await store.deleteCharacterAssets([
+                item.assetIdentifier,
+            ])
         }
     }
 
