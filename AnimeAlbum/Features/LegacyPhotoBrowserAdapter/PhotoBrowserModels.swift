@@ -102,19 +102,22 @@ struct PhotoBrowserRequest: Identifiable {
     let initialImage: UIImage?
     let actionConfiguration: PhotoBrowserActionConfiguration
     let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
+    let onCurrentItemChange: (UUID) -> Void
 
     init(
         items: [PhotoBrowserItem],
         initialItemID: UUID,
         initialImage: UIImage? = nil,
         actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
-        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil,
+        onCurrentItemChange: @escaping (UUID) -> Void = { _ in }
     ) {
         self.items = items
         self.initialItemID = initialItemID
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
         self.assetActionConfiguration = assetActionConfiguration
+        self.onCurrentItemChange = onCurrentItemChange
     }
 
     init(
@@ -125,7 +128,8 @@ struct PhotoBrowserRequest: Identifiable {
         actionIDs: (HeadDetection) -> Set<UUID> = { [$0.id] },
         transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil },
         actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
-        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil
+        assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil,
+        onCurrentItemChange: @escaping (UUID) -> Void = { _ in }
     ) {
         items = heads.map { head in
             PhotoBrowserItem(
@@ -141,6 +145,7 @@ struct PhotoBrowserRequest: Identifiable {
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
         self.assetActionConfiguration = assetActionConfiguration
+        self.onCurrentItemChange = onCurrentItemChange
     }
 }
 

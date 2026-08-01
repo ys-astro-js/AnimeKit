@@ -6,6 +6,7 @@ struct DuplicateImagesView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var viewerGroup: DuplicateImageGroup?
     @State private var mergingGroupID: DuplicateImageGroup.ID?
+    @State private var browserScrollTargetID: UUID?
 
     var body: some View {
         ScrollView {
@@ -65,6 +66,7 @@ struct DuplicateImagesView: View {
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
+        .scrollPosition(id: $browserScrollTargetID, anchor: .center)
         .refreshable {
             await store.refreshDuplicateImages()
         }
@@ -118,7 +120,8 @@ struct DuplicateImagesView: View {
             items: items,
             initialItemID: sourceID,
             initialImage: image,
-            actionConfiguration: .duplicateMerge
+            actionConfiguration: .duplicateMerge,
+            onCurrentItemChange: { browserScrollTargetID = $0 }
         )
     }
 
@@ -191,8 +194,10 @@ private struct DuplicateImageGroupSection: View {
                     ) { image in
                         onOpen(item.asset, item.sourceID, image)
                     }
+                    .id(item.sourceID)
                 }
             }
+            .scrollTargetLayout()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

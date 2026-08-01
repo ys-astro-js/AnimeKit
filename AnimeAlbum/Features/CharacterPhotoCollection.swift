@@ -14,6 +14,7 @@ struct CharacterPhotoCollection: View {
     @Binding var dragSelectionState: PhotoGridDragSelectionState<String>?
     @Binding var photoBrowserRequest: PhotoBrowserRequest?
     let onHeroMetadataVisibilityChange: (Bool) -> Void
+    @State private var browserScrollTargetID: UUID?
 
     private let gridSpacing: CGFloat = 2
     private let gridGeometry = FixedColumnPhotoGridGeometry(
@@ -44,6 +45,7 @@ struct CharacterPhotoCollection: View {
                 }
             }
         }
+        .scrollPosition(id: $browserScrollTargetID, anchor: .center)
         .preheatPhotoThumbnails(
             targets: photoGridPreheatTargets,
             photos: photos
@@ -71,9 +73,11 @@ struct CharacterPhotoCollection: View {
                         items: photoBrowserItems,
                         initialItemID: asset.sourceHeadID,
                         initialImage: image,
-                        assetActionConfiguration: .characterAlbum
+                        assetActionConfiguration: .characterAlbum,
+                        onCurrentItemChange: { browserScrollTargetID = $0 }
                     )
                 }
+                .id(asset.sourceHeadID)
             }
         }
         .photoGridReorderingAnimation(itemIDs: assets.map(\.id))

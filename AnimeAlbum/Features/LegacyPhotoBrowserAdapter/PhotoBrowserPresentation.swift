@@ -478,6 +478,12 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                     self.onReanalyze(item.assetIdentifier)
                 }
             },
+            onPageChange: { [weak self] index in
+                guard let self, self.items.indices.contains(index) else {
+                    return
+                }
+                self.request.onCurrentItemChange(self.items[index].id)
+            },
             onDelete: { [weak self] action in
                 guard let self,
                       let item = self.itemDisplayed(in: self.browser) else {

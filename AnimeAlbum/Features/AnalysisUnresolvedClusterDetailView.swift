@@ -8,6 +8,7 @@ struct AnalysisUnresolvedClusterDetailView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var removedHeadIDs = Set<UUID>()
+    @State private var browserScrollTargetID: UUID?
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
@@ -52,14 +53,19 @@ struct AnalysisUnresolvedClusterDetailView: View {
                                 initialImage: image,
                                 title: { _ in "검토 필요" },
                                 actionIDs: { _ in request.assignmentHeadIDs },
-                                assetActionConfiguration: .unresolvedReview
+                                assetActionConfiguration: .unresolvedReview,
+                                onCurrentItemChange: {
+                                    browserScrollTargetID = $0
+                                }
                             )
                         }
+                        .id(asset.sourceHeadID)
                     }
                 }
                 .scrollTargetLayout()
                 .padding(.vertical, gridSpacing)
             }
+            .scrollPosition(id: $browserScrollTargetID, anchor: .center)
             .preheatPhotoThumbnails(
                 targets: preheatTargets,
                 photos: store.photos

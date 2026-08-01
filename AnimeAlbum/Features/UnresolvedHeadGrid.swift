@@ -9,6 +9,7 @@ struct UnresolvedHeadGrid: View {
     let displayScale: CGFloat
     @Binding var selectedHeadIDs: Set<UUID>
     @Binding var dragSelectionState: PhotoGridDragSelectionState<UUID>?
+    @Binding var browserScrollTargetID: UUID?
     let onOpen: (HeadDetection, UIImage?) -> Void
 
     private let gridSpacing: CGFloat = 2
@@ -44,6 +45,7 @@ struct UnresolvedHeadGrid: View {
             }
             .padding(.vertical, gridSpacing)
         }
+        .scrollPosition(id: $browserScrollTargetID, anchor: .center)
         .preheatPhotoThumbnails(targets: preheatTargets, photos: photos)
     }
 

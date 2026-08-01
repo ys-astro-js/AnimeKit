@@ -102,6 +102,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     private let model: ReviewPhotoBrowserChromeModel
     private let scrubberItems: [ReviewPhotoBrowserScrubberItem]
     private let photos: any PhotoThumbnailProviding
+    private let onPageChange: (Int) -> Void
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
     private let bottomToolbar = UIToolbar()
@@ -118,6 +119,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         onBack: @escaping () -> Void,
         onAction: @escaping () -> Void,
         onReanalyze: @escaping () -> Void,
+        onPageChange: @escaping (Int) -> Void,
         onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
         model = ReviewPhotoBrowserChromeModel(
@@ -138,6 +140,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             )
         }
         self.photos = photos
+        self.onPageChange = onPageChange
         super.init(frame: .zero)
         alpha = 0
         backgroundColor = .clear
@@ -321,6 +324,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     func didChangedPageIndex(_ index: Int) {
         updateTitle(for: index)
         scrubber?.selectItem(at: index, animated: true)
+        onPageChange(index)
     }
 
     func followPagePosition(_ position: CGFloat) {

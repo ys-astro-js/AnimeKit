@@ -13,6 +13,7 @@ struct UnresolvedClusterDetailView: View {
     @State private var characterPickerRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
+    @State private var browserScrollTargetID: UUID?
     @State private var retainedHeadIDs: Set<UUID>?
     @State private var isRegisteringCharacter = false
     @State private var hasRequestedDismissal = false
@@ -93,12 +94,16 @@ struct UnresolvedClusterDetailView: View {
                 displayScale: displayScale,
                 selectedHeadIDs: $selectedHeadIDs,
                 dragSelectionState: $dragSelectionState,
+                browserScrollTargetID: $browserScrollTargetID,
                 onOpen: { head, image in
                     photoBrowserRequest = PhotoBrowserRequest(
                         items: photoBrowserItems,
                         initialItemID: head.id,
                         initialImage: image,
-                        assetActionConfiguration: .unresolvedReview
+                        assetActionConfiguration: .unresolvedReview,
+                        onCurrentItemChange: {
+                            browserScrollTargetID = $0
+                        }
                     )
                 }
             )

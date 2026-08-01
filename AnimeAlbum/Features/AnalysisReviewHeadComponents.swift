@@ -5,6 +5,7 @@ struct CharacterResultStrip: View {
     let title: String
     let heads: [HeadDetection]
     let photos: any PhotoThumbnailProviding
+    @Binding var browserScrollTargetID: UUID?
     let onOpen: (HeadDetection, UIImage?) -> Void
     let onChange: (HeadDetection) -> Void
 
@@ -22,9 +23,12 @@ struct CharacterResultStrip: View {
                             onOpen: { image in onOpen(head, image) },
                             onChange: { onChange(head) }
                         )
+                        .id(head.id)
                     }
                 }
+                .scrollTargetLayout()
             }
+            .scrollPosition(id: $browserScrollTargetID, anchor: .center)
         }
     }
 }

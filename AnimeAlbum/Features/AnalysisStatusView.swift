@@ -6,6 +6,7 @@ struct AnalysisStatusView: View {
     @State private var visibleAssetIdentifier: String?
     @State private var assignmentRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
+    @State private var browserScrollTargetID: UUID?
     @State private var unresolvedClusterRequest: UnresolvedClusterDetailRequest?
     @State private var reviewSnapshot = AnalysisReviewSnapshot.empty
     private let carouselSpacing: CGFloat = 12
@@ -168,13 +169,17 @@ struct AnalysisStatusView: View {
                     title: group.character.label,
                     heads: group.heads,
                     photos: store.photos,
+                    browserScrollTargetID: $browserScrollTargetID,
                     onOpen: { head, image in
                         photoBrowserRequest = PhotoBrowserRequest(
                             heads: group.heads,
                             initialHeadID: head.id,
                             initialImage: image,
                             title: { _ in group.character.label },
-                            transitionCropRect: { $0.box.cgRect }
+                            transitionCropRect: { $0.box.cgRect },
+                            onCurrentItemChange: {
+                                browserScrollTargetID = $0
+                            }
                         )
                     },
                     onChange: { head in
