@@ -10,6 +10,11 @@ struct PhotoThumbnailCacheRequest: Hashable, Sendable {
     }
 }
 
+struct PDQImageSource: @unchecked Sendable {
+    let assetIdentifier: String
+    let image: UIImage
+}
+
 protocol InferenceEngine: Sendable {
     func detectHeads(in image: UIImage) async throws -> [HeadDetection]
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float]
@@ -81,6 +86,8 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
     func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails]
     func image(for assetIdentifier: String) async throws -> UIImage
     func pdqImage(for assetIdentifier: String) async throws -> UIImage
+    func pdqImages(for assetIdentifiers: [String]) async throws
+        -> [PDQImageSource]
     func startCachingImages(for assetIdentifiers: [String]) async
     func stopCachingImages(for assetIdentifiers: [String]) async
     func startCachingPDQImages(for assetIdentifiers: [String]) async
@@ -99,6 +106,26 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
 extension PhotoLibraryService {
     func pdqImage(for assetIdentifier: String) async throws -> UIImage {
         try await image(for: assetIdentifier)
+    }
+
+    func pdqImages(for assetIdentifiers: [String]) async throws
+        -> [PDQImageSource] {
+        try await withThrowingTaskGroup(of: PDQImageSource.self) { group in
+            for assetIdentifier in assetIdentifiers {
+                group.addTask(priority: .userInitiated) {
+                    PDQImageSource(
+                        assetIdentifier: assetIdentifier,
+                        image: try await pdqImage(for: assetIdentifier)
+                    )
+                }
+            }
+            var images: [PDQImageSource] = []
+            images.reserveCapacity(assetIdentifiers.count)
+            for try await image in group {
+                images.append(image)
+            }
+            return images
+        }
     }
 
     func startCachingImages(for assetIdentifiers: [String]) async {}

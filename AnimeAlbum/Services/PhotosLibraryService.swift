@@ -14,6 +14,8 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
     private let imageManager = PHCachingImageManager()
     private let analysisImageManager = PHCachingImageManager()
     private let pdqImageManager = PHCachingImageManager()
+    private let pdqImageRequestOptions = PhotosLibraryService
+        .makePDQRequestOptions()
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
     private var observedAssets: PHFetchResult<PHAsset>?
@@ -130,8 +132,51 @@ extension PhotosLibraryService {
             for: assetIdentifier,
             manager: pdqImageManager,
             targetSize: Self.pdqTargetSize,
-            options: Self.pdqRequestOptions()
+            options: pdqImageRequestOptions
         )
+    }
+
+    func pdqImages(for assetIdentifiers: [String]) async throws
+        -> [PDQImageSource] {
+        let assetsByIdentifier = Dictionary(
+            uniqueKeysWithValues: fetchedAssets(
+                identifiers: assetIdentifiers
+            ).map { ($0.localIdentifier, $0) }
+        )
+        guard assetIdentifiers.allSatisfy({
+            assetsByIdentifier[$0] != nil
+        }) else {
+            throw AnalysisError.imageUnavailable
+        }
+
+        return try await withThrowingTaskGroup(
+            of: PDQImageSource.self
+        ) { group in
+            for assetIdentifier in assetIdentifiers {
+                guard let asset = assetsByIdentifier[assetIdentifier] else {
+                    continue
+                }
+                group.addTask(priority: .userInitiated) {
+                    [pdqImageManager, pdqImageRequestOptions] in
+                    PDQImageSource(
+                        assetIdentifier: assetIdentifier,
+                        image: try await Self.requestedImage(
+                            for: asset,
+                            manager: pdqImageManager,
+                            targetSize: Self.pdqTargetSize,
+                            options: pdqImageRequestOptions
+                        )
+                    )
+                }
+            }
+            var imagesByIdentifier: [String: PDQImageSource] = [:]
+            for try await image in group {
+                imagesByIdentifier[image.assetIdentifier] = image
+            }
+            return assetIdentifiers.compactMap {
+                imagesByIdentifier[$0]
+            }
+        }
     }
 
     private func requestedImage(
@@ -141,6 +186,20 @@ extension PhotosLibraryService {
         options: PHImageRequestOptions
     ) async throws -> UIImage {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { throw AnalysisError.imageUnavailable }
+        return try await Self.requestedImage(
+            for: asset,
+            manager: manager,
+            targetSize: targetSize,
+            options: options
+        )
+    }
+
+    private static func requestedImage(
+        for asset: PHAsset,
+        manager: PHCachingImageManager,
+        targetSize: CGSize,
+        options: PHImageRequestOptions
+    ) async throws -> UIImage {
         let requestState = PhotoRequestCancellationState()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -461,14 +520,14 @@ extension PhotosLibraryService {
                 for: assets,
                 targetSize: Self.pdqTargetSize,
                 contentMode: .aspectFit,
-                options: Self.pdqRequestOptions()
+                options: pdqImageRequestOptions
             )
         case .stop:
             pdqImageManager.stopCachingImages(
                 for: assets,
                 targetSize: Self.pdqTargetSize,
                 contentMode: .aspectFit,
-                options: Self.pdqRequestOptions()
+                options: pdqImageRequestOptions
             )
         }
     }
@@ -555,10 +614,10 @@ extension PhotosLibraryService {
         return options
     }
 
-    private static func pdqRequestOptions() -> PHImageRequestOptions {
+    private static func makePDQRequestOptions() -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
-        options.resizeMode = .exact
+        options.resizeMode = .fast
         options.isNetworkAccessAllowed = false
         options.version = .current
         return options
@@ -569,9 +628,9 @@ extension PhotosLibraryService {
         height: AppConstants.analysisMaxPixelDimension
     )
 
-    /// PDQ downsamples to 64x64 internally. Our reference-image comparison
-    /// keeps a 512px source within Meta's recommended <= 10-bit implementation
-    /// bound while avoiding the full-size RGBA and float conversion cost.
+    /// PDQ downsamples to 64x64 internally. PhotoKit may efficiently return an
+    /// image slightly larger than this target, avoiding an exact resize while
+    /// retaining ample input resolution for PDQ.
     private static let pdqTargetSize = CGSize(width: 512, height: 512)
 
     private static func mapAuthorization(_ status: PHAuthorizationStatus) -> PhotoLibraryAccess {

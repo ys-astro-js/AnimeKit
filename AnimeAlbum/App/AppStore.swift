@@ -25,7 +25,6 @@ final class AppStore {
     var characters: [CharacterRecord] = []
     var photoRecords: [PhotoAssetRecord] = []
     var duplicateImageGroups: [DuplicateImageGroup] = []
-    var duplicateImageScanBenchmark: DuplicateImageScanBenchmark?
     var isLoadingDuplicateImages = false
     var hasDuplicateImageScanError = false
     var isClusteringUnresolved = false
@@ -143,7 +142,6 @@ final class AppStore {
             heads = []
             photoRecords = []
             duplicateImageGroups = []
-            duplicateImageScanBenchmark = nil
             isLoadingDuplicateImages = false
             hasDuplicateImageScanError = false
             duplicateImageScanGeneration &+= 1

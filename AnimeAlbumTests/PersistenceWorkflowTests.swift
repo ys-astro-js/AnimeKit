@@ -156,8 +156,7 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertTrue(stale.isEmpty)
     }
 
-    func testDuplicateScanUsesCacheWhileBenchmarkHashesAllRegisteredPhotos()
-        async throws {
+    func testDuplicateScanReusesCacheUntilPhotoChanges() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -165,7 +164,6 @@ final class PersistenceWorkflowTests: XCTestCase {
             directory: directory
         )
         let assetIdentifier = "head-asset"
-        let noHeadAssetIdentifier = "no-head-asset"
         let image = UIGraphicsImageRenderer(
             size: CGSize(width: 16, height: 16)
         ).image { context in
@@ -175,7 +173,7 @@ final class PersistenceWorkflowTests: XCTestCase {
             context.fill(CGRect(x: 8, y: 0, width: 8, height: 16))
         }
         let photos = PDQHashCachingTestPhotoLibrary(
-            assetIdentifiers: [assetIdentifier, noHeadAssetIdentifier],
+            assetIdentifiers: [assetIdentifier],
             modificationDate: Date(timeIntervalSince1970: 100),
             image: image
         )
@@ -200,32 +198,17 @@ final class PersistenceWorkflowTests: XCTestCase {
                 characterID: nil
             ),
         ]
-        store.photoRecords = [assetIdentifier, noHeadAssetIdentifier].map {
-            PhotoAssetRecord(
-                id: $0,
-                modificationDate: Date(timeIntervalSince1970: 100),
-                state: .processed
-            )
-        }
-
-        _ = try await store.duplicateImageScanSummary()
-        _ = try await store.duplicateImageScanSummary()
+        _ = try await store.duplicateImageScanGroups()
+        _ = try await store.duplicateImageScanGroups()
         XCTAssertEqual(photos.pdqImageRequestCount, 1)
-        XCTAssertEqual(photos.analysisImageRequestCount, 0)
-
-        let benchmark = try await store.duplicateImageScanSummary(
-            purpose: .benchmark
-        )
-        XCTAssertEqual(benchmark.benchmark.imageCount, 2)
-        XCTAssertEqual(photos.pdqImageRequestCount, 3)
         XCTAssertEqual(photos.analysisImageRequestCount, 0)
 
         photos.setModificationDate(
             Date(timeIntervalSince1970: 101),
             for: assetIdentifier
         )
-        _ = try await store.duplicateImageScanSummary()
-        XCTAssertEqual(photos.pdqImageRequestCount, 4)
+        _ = try await store.duplicateImageScanGroups()
+        XCTAssertEqual(photos.pdqImageRequestCount, 2)
         XCTAssertEqual(photos.analysisImageRequestCount, 0)
     }
 

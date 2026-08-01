@@ -5,20 +5,6 @@ import XCTest
 
 @MainActor
 final class DuplicateImageDomainTests: XCTestCase {
-    func testDuplicateImageBenchmarkCalculatesThroughputAndOtherTime() {
-        let benchmark = DuplicateImageScanBenchmark(
-            imageCount: 24,
-            preparationSeconds: 0.5,
-            imageLoadingSeconds: 2,
-            hashingSeconds: 1,
-            comparisonSeconds: 0.25,
-            totalSeconds: 4
-        )
-
-        XCTAssertEqual(benchmark.otherSeconds, 0.25, accuracy: 0.000_001)
-        XCTAssertEqual(benchmark.imagesPerSecond, 6, accuracy: 0.000_001)
-    }
-
     func testDuplicateImageDetectorUsesRecommendedPDQThresholds() {
         let hashes = [
             makePhotoHash(assetIdentifier: "a-base", bits: 0),

@@ -1,16 +1,5 @@
 import Foundation
-import OSLog
 import UIKit
-
-enum DuplicateImageScanPurpose: Equatable, Sendable {
-    case detection
-    case benchmark
-}
-
-private struct PDQHashInput: @unchecked Sendable {
-    let assetIdentifier: String
-    let image: UIImage
-}
 
 @MainActor
 extension AppStore {
@@ -169,37 +158,12 @@ extension AppStore {
         await refreshUnresolvedClusters()
     }
 
-    func duplicateImageScanSummary(
-        purpose: DuplicateImageScanPurpose = .detection
-    ) async throws -> DuplicateImageScanSummary {
-        let totalStart = ContinuousClock.now
-        let identifiers: [String]
-        switch purpose {
-        case .detection:
-            identifiers = Array(
-                Set(heads.map(\.assetIdentifier))
-            ).sorted()
-        case .benchmark:
-            identifiers = Array(
-                Set(
-                    photoRecords.lazy
-                        .filter { $0.state == .processed }
-                        .map(\.id)
-                )
-            ).sorted()
-        }
+    func duplicateImageScanGroups() async throws -> [DuplicateImageGroup] {
+        let identifiers = Array(
+            Set(heads.map(\.assetIdentifier))
+        ).sorted()
         guard !identifiers.isEmpty else {
-            return DuplicateImageScanSummary(
-                groups: [],
-                benchmark: DuplicateImageScanBenchmark(
-                    imageCount: 0,
-                    preparationSeconds: elapsedSeconds(since: totalStart),
-                    imageLoadingSeconds: 0,
-                    hashingSeconds: 0,
-                    comparisonSeconds: 0,
-                    totalSeconds: elapsedSeconds(since: totalStart)
-                )
-            )
+            return []
         }
 
         let details = try await photos.assetDetails(identifiers: identifiers)
@@ -218,69 +182,42 @@ extension AppStore {
         let availableIdentifiers = detailedIdentifiers.filter {
             assetsByIdentifier[$0] != nil
         }
-        let preparationSeconds = elapsedSeconds(since: totalStart)
-        let maximumConcurrentHashCount = 4
-        var imageLoadingSeconds: TimeInterval = 0
-        var hashingSeconds: TimeInterval = 0
+        let maximumConcurrentPDQCount = 8
+        let pdqPreheatCount = maximumConcurrentPDQCount * 4
         let availableAssets = availableIdentifiers.compactMap {
             assetsByIdentifier[$0]
         }
-        var photoHashes: [PDQPhotoHash]
-        switch purpose {
-        case .detection:
-            photoHashes = try await repository.duplicateImageHashes(
-                for: availableAssets
-            )
-        case .benchmark:
-            photoHashes = []
-        }
+        var photoHashes = try await repository.duplicateImageHashes(
+            for: availableAssets
+        )
         photoHashes.reserveCapacity(availableIdentifiers.count)
         let cachedIdentifiers = Set(photoHashes.map(\.assetIdentifier))
         let identifiersNeedingHash = availableIdentifiers.filter {
             !cachedIdentifiers.contains($0)
         }
+        var preheatedEnd = min(
+            pdqPreheatCount,
+            identifiersNeedingHash.count
+        )
+        if preheatedEnd > 0 {
+            await photos.startCachingPDQImages(
+                for: Array(identifiersNeedingHash[..<preheatedEnd])
+            )
+        }
         for batchStart in stride(
             from: 0,
             to: identifiersNeedingHash.count,
-            by: maximumConcurrentHashCount
+            by: maximumConcurrentPDQCount
         ) {
             let batchEnd = min(
-                batchStart + maximumConcurrentHashCount,
+                batchStart + maximumConcurrentPDQCount,
                 identifiersNeedingHash.count
             )
             let batch = Array(
                 identifiersNeedingHash[batchStart..<batchEnd]
             )
-            await photos.startCachingPDQImages(for: batch)
             do {
-                let photoLibrary = photos
-                let imageLoadingStart = ContinuousClock.now
-                let hashInputs = try await withThrowingTaskGroup(
-                    of: PDQHashInput.self
-                ) { group in
-                    for identifier in batch {
-                        group.addTask(priority: .userInitiated) {
-                            try Task.checkCancellation()
-                            return PDQHashInput(
-                                assetIdentifier: identifier,
-                                image: try await photoLibrary.pdqImage(
-                                    for: identifier
-                                )
-                            )
-                        }
-                    }
-                    var inputs: [PDQHashInput] = []
-                    inputs.reserveCapacity(batch.count)
-                    for try await input in group {
-                        inputs.append(input)
-                    }
-                    return inputs
-                }
-                imageLoadingSeconds += elapsedSeconds(
-                    since: imageLoadingStart
-                )
-
-                let hashingStart = ContinuousClock.now
+                let hashInputs = try await photos.pdqImages(for: batch)
                 let newPhotoHashes = try await withThrowingTaskGroup(
                     of: PDQPhotoHash.self
                 ) { group in
@@ -304,7 +241,6 @@ extension AppStore {
                         $0.assetIdentifier < $1.assetIdentifier
                     }
                 }
-                hashingSeconds += elapsedSeconds(since: hashingStart)
 
                 let newHashRecords = newPhotoHashes.map { photoHash in
                     PDQPhotoHashRecord(
@@ -319,18 +255,34 @@ extension AppStore {
                     newHashRecords
                 )
             } catch {
-                await photos.stopCachingPDQImages(for: batch)
+                await photos.stopCachingPDQImages(
+                    for: Array(
+                        identifiersNeedingHash[batchStart..<preheatedEnd]
+                    )
+                )
                 throw error
             }
             await photos.stopCachingPDQImages(for: batch)
+            let nextPreheatedEnd = min(
+                preheatedEnd + batch.count,
+                identifiersNeedingHash.count
+            )
+            if preheatedEnd < nextPreheatedEnd {
+                await photos.startCachingPDQImages(
+                    for: Array(
+                        identifiersNeedingHash[
+                            preheatedEnd..<nextPreheatedEnd
+                        ]
+                    )
+                )
+                preheatedEnd = nextPreheatedEnd
+            }
         }
 
-        let comparisonStart = ContinuousClock.now
         let hashGroups = await Task.detached(priority: .userInitiated) {
             DuplicateImageDetector.groups(in: photoHashes)
         }.value
-        let comparisonSeconds = elapsedSeconds(since: comparisonStart)
-        let groups = hashGroups.compactMap {
+        return hashGroups.compactMap {
             group -> DuplicateImageGroup? in
             let assets = group.assetIdentifiers.compactMap {
                 detailsByIdentifier[$0]
@@ -341,35 +293,9 @@ extension AppStore {
                 minimumSimilarity: group.minimumSimilarity
             )
         }
-        let totalSeconds = elapsedSeconds(since: totalStart)
-        return DuplicateImageScanSummary(
-            groups: groups,
-            benchmark: DuplicateImageScanBenchmark(
-                imageCount: photoHashes.count,
-                preparationSeconds: preparationSeconds,
-                imageLoadingSeconds: imageLoadingSeconds,
-                hashingSeconds: hashingSeconds,
-                comparisonSeconds: comparisonSeconds,
-                totalSeconds: totalSeconds
-            )
-        )
     }
 
     func refreshDuplicateImages() async {
-        await performDuplicateImageScan(
-            purpose: .detection
-        )
-    }
-
-    func runDuplicateImageBenchmark() async {
-        await performDuplicateImageScan(
-            purpose: .benchmark
-        )
-    }
-
-    private func performDuplicateImageScan(
-        purpose: DuplicateImageScanPurpose
-    ) async {
         guard !isAnalyzingAssets,
               !isClusteringUnresolved,
               !isSyncing else {
@@ -379,7 +305,6 @@ extension AppStore {
         let generation = duplicateImageScanGeneration
         guard access == .full else {
             duplicateImageGroups = []
-            duplicateImageScanBenchmark = nil
             isLoadingDuplicateImages = false
             hasDuplicateImageScanError = false
             return
@@ -387,27 +312,18 @@ extension AppStore {
 
         isLoadingDuplicateImages = true
         do {
-            let summary = try await duplicateImageScanSummary(
-                purpose: purpose
-            )
+            let groups = try await duplicateImageScanGroups()
             guard generation == duplicateImageScanGeneration,
                   !Task.isCancelled else {
                 return
             }
-            switch purpose {
-            case .detection:
-                try await repository.replaceDuplicateImageGroups(
-                    summary.groups
-                )
-                guard generation == duplicateImageScanGeneration,
-                      !Task.isCancelled else {
-                    return
-                }
-                if duplicateImageGroups != summary.groups {
-                    duplicateImageGroups = summary.groups
-                }
-            case .benchmark:
-                duplicateImageScanBenchmark = summary.benchmark
+            try await repository.replaceDuplicateImageGroups(groups)
+            guard generation == duplicateImageScanGeneration,
+                  !Task.isCancelled else {
+                return
+            }
+            if duplicateImageGroups != groups {
+                duplicateImageGroups = groups
             }
             hasDuplicateImageScanError = false
             isLoadingDuplicateImages = false
@@ -419,14 +335,6 @@ extension AppStore {
             hasDuplicateImageScanError = true
             isLoadingDuplicateImages = false
         }
-    }
-
-    private func elapsedSeconds(
-        since start: ContinuousClock.Instant
-    ) -> TimeInterval {
-        let components = (ContinuousClock.now - start).components
-        return TimeInterval(components.seconds)
-            + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
     }
 
     func mergeDuplicateImages(

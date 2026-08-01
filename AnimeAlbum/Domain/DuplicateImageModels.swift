@@ -44,36 +44,6 @@ struct DuplicateImageGroup: Identifiable, Hashable, Sendable {
     }
 }
 
-struct DuplicateImageScanSummary: Sendable {
-    let groups: [DuplicateImageGroup]
-    let benchmark: DuplicateImageScanBenchmark
-}
-
-struct DuplicateImageScanBenchmark: Equatable, Sendable {
-    let imageCount: Int
-    let preparationSeconds: TimeInterval
-    let imageLoadingSeconds: TimeInterval
-    let hashingSeconds: TimeInterval
-    let comparisonSeconds: TimeInterval
-    let totalSeconds: TimeInterval
-
-    var otherSeconds: TimeInterval {
-        max(
-            0,
-            totalSeconds
-                - preparationSeconds
-                - imageLoadingSeconds
-                - hashingSeconds
-                - comparisonSeconds
-        )
-    }
-
-    var imagesPerSecond: Double {
-        guard totalSeconds > 0 else { return 0 }
-        return Double(imageCount) / totalSeconds
-    }
-}
-
 enum DuplicateImageDetector {
     /// Meta's recommended starting thresholds: match at Hamming distance <= 31
     /// and discard hashes whose quality is <= 49.
@@ -82,14 +52,14 @@ enum DuplicateImageDetector {
     static let hashPersistenceVersion = [
         "pdq",
         "256",
-        "rgba8-srgb-orientation-up-max512-v2",
+        "rgba8-srgb-orientation-up-photokit-fast512-v3",
     ].joined(separator: ":")
     static let persistenceVersion = [
         "pdq",
         "256",
         String(maximumHammingDistance),
         String(minimumQuality),
-        "rgba8-srgb-orientation-up-max512-v2",
+        "rgba8-srgb-orientation-up-photokit-fast512-v3",
     ].joined(separator: ":")
 
     static func groups(
