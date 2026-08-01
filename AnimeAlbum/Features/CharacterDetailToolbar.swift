@@ -108,7 +108,7 @@ struct CharacterDetailToolbar: ToolbarContent {
 
     private var changeCharacterButton: some View {
         Button(action: onChangeCharacter) {
-            Label("캐릭터 변경", systemImage: "person.2")
+            Label("캐릭터 변경", systemImage: "folder")
         }
         .disabled(selectedHeadIDs.isEmpty || isBusy)
     }
