@@ -129,13 +129,13 @@ struct CharacterDetailToolbar: ToolbarContent {
             }
             .disabled(selectedHeadIDs.isEmpty || isBusy)
 
-            Button(
-                deletionConfiguration.deleteActionTitle,
-                role: .destructive
-            ) {
-                onDeleteSelection(.photo)
+            if let deleteActionTitle = deletionConfiguration
+                .deleteActionTitle {
+                Button(deleteActionTitle, role: .destructive) {
+                    onDeleteSelection(.photo)
+                }
+                .disabled(selectedAssetIdentifiers.isEmpty || isBusy)
             }
-            .disabled(selectedAssetIdentifiers.isEmpty || isBusy)
 
             Button("취소", role: .cancel) {}
         }

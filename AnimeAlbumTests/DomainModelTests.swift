@@ -20,6 +20,31 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
     }
 
+    func testPhotosAppAssetURLUsesSafeAlbumRevealRoute() throws {
+        let assetUUID = "E1F92593-2A89-44CA-B4F9-5C586A2EEE14"
+        let url = try XCTUnwrap(
+            PhotosAppAssetURL.url(
+                assetIdentifier: "\(assetUUID)/L0/001"
+            )
+        )
+        let components = try XCTUnwrap(
+            URLComponents(url: url, resolvingAgainstBaseURL: false)
+        )
+        let queryItems = Dictionary(
+            uniqueKeysWithValues: components.queryItems?.compactMap { item in
+                item.value.map { (item.name, $0) }
+            } ?? []
+        )
+
+        XCTAssertEqual(components.scheme, "photos-navigation")
+        XCTAssertEqual(components.host, "album")
+        XCTAssertEqual(queryItems["name"], "recents")
+        XCTAssertEqual(queryItems["revealassetuuid"], assetUUID)
+        XCTAssertNil(
+            PhotosAppAssetURL.url(assetIdentifier: "invalid-identifier")
+        )
+    }
+
     func testDuplicateCharacterRegistrationAssignsHeadsToExistingCharacter() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")

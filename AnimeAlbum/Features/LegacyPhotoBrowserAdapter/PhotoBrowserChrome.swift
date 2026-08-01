@@ -334,19 +334,23 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         alert.addAction(
             UIAlertAction(
                 title: configuration.removeActionTitle,
-                style: .default
+                style: configuration.isRemoveActionDestructive
+                    ? .destructive
+                    : .default
             ) { [weak self] _ in
-                self?.model.onDelete(.removeFromAlbum)
+                self?.model.onDelete(configuration.removeAction)
             }
         )
-        alert.addAction(
-            UIAlertAction(
-                title: configuration.deleteActionTitle,
-                style: .destructive
-            ) { [weak self] _ in
-                self?.model.onDelete(.deleteFromPhotoLibrary)
-            }
-        )
+        if let deleteActionTitle = configuration.deleteActionTitle {
+            alert.addAction(
+                UIAlertAction(
+                    title: deleteActionTitle,
+                    style: .destructive
+                ) { [weak self] _ in
+                    self?.model.onDelete(.deleteFromPhotoLibrary)
+                }
+            )
+        }
         alert.addAction(UIAlertAction(title: "취소", style: .cancel))
         alert.popoverPresentationController?.barButtonItem = deleteItem
         browser.present(alert, animated: true)

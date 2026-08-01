@@ -484,21 +484,35 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
 @MainActor
 private enum PhotosAppAssetOpener {
     static func open(assetIdentifier: String) {
+        guard let url = PhotosAppAssetURL.url(
+            assetIdentifier: assetIdentifier
+        ) else {
+            return
+        }
+        UIApplication.shared.open(url)
+    }
+}
+
+enum PhotosAppAssetURL {
+    static func url(assetIdentifier: String) -> URL? {
         guard let identifierComponent = assetIdentifier.split(
             separator: "/",
             maxSplits: 1
         ).first,
               UUID(uuidString: String(identifierComponent)) != nil else {
-            return
+            return nil
         }
 
         var components = URLComponents()
         components.scheme = "photos-navigation"
-        components.host = "asset"
+        components.host = "album"
         components.queryItems = [
-            URLQueryItem(name: "uuid", value: String(identifierComponent)),
+            URLQueryItem(name: "name", value: "recents"),
+            URLQueryItem(
+                name: "revealassetuuid",
+                value: String(identifierComponent)
+            ),
         ]
-        guard let url = components.url else { return }
-        UIApplication.shared.open(url)
+        return components.url
     }
 }

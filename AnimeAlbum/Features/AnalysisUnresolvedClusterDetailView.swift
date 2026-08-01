@@ -4,8 +4,10 @@ import UIKit
 struct AnalysisUnresolvedClusterDetailView: View {
     let store: AppStore
     let request: UnresolvedClusterDetailRequest
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var photoBrowserRequest: PhotoBrowserRequest?
+    @State private var removedHeadIDs = Set<UUID>()
     private let gridSpacing: CGFloat = 2
     private let photoGridGeometry = FixedColumnPhotoGridGeometry(
         columnCount: 3,
@@ -13,7 +15,10 @@ struct AnalysisUnresolvedClusterDetailView: View {
     )
 
     private var clusterHeads: [HeadDetection] {
-        request.heads.map { store.headsByID[$0.id] ?? $0 }
+        request.heads.compactMap { head in
+            guard !removedHeadIDs.contains(head.id) else { return nil }
+            return store.headsByID[head.id] ?? head
+        }
     }
 
     private var memberAssets: [CharacterAlbumAsset] {
@@ -46,7 +51,8 @@ struct AnalysisUnresolvedClusterDetailView: View {
                                 initialHeadID: asset.sourceHeadID,
                                 initialImage: image,
                                 title: { _ in "검토 필요" },
-                                actionIDs: { _ in request.assignmentHeadIDs }
+                                actionIDs: { _ in request.assignmentHeadIDs },
+                                assetActionConfiguration: .unresolvedReview
                             )
                         }
                     }
@@ -63,7 +69,9 @@ struct AnalysisUnresolvedClusterDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .photoBrowser(
             photos: store.photos,
-            request: $photoBrowserRequest
+            request: $photoBrowserRequest,
+            onReanalyze: reanalyzeAsset,
+            onDelete: deletePhotoBrowserItem
         ) { headIDs in
             CharacterAssignmentSheet(
                 store: store,
@@ -72,6 +80,28 @@ struct AnalysisUnresolvedClusterDetailView: View {
                     purpose: .changeCharacter
                 )
             )
+        }
+    }
+
+    private func reanalyzeAsset(_ assetIdentifier: String) {
+        dismiss()
+        Task {
+            await store.reanalyzeAsset(assetIdentifier)
+        }
+    }
+
+    private func deletePhotoBrowserItem(
+        _ item: PhotoBrowserItem,
+        action: PhotoBrowserDeletionAction
+    ) {
+        guard case .removeFromReview = action else {
+            assertionFailure("검토 필요 화면에서는 검토 목록 제거만 지원합니다.")
+            return
+        }
+        Task {
+            if await store.deleteUnresolvedHeads([item.id]) {
+                removedHeadIDs.insert(item.id)
+            }
         }
     }
 

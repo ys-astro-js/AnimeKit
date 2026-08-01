@@ -66,18 +66,32 @@ struct PhotoBrowserAssetActionConfiguration {
     let primarySystemImage: String
     let deletionTitle: String
     let removeActionTitle: String
-    let deleteActionTitle: String
+    let removeAction: PhotoBrowserDeletionAction
+    let isRemoveActionDestructive: Bool
+    let deleteActionTitle: String?
 
     static let characterAlbum = PhotoBrowserAssetActionConfiguration(
         primarySystemImage: "folder",
         deletionTitle: "이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?",
         removeActionTitle: "앨범에서 제거",
+        removeAction: .removeFromAlbum,
+        isRemoveActionDestructive: false,
         deleteActionTitle: "삭제"
+    )
+
+    static let unresolvedReview = PhotoBrowserAssetActionConfiguration(
+        primarySystemImage: "folder",
+        deletionTitle: "선택한 항목을 검토 목록에서 제거할까요?",
+        removeActionTitle: "제거",
+        removeAction: .removeFromReview,
+        isRemoveActionDestructive: true,
+        deleteActionTitle: nil
     )
 }
 
 enum PhotoBrowserDeletionAction {
     case removeFromAlbum
+    case removeFromReview
     case deleteFromPhotoLibrary
 }
 

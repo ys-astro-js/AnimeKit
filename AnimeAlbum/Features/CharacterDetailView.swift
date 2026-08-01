@@ -309,6 +309,8 @@ struct CharacterDetailView: View {
             Task {
                 _ = await store.reassignHeads(item.actionIDs, to: nil)
             }
+        case .removeFromReview:
+            assertionFailure("캐릭터 앨범에서는 검토 목록 제거를 지원하지 않습니다.")
         case .deleteFromPhotoLibrary:
             Task {
                 _ = await store.deleteCharacterAssets([

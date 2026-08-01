@@ -18,6 +18,8 @@ struct UnresolvedClusterToolbar: ToolbarContent {
     let onMove: () -> Void
     let onSplit: () -> Void
     let onDelete: () -> Void
+    private let deletionConfiguration = PhotoBrowserAssetActionConfiguration
+        .unresolvedReview
 
     @ToolbarContentBuilder
     var body: some ToolbarContent {
@@ -126,11 +128,15 @@ struct UnresolvedClusterToolbar: ToolbarContent {
         }
         .disabled(selectedHeadIDs.isEmpty || isBusy)
         .confirmationDialog(
-            "선택한 항목을 검토 목록에서 제거할까요?",
+            deletionConfiguration.deletionTitle,
             isPresented: $isDeleteConfirmationPresented,
             titleVisibility: .visible
         ) {
-            Button("제거", role: .destructive, action: onDelete)
+            Button(
+                deletionConfiguration.removeActionTitle,
+                role: .destructive,
+                action: onDelete
+            )
             Button("취소", role: .cancel) {}
         }
     }

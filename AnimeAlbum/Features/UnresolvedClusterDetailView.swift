@@ -97,7 +97,8 @@ struct UnresolvedClusterDetailView: View {
                     photoBrowserRequest = PhotoBrowserRequest(
                         items: photoBrowserItems,
                         initialItemID: head.id,
-                        initialImage: image
+                        initialImage: image,
+                        assetActionConfiguration: .unresolvedReview
                     )
                 }
             )
@@ -130,7 +131,9 @@ struct UnresolvedClusterDetailView: View {
         }
         .photoBrowser(
             photos: store.photos,
-            request: $photoBrowserRequest
+            request: $photoBrowserRequest,
+            onReanalyze: reanalyzeAsset,
+            onDelete: deletePhotoBrowserItem
         ) { headIDs in
             let request = CharacterAssignmentRequest(
                 headIDs: headIDs,
@@ -236,6 +239,25 @@ struct UnresolvedClusterDetailView: View {
             if await store.deleteUnresolvedHeads(headIDs) {
                 endSelecting()
             }
+        }
+    }
+
+    private func reanalyzeAsset(_ assetIdentifier: String) {
+        Task {
+            await store.reanalyzeAsset(assetIdentifier)
+        }
+    }
+
+    private func deletePhotoBrowserItem(
+        _ item: PhotoBrowserItem,
+        action: PhotoBrowserDeletionAction
+    ) {
+        guard case .removeFromReview = action else {
+            assertionFailure("검토 필요 화면에서는 검토 목록 제거만 지원합니다.")
+            return
+        }
+        Task {
+            _ = await store.deleteUnresolvedHeads([item.id])
         }
     }
 
