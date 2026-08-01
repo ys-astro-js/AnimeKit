@@ -105,6 +105,12 @@ private final class ReviewPhotoAnnotationLabel: UILabel {
 }
 
 @MainActor
+struct ReviewPhotoBrowserZoomViewport {
+    let relativeZoomScale: CGFloat
+    let normalizedCenter: CGPoint
+}
+
+@MainActor
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
     private static let preferredDoubleTapZoomScale: CGFloat = 2
@@ -119,6 +125,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     private var heads: [HeadDetection] = []
     private var highlightedCharacterID: UInt64?
     private var areAnnotationsVisible = true
+    private var pendingZoomViewport: ReviewPhotoBrowserZoomViewport?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -145,6 +152,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         onZoomStateChanged = nil
         heads = []
         highlightedCharacterID = nil
+        pendingZoomViewport = nil
         highlightedOutline.path = nil
         otherOutline.path = nil
         labelViews.forEach { $0.isHidden = true }
@@ -173,6 +181,37 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         let isZoomed = scrollView.zoomScale
             > scrollView.minimumZoomScale + 0.01
         onZoomStateChanged?(isZoomed)
+    }
+
+    func captureZoomViewport() -> ReviewPhotoBrowserZoomViewport? {
+        if let pendingZoomViewport {
+            return pendingZoomViewport
+        }
+        guard imageView.bounds.width > 0,
+              imageView.bounds.height > 0,
+              scrollView.bounds.width > 0,
+              scrollView.bounds.height > 0 else {
+            return nil
+        }
+        let visibleCenter = CGPoint(
+            x: scrollView.bounds.midX,
+            y: scrollView.bounds.midY
+        )
+        let imageCenter = imageView.convert(visibleCenter, from: scrollView)
+        let normalizedCenter = CGPoint(
+            x: min(max(imageCenter.x / imageView.bounds.width, 0), 1),
+            y: min(max(imageCenter.y / imageView.bounds.height, 0), 1)
+        )
+        let minimumScale = max(scrollView.minimumZoomScale, 0.0001)
+        return ReviewPhotoBrowserZoomViewport(
+            relativeZoomScale: scrollView.zoomScale / minimumScale,
+            normalizedCenter: normalizedCenter
+        )
+    }
+
+    func restoreZoomViewport(_ viewport: ReviewPhotoBrowserZoomViewport) {
+        pendingZoomViewport = viewport
+        setNeedsLayout()
     }
 
     func configure(
@@ -231,6 +270,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        applyPendingZoomViewportIfPossible()
         guard !heads.isEmpty else { return }
         let bounds = imageView.bounds
         let highlightedPath = CGMutablePath()
@@ -276,6 +316,58 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         }
         highlightedOutline.path = highlightedPath
         otherOutline.path = otherPath
+    }
+
+    private func applyPendingZoomViewportIfPossible() {
+        guard let viewport = pendingZoomViewport,
+              imageView.image != nil,
+              imageView.bounds.width > 0,
+              imageView.bounds.height > 0,
+              scrollView.bounds.width > 0,
+              scrollView.bounds.height > 0 else {
+            return
+        }
+        pendingZoomViewport = nil
+
+        let targetScale = min(
+            max(
+                scrollView.minimumZoomScale * viewport.relativeZoomScale,
+                scrollView.minimumZoomScale
+            ),
+            scrollView.maximumZoomScale
+        )
+        scrollView.setZoomScale(targetScale, animated: false)
+
+        let targetPoint = CGPoint(
+            x: imageView.bounds.width * viewport.normalizedCenter.x,
+            y: imageView.bounds.height * viewport.normalizedCenter.y
+        )
+        let targetPointInScrollView = imageView.convert(
+            targetPoint,
+            to: scrollView
+        )
+        let rawOffset = CGPoint(
+            x: targetPointInScrollView.x - scrollView.bounds.width / 2,
+            y: targetPointInScrollView.y - scrollView.bounds.height / 2
+        )
+        let inset = scrollView.adjustedContentInset
+        let minimumOffset = CGPoint(x: -inset.left, y: -inset.top)
+        let maximumOffset = CGPoint(
+            x: max(
+                minimumOffset.x,
+                scrollView.contentSize.width - scrollView.bounds.width
+                    + inset.right
+            ),
+            y: max(
+                minimumOffset.y,
+                scrollView.contentSize.height - scrollView.bounds.height
+                    + inset.bottom
+            )
+        )
+        scrollView.contentOffset = CGPoint(
+            x: min(max(rawOffset.x, minimumOffset.x), maximumOffset.x),
+            y: min(max(rawOffset.y, minimumOffset.y), maximumOffset.y)
+        )
     }
 
     private func isHighlighted(_ head: HeadDetection) -> Bool {

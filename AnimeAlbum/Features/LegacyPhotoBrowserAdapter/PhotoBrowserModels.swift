@@ -102,6 +102,7 @@ struct PhotoBrowserRequest: Identifiable {
     let initialImage: UIImage?
     let actionConfiguration: PhotoBrowserActionConfiguration
     let assetActionConfiguration: PhotoBrowserAssetActionConfiguration?
+    let isZoomComparisonEnabled: Bool
     let onCurrentItemChange: (UUID) -> Void
 
     init(
@@ -110,6 +111,7 @@ struct PhotoBrowserRequest: Identifiable {
         initialImage: UIImage? = nil,
         actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
         assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil,
+        isZoomComparisonEnabled: Bool = false,
         onCurrentItemChange: @escaping (UUID) -> Void = { _ in }
     ) {
         self.items = items
@@ -117,6 +119,7 @@ struct PhotoBrowserRequest: Identifiable {
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
         self.assetActionConfiguration = assetActionConfiguration
+        self.isZoomComparisonEnabled = isZoomComparisonEnabled
         self.onCurrentItemChange = onCurrentItemChange
     }
 
@@ -129,6 +132,7 @@ struct PhotoBrowserRequest: Identifiable {
         transitionCropRect: (HeadDetection) -> CGRect? = { _ in nil },
         actionConfiguration: PhotoBrowserActionConfiguration = .characterAssignment,
         assetActionConfiguration: PhotoBrowserAssetActionConfiguration? = nil,
+        isZoomComparisonEnabled: Bool = false,
         onCurrentItemChange: @escaping (UUID) -> Void = { _ in }
     ) {
         items = heads.map { head in
@@ -145,6 +149,7 @@ struct PhotoBrowserRequest: Identifiable {
         self.initialImage = initialImage
         self.actionConfiguration = actionConfiguration
         self.assetActionConfiguration = assetActionConfiguration
+        self.isZoomComparisonEnabled = isZoomComparisonEnabled
         self.onCurrentItemChange = onCurrentItemChange
     }
 }

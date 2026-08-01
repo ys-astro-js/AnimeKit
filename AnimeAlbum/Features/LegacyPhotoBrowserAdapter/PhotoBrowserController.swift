@@ -32,6 +32,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     var onDismissProgress: ((CGFloat) -> Void)?
     var onDidDismiss: (() -> Void)?
     var transitionCropRect: ((Int) -> CGRect?)?
+    var isZoomComparisonEnabled = false
 
     private lazy var dismissPan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
     private lazy var dismissGestureDelegate = ReviewDismissGestureDelegate(owner: self)
@@ -43,6 +44,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     private var isPerformingItemTransition = false
     private var isFollowingPageTransition = false
     private var pageTransitionDisplayLink: CADisplayLink?
+    private var zoomComparisonViewport: ReviewPhotoBrowserZoomViewport?
     private(set) var isChromeVisible = true
 
     override var prefersStatusBarHidden: Bool {
@@ -214,7 +216,26 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         isZoomed: Bool
     ) {
         guard visibleZoomImageCell() === cell else { return }
-        chromeOverlay?.setScrubberVisible(!isZoomed, animated: true)
+        if isZoomComparisonEnabled,
+           let viewport = cell.captureZoomViewport() {
+            zoomComparisonViewport = viewport
+        }
+        chromeOverlay?.setScrubberVisible(
+            isZoomComparisonEnabled || !isZoomed,
+            animated: true
+        )
+    }
+
+    func prepareZoomComparison(for cell: ReviewPhotoBrowserCell) {
+        guard isZoomComparisonEnabled, let zoomComparisonViewport else {
+            return
+        }
+        cell.restoreZoomViewport(zoomComparisonViewport)
+    }
+
+    func selectScrubberItem(at index: Int) {
+        prepareVisibleCellsForZoomComparison()
+        scrollToPage(at: index, animated: false)
     }
 
     func toggleChromeVisibility() {
@@ -295,6 +316,7 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     @objc private func handlePagePan(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
+            prepareVisibleCellsForZoomComparison()
             pageTransitionDisplayLink?.invalidate()
             pageTransitionDisplayLink = nil
             isFollowingPageTransition = true
@@ -351,6 +373,25 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         guard isFollowingPageTransition else { return }
         isFollowingPageTransition = false
         chromeOverlay?.finishFollowingPageSwipe(at: pageIndex)
+        if let cell = visibleZoomImageCell() as? ReviewPhotoBrowserCell {
+            prepareZoomComparison(for: cell)
+        }
+    }
+
+    private func prepareVisibleCellsForZoomComparison() {
+        guard isZoomComparisonEnabled,
+              let currentCell = visibleZoomImageCell()
+                as? ReviewPhotoBrowserCell else {
+            return
+        }
+        if let viewport = currentCell.captureZoomViewport() {
+            zoomComparisonViewport = viewport
+        }
+        guard let zoomComparisonViewport else { return }
+        collectionView.visibleCells
+            .compactMap { $0 as? ReviewPhotoBrowserCell }
+            .filter { $0 !== currentCell }
+            .forEach { $0.restoreZoomViewport(zoomComparisonViewport) }
     }
 
     private func cancelDismissInteraction() {

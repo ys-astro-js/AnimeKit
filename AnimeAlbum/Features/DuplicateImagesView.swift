@@ -121,6 +121,7 @@ struct DuplicateImagesView: View {
             initialItemID: sourceID,
             initialImage: image,
             actionConfiguration: .duplicateMerge,
+            isZoomComparisonEnabled: true,
             onCurrentItemChange: { browserScrollTargetID = $0 }
         )
     }

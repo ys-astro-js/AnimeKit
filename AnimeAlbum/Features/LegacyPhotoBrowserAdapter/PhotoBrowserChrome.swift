@@ -209,7 +209,11 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             photos: photos
         )
         scrubber.onSelectItem = { [weak browser] index in
-            browser?.scrollToPage(at: index, animated: false)
+            if let reviewBrowser = browser as? ReviewPhotoBrowserController {
+                reviewBrowser.selectScrubberItem(at: index)
+            } else {
+                browser?.scrollToPage(at: index, animated: false)
+            }
         }
         scrubber.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrubber)

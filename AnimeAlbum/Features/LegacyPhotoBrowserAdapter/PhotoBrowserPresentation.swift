@@ -396,6 +396,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         }
 
         let browser = ReviewPhotoBrowserController()
+        browser.isZoomComparisonEnabled = request.isZoomComparisonEnabled
         browser.modalPresentationCapturesStatusBarAppearance = true
         browser.delegate = self
         browser.initialIndex = initialIndex
@@ -690,6 +691,9 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         )
         let cachedImage = loadedImage(for: item.id)
         cell.imageView.image = cachedImage
+        (browser as? ReviewPhotoBrowserController)?.prepareZoomComparison(
+            for: cell
+        )
         guard let thumbnailRequest = PhotoThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             viewSize: browser.view.bounds.size,
