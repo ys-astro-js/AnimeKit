@@ -158,12 +158,21 @@ final class ReviewPhotoBrowserScrubberView: UIView {
             return false
         }
         isFollowingPageSwipe = false
-        scrubberLayout.pageTransitionPosition = nil
+        scrubberLayout.pageTransitionPosition = CGFloat(index)
+        UIView.performWithoutAnimation {
+            collectionView.layoutIfNeeded()
+            if let offset = scrubberLayout.centeredContentOffset(
+                forContinuousPosition: CGFloat(index)
+            ) {
+                collectionView.setContentOffset(offset, animated: false)
+            }
+        }
         let previousIndex = selectedIndex
         selectedIndex = index
         scrubberLayout.selectedIndex = index
+        scrubberLayout.pageTransitionPosition = nil
         updateSelectionTraits(previousIndex: previousIndex, selectedIndex: index)
-        animateLayoutChange(animated: true)
+        animateLayoutChange(animated: false)
         return true
     }
 
@@ -200,7 +209,7 @@ final class ReviewPhotoBrowserScrubberView: UIView {
             self.centerSelectedItem()
         }
         guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            changes()
+            UIView.performWithoutAnimation(changes)
             return
         }
         UIView.animate(
