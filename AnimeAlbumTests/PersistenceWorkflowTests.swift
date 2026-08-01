@@ -114,6 +114,229 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(store.duplicateImageGroups, [group])
     }
 
+    func testRepositoryReusesPersistedPDQHashUntilPhotoChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let originalDate = Date(timeIntervalSince1970: 100)
+        let photo = PhotoAssetRecord(
+            id: "asset",
+            modificationDate: originalDate,
+            state: .processed
+        )
+        let photoHash = PDQPhotoHash(
+            assetIdentifier: photo.id,
+            hash: PDQHash(words: [UInt64.max, 1, 2, 3]),
+            quality: 49
+        )
+        var repository: ObjectBoxCharacterRepository? =
+            try ObjectBoxCharacterRepository(directory: directory)
+        try await repository?.saveDuplicateImageHashes([
+            PDQPhotoHashRecord(
+                photoHash: photoHash,
+                sourceModificationDate: originalDate
+            ),
+        ])
+        repository = nil
+
+        let reopened = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let cached = try await reopened.duplicateImageHashes(for: [photo])
+        XCTAssertEqual(cached, [photoHash])
+
+        let editedPhoto = PhotoAssetRecord(
+            id: photo.id,
+            modificationDate: Date(timeIntervalSince1970: 101),
+            state: .processed
+        )
+        let stale = try await reopened.duplicateImageHashes(
+            for: [editedPhoto]
+        )
+        XCTAssertTrue(stale.isEmpty)
+    }
+
+    func testDuplicateScanUsesCacheWhileBenchmarkHashesAllRegisteredPhotos()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let assetIdentifier = "head-asset"
+        let noHeadAssetIdentifier = "no-head-asset"
+        let image = UIGraphicsImageRenderer(
+            size: CGSize(width: 16, height: 16)
+        ).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 16))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 8, y: 0, width: 8, height: 16))
+        }
+        let photos = PDQHashCachingTestPhotoLibrary(
+            assetIdentifiers: [assetIdentifier, noHeadAssetIdentifier],
+            modificationDate: Date(timeIntervalSince1970: 100),
+            image: image
+        )
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: photos
+        )
+        store.heads = [
+            HeadDetection(
+                id: UUID(),
+                assetIdentifier: assetIdentifier,
+                box: NormalizedBox(
+                    minX: 0,
+                    minY: 0,
+                    maxX: 1,
+                    maxY: 1
+                ),
+                confidence: 1,
+                embedding: [],
+                characterID: nil
+            ),
+        ]
+        store.photoRecords = [assetIdentifier, noHeadAssetIdentifier].map {
+            PhotoAssetRecord(
+                id: $0,
+                modificationDate: Date(timeIntervalSince1970: 100),
+                state: .processed
+            )
+        }
+
+        _ = try await store.duplicateImageScanSummary()
+        _ = try await store.duplicateImageScanSummary()
+        XCTAssertEqual(photos.pdqImageRequestCount, 1)
+        XCTAssertEqual(photos.analysisImageRequestCount, 0)
+
+        let benchmark = try await store.duplicateImageScanSummary(
+            purpose: .benchmark
+        )
+        XCTAssertEqual(benchmark.benchmark.imageCount, 2)
+        XCTAssertEqual(photos.pdqImageRequestCount, 3)
+        XCTAssertEqual(photos.analysisImageRequestCount, 0)
+
+        photos.setModificationDate(
+            Date(timeIntervalSince1970: 101),
+            for: assetIdentifier
+        )
+        _ = try await store.duplicateImageScanSummary()
+        XCTAssertEqual(photos.pdqImageRequestCount, 4)
+        XCTAssertEqual(photos.analysisImageRequestCount, 0)
+    }
+
+    func testPhotoSyncDoesNotRunPDQScan() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let assetIdentifier = "existing-asset"
+        let photo = PhotoAssetRecord(
+            id: assetIdentifier,
+            modificationDate: Date(timeIntervalSince1970: 100),
+            state: .processed
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: photo,
+                heads: [
+                    HeadDetection(
+                        id: UUID(),
+                        assetIdentifier: assetIdentifier,
+                        box: NormalizedBox(
+                            minX: 0,
+                            minY: 0,
+                            maxX: 1,
+                            maxY: 1
+                        ),
+                        confidence: 1,
+                        embedding: [],
+                        characterID: 1
+                    ),
+                ]
+            ),
+        ])
+        let image = UIGraphicsImageRenderer(
+            size: CGSize(width: 16, height: 16)
+        ).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        }
+        let photos = PDQHashCachingTestPhotoLibrary(
+            assetIdentifiers: [assetIdentifier],
+            modificationDate: Date(timeIntervalSince1970: 100),
+            image: image
+        )
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: photos
+        )
+        await store.reloadPersistedData()
+
+        await store.syncNewAssets(allowDuringInitialPreparation: true)
+
+        XCTAssertEqual(photos.pdqImageRequestCount, 0)
+        XCTAssertFalse(store.isSyncing)
+
+        await store.addSelectedAssets([assetIdentifier])
+
+        XCTAssertEqual(photos.pdqImageRequestCount, 0)
+        XCTAssertFalse(store.isBusy)
+    }
+
+    func testNewPhotoSchedulesIncrementalPDQScanAfterSyncCompletes()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let assetIdentifier = "new-asset"
+        let image = UIGraphicsImageRenderer(
+            size: CGSize(width: 16, height: 16)
+        ).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 16))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 8, y: 0, width: 8, height: 16))
+        }
+        let photos = PDQHashCachingTestPhotoLibrary(
+            assetIdentifiers: [assetIdentifier],
+            modificationDate: Date(timeIntervalSince1970: 100),
+            image: image
+        )
+        let store = AppStore(
+            inference: PDQRefreshTestInferenceEngine(),
+            clustering: PDQRefreshTestClusteringService(),
+            repository: repository,
+            photos: photos
+        )
+        store.access = .full
+
+        await store.addSelectedAssets([assetIdentifier])
+        let scheduledRefresh = store.automaticDuplicateImageRefreshTask
+
+        XCTAssertFalse(store.isBusy)
+        await scheduledRefresh?.value
+        XCTAssertEqual(photos.analysisImageRequestCount, 1)
+        XCTAssertEqual(photos.pdqImageRequestCount, 1)
+
+        await store.addSelectedAssets([assetIdentifier])
+        await store.automaticDuplicateImageRefreshTask?.value
+
+        XCTAssertEqual(photos.analysisImageRequestCount, 1)
+        XCTAssertEqual(photos.pdqImageRequestCount, 1)
+    }
+
     func testRemovingDuplicateAssetInvalidatesPersistedGroup() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
@@ -548,6 +771,60 @@ struct DeletedAssetTestClusteringService: ClusteringService {
     }
 }
 
+private struct PDQRefreshTestInferenceEngine: InferenceEngine {
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        [
+            HeadDetection(
+                id: UUID(),
+                assetIdentifier: "assigned-by-pipeline",
+                box: NormalizedBox(
+                    minX: 0,
+                    minY: 0,
+                    maxX: 1,
+                    maxY: 1
+                ),
+                confidence: 1,
+                embedding: []
+            ),
+        ]
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        basisEmbedding(at: 0)
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(
+            dimension: embeddings.count,
+            values: [Float](
+                repeating: 0,
+                count: embeddings.count * embeddings.count
+            )
+        )
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        []
+    }
+}
+
+private struct PDQRefreshTestClusteringService: ClusteringService {
+    func cluster(
+        heads: [HeadDetection],
+        distances: DistanceMatrix
+    ) async throws -> [ClusterResult] {
+        []
+    }
+}
+
 struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     let existingIdentifiers: Set<String>
     var access: PhotoLibraryAccess = .full
@@ -607,6 +884,154 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
         _ identifiers: Set<String>
     ) async throws -> Set<String> {
         identifiers.intersection(existingIdentifiers)
+    }
+
+    func startObservingChanges(
+        _ handler: @escaping @Sendable () -> Void
+    ) async {}
+
+    func stopObservingChanges() async {}
+}
+
+final class PDQHashCachingTestPhotoLibrary: PhotoLibraryService,
+    @unchecked Sendable {
+    private let assetIdentifiers: Set<String>
+    private let image: UIImage
+    private let stateLock = NSLock()
+    private var modificationDatesByIdentifier: [String: Date]
+    private var analysisImageRequests = 0
+    private var pdqImageRequests = 0
+
+    init(
+        assetIdentifiers: Set<String>,
+        modificationDate: Date?,
+        image: UIImage
+    ) {
+        self.assetIdentifiers = assetIdentifiers
+        modificationDatesByIdentifier = Dictionary(
+            uniqueKeysWithValues: assetIdentifiers.compactMap { identifier in
+                modificationDate.map { (identifier, $0) }
+            }
+        )
+        self.image = image
+    }
+
+    var analysisImageRequestCount: Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return analysisImageRequests
+    }
+
+    var pdqImageRequestCount: Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return pdqImageRequests
+    }
+
+    func setModificationDate(
+        _ date: Date,
+        for assetIdentifier: String
+    ) {
+        stateLock.lock()
+        modificationDatesByIdentifier[assetIdentifier] = date
+        stateLock.unlock()
+    }
+
+    func authorizationStatus() async -> PhotoLibraryAccess { .full }
+    func requestFullAccess() async -> PhotoLibraryAccess { .full }
+
+    func assetsCreated(
+        after cursor: PhotoSyncCursor
+    ) async throws -> [PhotoAssetRecord] { [] }
+
+    func assets(
+        identifiers: [String]
+    ) async throws -> [PhotoAssetRecord] {
+        let modificationDates = modificationDatesSnapshot()
+        return identifiers.compactMap { identifier in
+            guard assetIdentifiers.contains(identifier) else { return nil }
+            return PhotoAssetRecord(
+                id: identifier,
+                modificationDate: modificationDates[identifier],
+                state: .processed
+            )
+        }
+    }
+
+    func assetDetails(
+        identifiers: [String]
+    ) async throws -> [PhotoAssetDetails] {
+        identifiers.compactMap { identifier in
+            guard assetIdentifiers.contains(identifier) else { return nil }
+            return PhotoAssetDetails(
+                assetIdentifier: identifier,
+                pixelWidth: 16,
+                pixelHeight: 16,
+                format: "PNG",
+                creationDate: nil
+            )
+        }
+    }
+
+    func image(for assetIdentifier: String) async throws -> UIImage {
+        guard assetIdentifiers.contains(assetIdentifier) else {
+            throw AnalysisError.imageUnavailable
+        }
+        return stateLock.withLock {
+            analysisImageRequests += 1
+            return image
+        }
+    }
+
+    func pdqImage(for assetIdentifier: String) async throws -> UIImage {
+        guard assetIdentifiers.contains(assetIdentifier) else {
+            throw AnalysisError.imageUnavailable
+        }
+        return stateLock.withLock {
+            pdqImageRequests += 1
+            return image
+        }
+    }
+
+    private func modificationDatesSnapshot() -> [String: Date] {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return modificationDatesByIdentifier
+    }
+
+    func thumbnail(
+        for assetIdentifier: String,
+        size: CGSize
+    ) async -> UIImage? { nil }
+
+    func createOrFetchAlbum(
+        label: String,
+        knownIdentifier: String?
+    ) async throws -> String { knownIdentifier ?? label }
+
+    func renameAlbum(
+        _ identifier: String,
+        to label: String
+    ) async throws {}
+
+    func deleteAlbum(_ identifier: String) async throws {}
+
+    func addAssets(
+        _ assetIdentifiers: Set<String>,
+        toAlbum identifier: String
+    ) async throws {}
+
+    func removeAssets(
+        _ assetIdentifiers: Set<String>,
+        fromAlbum identifier: String
+    ) async throws {}
+
+    func deleteAssets(_ assetIdentifiers: Set<String>) async throws {}
+
+    func existingAssetIdentifiers(
+        _ identifiers: Set<String>
+    ) async throws -> Set<String> {
+        identifiers.intersection(assetIdentifiers)
     }
 
     func startObservingChanges(

@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10400000000000000000001 /* PDQHasher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10400000000000000000001 /* PDQHasher.swift */; };
+		A10500000000000000000001 /* PDQBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = B10500000000000000000001 /* PDQBridge.mm */; settings = {COMPILER_FLAGS = "-Wno-documentation -O3"; }; };
+		A10600000000000000000001 /* PDQHasherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10600000000000000000001 /* PDQHasherTests.swift */; };
 		0774138F76F2AE25568A82D2 /* DuplicateImageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B38695428CEFD7EE96B95DB /* DuplicateImageModels.swift */; };
 		089F20BB9FDD7DAEAE6452B5 /* AppStore+AnalysisPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F37BBABBADB760214BE80BD6 /* AppStore+AnalysisPipeline.swift */; };
 		0E28C8B16D407C4E744411A1 /* PhotoThumbnailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43154E14A2B3308946427B0E /* PhotoThumbnailViews.swift */; };
@@ -98,6 +101,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B10400000000000000000001 /* PDQHasher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDQHasher.swift; sourceTree = "<group>"; };
+		B10500000000000000000001 /* PDQBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PDQBridge.mm; sourceTree = "<group>"; };
+		B10600000000000000000001 /* PDQHasherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDQHasherTests.swift; sourceTree = "<group>"; };
+		B10700000000000000000001 /* PDQBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PDQBridge.h; sourceTree = "<group>"; };
+		B10800000000000000000001 /* AnimeAlbum-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AnimeAlbum-Bridging-Header.h"; sourceTree = "<group>"; };
 		014BE1B9C66CBFA3324CC469 /* Pods-AnimeAlbum.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeAlbum.release.xcconfig"; path = "Target Support Files/Pods-AnimeAlbum/Pods-AnimeAlbum.release.xcconfig"; sourceTree = "<group>"; };
 		0A03CE1B5C0469A08A387610 /* PhotoGridSelectionInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoGridSelectionInteraction.swift; sourceTree = "<group>"; };
 		0BB2B50D788E7260CEBB3EAB /* ObjectBoxCharacterRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectBoxCharacterRepository.swift; sourceTree = "<group>"; };
@@ -241,6 +249,7 @@
 		61708CCF057E9C62D06A1A78 /* AnimeAlbum */ = {
 			isa = PBXGroup;
 			children = (
+				B10800000000000000000001 /* AnimeAlbum-Bridging-Header.h */,
 				83671DC58D453B91DFE5ED01 /* App */,
 				846190EE102F72AD35E32807 /* Domain */,
 				C132AA0C6DE291200FEEF0A3 /* Features */,
@@ -331,6 +340,7 @@
 				8E3FE8CDB019352E32D57274 /* ImageTensorFactoryTests.swift */,
 				8DA590C54FE3BC0530994EBB /* LibraryIndexesTests.swift */,
 				146E03FBFCE609E624D10898 /* OPTICSClusteringTests.swift */,
+				B10600000000000000000001 /* PDQHasherTests.swift */,
 				D504EE295CEC758B3750AFD1 /* PersistenceWorkflowTests.swift */,
 				3C70E2D978D806C80FFCC8C0 /* TestFixtures.swift */,
 				3B9087423F7648D0D3BFF07D /* VectorMathTests.swift */,
@@ -409,6 +419,9 @@
 				3E8FC70F68FFBFBF28E75293 /* ONNXInferenceEngine.swift */,
 				C072BE0D217481B323372F93 /* ONNXRuntime.swift */,
 				4F76A66D9EEBAA410A0764AA /* OPTICSClusteringService.swift */,
+				B10700000000000000000001 /* PDQBridge.h */,
+				B10500000000000000000001 /* PDQBridge.mm */,
+				B10400000000000000000001 /* PDQHasher.swift */,
 				2C67AE01B5F048DBABFC984F /* PhotosLibraryService.swift */,
 				4E417D86F3BE59F55A995816 /* UIImage+PixelCoordinates.swift */,
 				F35F31263A5CD467F3868AE7 /* YOLOPostprocessor.swift */,
@@ -607,6 +620,7 @@
 				DE757410E54D840EC27649B6 /* ImageTensorFactoryTests.swift in Sources */,
 				225D5C31128606520332D1FB /* LibraryIndexesTests.swift in Sources */,
 				4DB8BC5449F8789A3B52B803 /* OPTICSClusteringTests.swift in Sources */,
+				A10600000000000000000001 /* PDQHasherTests.swift in Sources */,
 				8C170D42E26D4E5A859B78CF /* PersistenceWorkflowTests.swift in Sources */,
 				9D0221ABCBB1A28A24B30661 /* TestFixtures.swift in Sources */,
 				8F0FEDEFBD6275CB4E56DF10 /* VectorMathTests.swift in Sources */,
@@ -654,6 +668,8 @@
 				703AE080DF25706CD24C6A91 /* ONNXInferenceEngine.swift in Sources */,
 				0F55BE6DB24774AF744D44EB /* ONNXRuntime.swift in Sources */,
 				EB3D355C750A1FF14DE721D5 /* OPTICSClusteringService.swift in Sources */,
+				A10500000000000000000001 /* PDQBridge.mm in Sources */,
+				A10400000000000000000001 /* PDQHasher.swift in Sources */,
 				16D92D565C38EB7624438F5E /* ObjectBoxCharacterRepository.swift in Sources */,
 				B9D307DD668A51F0194D2897 /* ObjectBoxEntities.swift in Sources */,
 				F347CBB69EB561527C4694B5 /* ObjectBoxRecordMapper.swift in Sources */,
@@ -799,6 +815,10 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/ThirdParty/PDQ",
+				);
 				INFOPLIST_FILE = AnimeAlbum/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -806,6 +826,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.stratocanvas.AnimeKit;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "AnimeAlbum/AnimeAlbum-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -887,6 +908,10 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/ThirdParty/PDQ",
+				);
 				INFOPLIST_FILE = AnimeAlbum/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -894,6 +919,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.stratocanvas.AnimeKit;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "AnimeAlbum/AnimeAlbum-Bridging-Header.h";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;

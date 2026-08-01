@@ -5,82 +5,68 @@ import XCTest
 
 @MainActor
 final class DuplicateImageDomainTests: XCTestCase {
-    func testDuplicateImageDetectorGroupsOnlyEmbeddingsAtOrAbove98Percent() {
-        var belowThreshold = basisEmbedding(at: 0)
-        belowThreshold[0] = 0.949
-        belowThreshold[1] = sqrt(1 - 0.949 * 0.949)
-        var roundsTo98Percent = basisEmbedding(at: 0)
-        roundsTo98Percent[0] = 0.95
-        roundsTo98Percent[1] = sqrt(1 - 0.95 * 0.95)
-        let heads = [
-            makeHead(assetIdentifier: "duplicate-a", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "duplicate-b", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "rounds-to-98", embedding: roundsTo98Percent),
-            makeHead(assetIdentifier: "similar-but-not-duplicate", embedding: belowThreshold),
-            makeHead(assetIdentifier: "different", embedding: basisEmbedding(at: 1)),
+    func testDuplicateImageBenchmarkCalculatesThroughputAndOtherTime() {
+        let benchmark = DuplicateImageScanBenchmark(
+            imageCount: 24,
+            preparationSeconds: 0.5,
+            imageLoadingSeconds: 2,
+            hashingSeconds: 1,
+            comparisonSeconds: 0.25,
+            totalSeconds: 4
+        )
+
+        XCTAssertEqual(benchmark.otherSeconds, 0.25, accuracy: 0.000_001)
+        XCTAssertEqual(benchmark.imagesPerSecond, 6, accuracy: 0.000_001)
+    }
+
+    func testDuplicateImageDetectorUsesRecommendedPDQThresholds() {
+        let hashes = [
+            makePhotoHash(assetIdentifier: "a-base", bits: 0),
+            makePhotoHash(assetIdentifier: "b-duplicate", bits: 0),
+            makePhotoHash(assetIdentifier: "c-distance-31", bits: 31),
+            makePhotoHash(assetIdentifier: "d-distance-32", bits: 32),
+            makePhotoHash(
+                assetIdentifier: "e-low-quality",
+                bits: 0,
+                quality: 49
+            ),
         ]
 
-        let groups = DuplicateImageDetector.groups(in: heads)
+        let groups = DuplicateImageDetector.groups(in: hashes)
 
         XCTAssertEqual(groups.count, 1)
         XCTAssertEqual(
             groups[0].assetIdentifiers,
-            ["duplicate-a", "duplicate-b", "rounds-to-98"]
+            ["a-base", "b-duplicate", "c-distance-31"]
         )
-        XCTAssertEqual(groups[0].minimumMatchPercentage, 98)
+        XCTAssertEqual(groups[0].minimumMatchPercentage, 88)
     }
 
-    func testDuplicateImageDetectorCombinesMultipleExistingHeadEmbeddings() {
-        let heads = [
-            makeHead(assetIdentifier: "first", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "first", embedding: basisEmbedding(at: 1)),
-            makeHead(assetIdentifier: "second", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "second", embedding: basisEmbedding(at: 1)),
+    func testDuplicateImageDetectorRequiresEveryPairToMatch() {
+        let hashes = [
+            makePhotoHash(assetIdentifier: "a", bits: 0),
+            makePhotoHash(assetIdentifier: "b", bits: 31),
+            makePhotoHash(assetIdentifier: "c", bits: 62),
         ]
 
-        let groups = DuplicateImageDetector.groups(in: heads)
+        let groups = DuplicateImageDetector.groups(in: hashes)
 
-        XCTAssertEqual(groups.map(\.assetIdentifiers), [["first", "second"]])
+        XCTAssertEqual(groups.map(\.assetIdentifiers), [["a", "b"]])
     }
 
-    func testDuplicateImageDetectorRequiresMatchingAspectRatio() {
-        let heads = [
-            makeHead(assetIdentifier: "wide-a", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "wide-b", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "almost-wide", embedding: basisEmbedding(at: 0)),
-            makeHead(assetIdentifier: "different-aspect", embedding: basisEmbedding(at: 0)),
-        ]
-        let details = [
-            makeAssetDetails(
-                assetIdentifier: "wide-a",
-                pixelWidth: 1_920,
-                pixelHeight: 1_080
-            ),
-            makeAssetDetails(
-                assetIdentifier: "wide-b",
-                pixelWidth: 1_280,
-                pixelHeight: 720
-            ),
-            makeAssetDetails(
-                assetIdentifier: "almost-wide",
-                pixelWidth: 1_919,
-                pixelHeight: 1_080
-            ),
-            makeAssetDetails(
-                assetIdentifier: "different-aspect",
-                pixelWidth: 1_900,
-                pixelHeight: 1_080
-            ),
-        ]
-
-        let groups = DuplicateImageDetector.groups(
-            in: heads,
-            assetDetails: details
-        )
-
-        XCTAssertEqual(
-            groups.map(\.assetIdentifiers),
-            [["almost-wide", "wide-a", "wide-b"]]
+    private func makePhotoHash(
+        assetIdentifier: String,
+        bits: Int,
+        quality: Int = 100
+    ) -> PDQPhotoHash {
+        precondition((0...64).contains(bits))
+        let firstWord = bits == 64
+            ? UInt64.max
+            : (UInt64(1) << UInt64(bits)) - 1
+        return PDQPhotoHash(
+            assetIdentifier: assetIdentifier,
+            hash: PDQHash(words: [firstWord, 0, 0, 0]),
+            quality: quality
         )
     }
 

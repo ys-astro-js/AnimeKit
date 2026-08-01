@@ -8,6 +8,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     private let characterBox: Box<CharacterEntity>
     private let syncCursorBox: Box<PhotoSyncCursorEntity>
     private let duplicateImageBox: Box<DuplicateImageEntity>
+    private let duplicateImageHashBox: Box<DuplicateImageHashEntity>
 
     init(directory: URL? = nil) throws {
         let resolvedDirectory: URL
@@ -29,6 +30,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         characterBox = createdStore.box(for: CharacterEntity.self)
         syncCursorBox = createdStore.box(for: PhotoSyncCursorEntity.self)
         duplicateImageBox = createdStore.box(for: DuplicateImageEntity.self)
+        duplicateImageHashBox = createdStore.box(
+            for: DuplicateImageHashEntity.self
+        )
     }
 
     // MARK: - Snapshot and photo analysis transactions
@@ -114,6 +118,80 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                         DuplicateImageDetector.persistenceVersion
                     try duplicateImageBox.put(entity)
                 }
+            }
+        }
+    }
+
+    func duplicateImageHashes(
+        for photos: [PhotoAssetRecord]
+    ) throws -> [PDQPhotoHash] {
+        guard !photos.isEmpty else { return [] }
+        let photosByIdentifier = Dictionary(
+            uniqueKeysWithValues: photos.map { ($0.id, $0) }
+        )
+        let entities = try duplicateImageHashBox.query {
+            DuplicateImageHashEntity.assetIdentifier.isIn(
+                Array(photosByIdentifier.keys)
+            )
+        }.build().find()
+        return entities.compactMap { entity in
+            guard entity.detectorVersion
+                    == DuplicateImageDetector.hashPersistenceVersion,
+                  let photo = photosByIdentifier[entity.assetIdentifier],
+                  Self.modificationDate(
+                    photo.modificationDate,
+                    matchesTimestamp: entity.sourceModificationTimestamp,
+                    hasDate: entity.hasSourceModificationDate
+                  ) else {
+                return nil
+            }
+            return PDQPhotoHash(
+                assetIdentifier: entity.assetIdentifier,
+                hash: PDQHash(words: [
+                    UInt64(bitPattern: entity.hashWord0),
+                    UInt64(bitPattern: entity.hashWord1),
+                    UInt64(bitPattern: entity.hashWord2),
+                    UInt64(bitPattern: entity.hashWord3),
+                ]),
+                quality: entity.quality
+            )
+        }
+    }
+
+    func saveDuplicateImageHashes(
+        _ records: [PDQPhotoHashRecord]
+    ) throws {
+        guard !records.isEmpty else { return }
+        try store.runInTransaction {
+            for record in records {
+                let photoHash = record.photoHash
+                let query = try duplicateImageHashBox.query {
+                    DuplicateImageHashEntity.assetIdentifier
+                        == photoHash.assetIdentifier
+                }.build()
+                let entity = try query.findUnique()
+                    ?? DuplicateImageHashEntity()
+                entity.assetIdentifier = photoHash.assetIdentifier
+                entity.hashWord0 = Int64(
+                    bitPattern: photoHash.hash.words[0]
+                )
+                entity.hashWord1 = Int64(
+                    bitPattern: photoHash.hash.words[1]
+                )
+                entity.hashWord2 = Int64(
+                    bitPattern: photoHash.hash.words[2]
+                )
+                entity.hashWord3 = Int64(
+                    bitPattern: photoHash.hash.words[3]
+                )
+                entity.quality = photoHash.quality
+                entity.sourceModificationTimestamp = record
+                    .sourceModificationDate?.timeIntervalSince1970 ?? 0
+                entity.hasSourceModificationDate =
+                    record.sourceModificationDate != nil
+                entity.detectorVersion =
+                    DuplicateImageDetector.hashPersistenceVersion
+                try duplicateImageHashBox.put(entity)
             }
         }
     }
@@ -214,6 +292,10 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                 PhotoAssetEntity.assetIdentifier.isIn(identifiers)
             }.build()
             _ = try photoBox.remove(try photoQuery.find())
+            let hashQuery = try duplicateImageHashBox.query {
+                DuplicateImageHashEntity.assetIdentifier.isIn(identifiers)
+            }.build()
+            _ = try duplicateImageHashBox.remove(try hashQuery.find())
             return affectedCharacterIDs
         }
     }
@@ -253,6 +335,11 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             // Otherwise the same asset becomes selectable for a clean re-analysis.
             for photo in try photoBox.all()
             where !assetsWithAssignedHeads.contains(photo.assetIdentifier) {
+                let hashQuery = try duplicateImageHashBox.query {
+                    DuplicateImageHashEntity.assetIdentifier
+                        == photo.assetIdentifier
+                }.build()
+                _ = try duplicateImageHashBox.remove(try hashQuery.find())
                 try photoBox.remove(photo.id)
             }
         }
@@ -365,6 +452,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             _ = try photoBox.removeAll()
             _ = try syncCursorBox.removeAll()
             _ = try duplicateImageBox.removeAll()
+            _ = try duplicateImageHashBox.removeAll()
 
             let entity = PhotoSyncCursorEntity()
             entity.creationTimestamp = cursor.creationDate.timeIntervalSince1970
@@ -392,6 +480,16 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             )
         }.build().find()
         _ = try duplicateImageBox.remove(groups)
+    }
+
+    private static func modificationDate(
+        _ date: Date?,
+        matchesTimestamp timestamp: Double,
+        hasDate: Bool
+    ) -> Bool {
+        guard let date else { return !hasDate }
+        return hasDate
+            && abs(date.timeIntervalSince1970 - timestamp) <= 0.001
     }
 
     private func saveCharacter(

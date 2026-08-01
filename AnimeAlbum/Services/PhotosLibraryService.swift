@@ -13,6 +13,7 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
     private let imageManager = PHCachingImageManager()
     private let analysisImageManager = PHCachingImageManager()
+    private let pdqImageManager = PHCachingImageManager()
     private let lock = NSLock()
     private var changeHandler: (@Sendable () -> Void)?
     private var observedAssets: PHFetchResult<PHAsset>?
@@ -116,14 +117,35 @@ extension PhotosLibraryService {
 
 extension PhotosLibraryService {
     func image(for assetIdentifier: String) async throws -> UIImage {
+        try await requestedImage(
+            for: assetIdentifier,
+            manager: analysisImageManager,
+            targetSize: Self.analysisTargetSize,
+            options: Self.analysisRequestOptions()
+        )
+    }
+
+    func pdqImage(for assetIdentifier: String) async throws -> UIImage {
+        try await requestedImage(
+            for: assetIdentifier,
+            manager: pdqImageManager,
+            targetSize: Self.pdqTargetSize,
+            options: Self.pdqRequestOptions()
+        )
+    }
+
+    private func requestedImage(
+        for assetIdentifier: String,
+        manager: PHCachingImageManager,
+        targetSize: CGSize,
+        options: PHImageRequestOptions
+    ) async throws -> UIImage {
         guard let asset = fetchAsset(identifier: assetIdentifier) else { throw AnalysisError.imageUnavailable }
-        let options = Self.analysisRequestOptions()
-        let targetSize = Self.analysisTargetSize
         let requestState = PhotoRequestCancellationState()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let gate = ContinuationGate()
-                let requestID = analysisImageManager.requestImage(
+                let requestID = manager.requestImage(
                     for: asset,
                     targetSize: targetSize,
                     contentMode: .aspectFit,
@@ -142,10 +164,10 @@ extension PhotosLibraryService {
                         continuation.resume(throwing: AnalysisError.imageUnavailable)
                     }
                 }
-                requestState.set(requestID, manager: analysisImageManager)
+                requestState.set(requestID, manager: manager)
             }
         } onCancel: {
-            requestState.cancel(manager: analysisImageManager)
+            requestState.cancel(manager: manager)
         }
     }
 
@@ -161,6 +183,14 @@ extension PhotosLibraryService {
             for: assetIdentifiers,
             action: .stop
         )
+    }
+
+    func startCachingPDQImages(for assetIdentifiers: [String]) async {
+        updatePDQImageCaching(for: assetIdentifiers, action: .start)
+    }
+
+    func stopCachingPDQImages(for assetIdentifiers: [String]) async {
+        updatePDQImageCaching(for: assetIdentifiers, action: .stop)
     }
 
     func startCachingThumbnails(
@@ -382,6 +412,7 @@ extension PhotosLibraryService {
         guard let handler else { return }
         imageManager.stopCachingImagesForAllAssets()
         analysisImageManager.stopCachingImagesForAllAssets()
+        pdqImageManager.stopCachingImagesForAllAssets()
         handler()
     }
 
@@ -414,6 +445,30 @@ extension PhotosLibraryService {
                 targetSize: Self.analysisTargetSize,
                 contentMode: .aspectFit,
                 options: Self.analysisRequestOptions()
+            )
+        }
+    }
+
+    private func updatePDQImageCaching(
+        for assetIdentifiers: [String],
+        action: CachingAction
+    ) {
+        let assets = fetchedAssets(identifiers: assetIdentifiers)
+        guard !assets.isEmpty else { return }
+        switch action {
+        case .start:
+            pdqImageManager.startCachingImages(
+                for: assets,
+                targetSize: Self.pdqTargetSize,
+                contentMode: .aspectFit,
+                options: Self.pdqRequestOptions()
+            )
+        case .stop:
+            pdqImageManager.stopCachingImages(
+                for: assets,
+                targetSize: Self.pdqTargetSize,
+                contentMode: .aspectFit,
+                options: Self.pdqRequestOptions()
             )
         }
     }
@@ -500,10 +555,24 @@ extension PhotosLibraryService {
         return options
     }
 
+    private static func pdqRequestOptions() -> PHImageRequestOptions {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.isNetworkAccessAllowed = false
+        options.version = .current
+        return options
+    }
+
     private static let analysisTargetSize = CGSize(
         width: AppConstants.analysisMaxPixelDimension,
         height: AppConstants.analysisMaxPixelDimension
     )
+
+    /// PDQ downsamples to 64x64 internally. Our reference-image comparison
+    /// keeps a 512px source within Meta's recommended <= 10-bit implementation
+    /// bound while avoiding the full-size RGBA and float conversion cost.
+    private static let pdqTargetSize = CGSize(width: 512, height: 512)
 
     private static func mapAuthorization(_ status: PHAuthorizationStatus) -> PhotoLibraryAccess {
         switch status {

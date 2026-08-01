@@ -10,6 +10,16 @@ struct DuplicateImagesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 24) {
+                DuplicateImageBenchmarkSection(
+                    benchmark: store.duplicateImageScanBenchmark,
+                    isRunning: store.isLoadingDuplicateImages,
+                    isDisabled: store.isBusy
+                ) {
+                    Task {
+                        await store.runDuplicateImageBenchmark()
+                    }
+                }
+
                 if store.duplicateImageGroups.isEmpty {
                     if store.hasDuplicateImageScanError {
                         ContentUnavailableView {
@@ -146,6 +156,93 @@ struct DuplicateImagesView: View {
         withAnimation {
             store.duplicateImageGroups.removeAll { $0.id == group.id }
         }
+    }
+}
+
+private struct DuplicateImageBenchmarkSection: View {
+    let benchmark: DuplicateImageScanBenchmark?
+    let isRunning: Bool
+    let isDisabled: Bool
+    let onRun: () -> Void
+
+    var body: some View {
+        GroupBox("성능 벤치마크") {
+            VStack(spacing: 12) {
+                if isRunning {
+                    ProgressView("측정 중")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let benchmark {
+                    VStack(spacing: 8) {
+                        benchmarkRow(
+                            "처리 이미지",
+                            value: "\(benchmark.imageCount)장"
+                        )
+                        benchmarkRow(
+                            "준비",
+                            value: formattedSeconds(
+                                benchmark.preparationSeconds
+                            )
+                        )
+                        benchmarkRow(
+                            "사진 로딩",
+                            value: formattedSeconds(
+                                benchmark.imageLoadingSeconds
+                            )
+                        )
+                        benchmarkRow(
+                            "PDQ 해시",
+                            value: formattedSeconds(benchmark.hashingSeconds)
+                        )
+                        benchmarkRow(
+                            "비교/그룹화",
+                            value: formattedSeconds(
+                                benchmark.comparisonSeconds
+                            )
+                        )
+                        benchmarkRow(
+                            "기타",
+                            value: formattedSeconds(benchmark.otherSeconds)
+                        )
+
+                        Divider()
+
+                        benchmarkRow(
+                            "총 처리시간",
+                            value: formattedSeconds(benchmark.totalSeconds)
+                        )
+                        benchmarkRow(
+                            "처리량",
+                            value: String(
+                                format: "%.2f장/초",
+                                benchmark.imagesPerSecond
+                            )
+                        )
+                    }
+                }
+
+                Button(benchmark == nil ? "측정" : "다시 측정") {
+                    onRun()
+                }
+                .buttonStyle(.bordered)
+                .disabled(isRunning || isDisabled)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func benchmarkRow(
+        _ title: String,
+        value: String
+    ) -> some View {
+        LabeledContent(title) {
+            Text(value)
+                .monospacedDigit()
+        }
+    }
+
+    private func formattedSeconds(_ seconds: TimeInterval) -> String {
+        String(format: "%.3f초", seconds)
     }
 }
 
@@ -291,5 +388,3 @@ private struct DuplicateImageGridButton: View {
         )
     }
 }
-
-

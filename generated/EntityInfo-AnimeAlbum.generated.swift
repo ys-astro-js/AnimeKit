@@ -10,6 +10,7 @@ import Foundation
 extension CharacterEntity: ObjectBox.Entity {}
 extension DetectedHeadEntity: ObjectBox.Entity {}
 extension DuplicateImageEntity: ObjectBox.Entity {}
+extension DuplicateImageHashEntity: ObjectBox.Entity {}
 extension PhotoAssetEntity: ObjectBox.Entity {}
 extension PhotoSyncCursorEntity: ObjectBox.Entity {}
 
@@ -718,6 +719,244 @@ internal final class DuplicateImageEntityBinding: ObjectBox.EntityBinding, Senda
 
 
 
+extension DuplicateImageHashEntity: ObjectBox.__EntityRelatable {
+    internal typealias EntityType = DuplicateImageHashEntity
+
+    internal var _id: EntityId<DuplicateImageHashEntity> {
+        return EntityId<DuplicateImageHashEntity>(self.id.value)
+    }
+}
+
+extension DuplicateImageHashEntity: ObjectBox.EntityInspectable {
+    internal typealias EntityBindingType = DuplicateImageHashEntityBinding
+
+    /// Generated metadata used by ObjectBox to persist the entity.
+    internal static let entityInfo = ObjectBox.EntityInfo(name: "DuplicateImageHashEntity", id: 7)
+
+    internal static let entityBinding = EntityBindingType()
+
+    fileprivate static func buildEntity(modelBuilder: ObjectBox.ModelBuilder) throws {
+        let entityBuilder = try modelBuilder.entityBuilder(for: DuplicateImageHashEntity.self, id: 7, uid: 5947552773603193088)
+        try entityBuilder.addProperty(name: "id", type: PropertyType.long, flags: [.id], id: 1, uid: 7550172773866756864)
+        try entityBuilder.addProperty(name: "assetIdentifier", type: PropertyType.string, flags: [.indexed, .indexHash, .unique], id: 2, uid: 8319750070942921472, indexId: 7, indexUid: 1967306110879287808)
+        try entityBuilder.addProperty(name: "hashWord0", type: PropertyType.long, id: 3, uid: 6743666276033031168)
+        try entityBuilder.addProperty(name: "hashWord1", type: PropertyType.long, id: 4, uid: 1700419787417812992)
+        try entityBuilder.addProperty(name: "hashWord2", type: PropertyType.long, id: 5, uid: 2743466989679462912)
+        try entityBuilder.addProperty(name: "hashWord3", type: PropertyType.long, id: 6, uid: 8957683185222491392)
+        try entityBuilder.addProperty(name: "quality", type: PropertyType.long, id: 7, uid: 4440280498659279360)
+        try entityBuilder.addProperty(name: "sourceModificationTimestamp", type: PropertyType.double, id: 8, uid: 8916360515115243520)
+        try entityBuilder.addProperty(name: "hasSourceModificationDate", type: PropertyType.bool, id: 9, uid: 4183618716813840896)
+        try entityBuilder.addProperty(name: "detectorVersion", type: PropertyType.string, id: 10, uid: 8351110504077302016)
+
+        try entityBuilder.lastProperty(id: 10, uid: 8351110504077302016)
+    }
+}
+
+extension DuplicateImageHashEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.id == myId }
+    internal static var id: Property<DuplicateImageHashEntity, Id, Id> { return Property<DuplicateImageHashEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.assetIdentifier.startsWith("X") }
+    internal static var assetIdentifier: Property<DuplicateImageHashEntity, String, Void> { return Property<DuplicateImageHashEntity, String, Void>(propertyId: 2, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.hashWord0 > 1234 }
+    internal static var hashWord0: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 3, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.hashWord1 > 1234 }
+    internal static var hashWord1: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 4, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.hashWord2 > 1234 }
+    internal static var hashWord2: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 5, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.hashWord3 > 1234 }
+    internal static var hashWord3: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 6, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.quality > 1234 }
+    internal static var quality: Property<DuplicateImageHashEntity, Int, Void> { return Property<DuplicateImageHashEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.sourceModificationTimestamp > 1234 }
+    internal static var sourceModificationTimestamp: Property<DuplicateImageHashEntity, Double, Void> { return Property<DuplicateImageHashEntity, Double, Void>(propertyId: 8, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.hasSourceModificationDate == true }
+    internal static var hasSourceModificationDate: Property<DuplicateImageHashEntity, Bool, Void> { return Property<DuplicateImageHashEntity, Bool, Void>(propertyId: 9, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { DuplicateImageHashEntity.detectorVersion.startsWith("X") }
+    internal static var detectorVersion: Property<DuplicateImageHashEntity, String, Void> { return Property<DuplicateImageHashEntity, String, Void>(propertyId: 10, isPrimaryKey: false) }
+
+    fileprivate func __setId(identifier: ObjectBox.Id) {
+        self.id = Id(identifier)
+    }
+}
+
+extension ObjectBox.Property where E == DuplicateImageHashEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .id == myId }
+
+    internal static var id: Property<DuplicateImageHashEntity, Id, Id> { return Property<DuplicateImageHashEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .assetIdentifier.startsWith("X") }
+
+    internal static var assetIdentifier: Property<DuplicateImageHashEntity, String, Void> { return Property<DuplicateImageHashEntity, String, Void>(propertyId: 2, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hashWord0 > 1234 }
+
+    internal static var hashWord0: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 3, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hashWord1 > 1234 }
+
+    internal static var hashWord1: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 4, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hashWord2 > 1234 }
+
+    internal static var hashWord2: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 5, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hashWord3 > 1234 }
+
+    internal static var hashWord3: Property<DuplicateImageHashEntity, Int64, Void> { return Property<DuplicateImageHashEntity, Int64, Void>(propertyId: 6, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .quality > 1234 }
+
+    internal static var quality: Property<DuplicateImageHashEntity, Int, Void> { return Property<DuplicateImageHashEntity, Int, Void>(propertyId: 7, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .sourceModificationTimestamp > 1234 }
+
+    internal static var sourceModificationTimestamp: Property<DuplicateImageHashEntity, Double, Void> { return Property<DuplicateImageHashEntity, Double, Void>(propertyId: 8, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .hasSourceModificationDate == true }
+
+    internal static var hasSourceModificationDate: Property<DuplicateImageHashEntity, Bool, Void> { return Property<DuplicateImageHashEntity, Bool, Void>(propertyId: 9, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .detectorVersion.startsWith("X") }
+
+    internal static var detectorVersion: Property<DuplicateImageHashEntity, String, Void> { return Property<DuplicateImageHashEntity, String, Void>(propertyId: 10, isPrimaryKey: false) }
+
+}
+
+
+/// Generated service type to handle persisting and reading entity data. Exposed through `DuplicateImageHashEntity.EntityBindingType`.
+internal final class DuplicateImageHashEntityBinding: ObjectBox.EntityBinding, Sendable {
+    internal typealias EntityType = DuplicateImageHashEntity
+    internal typealias IdType = Id
+
+    internal required init() {}
+
+    internal func generatorBindingVersion() -> Int { 1 }
+
+    internal func setEntityIdUnlessStruct(of entity: EntityType, to entityId: ObjectBox.Id) {
+        entity.__setId(identifier: entityId)
+    }
+
+    internal func entityId(of entity: EntityType) -> ObjectBox.Id {
+        return entity.id.value
+    }
+
+    internal func collect(fromEntity entity: EntityType, id: ObjectBox.Id,
+                                  propertyCollector: ObjectBox.FlatBufferBuilder, store: ObjectBox.Store) throws {
+        let propertyOffset_assetIdentifier = propertyCollector.prepare(string: entity.assetIdentifier)
+        let propertyOffset_detectorVersion = propertyCollector.prepare(string: entity.detectorVersion)
+
+        propertyCollector.collect(id, at: 2 + 2 * 1)
+        propertyCollector.collect(entity.hashWord0, at: 2 + 2 * 3)
+        propertyCollector.collect(entity.hashWord1, at: 2 + 2 * 4)
+        propertyCollector.collect(entity.hashWord2, at: 2 + 2 * 5)
+        propertyCollector.collect(entity.hashWord3, at: 2 + 2 * 6)
+        propertyCollector.collect(entity.quality, at: 2 + 2 * 7)
+        propertyCollector.collect(entity.sourceModificationTimestamp, at: 2 + 2 * 8)
+        propertyCollector.collect(entity.hasSourceModificationDate, at: 2 + 2 * 9)
+        propertyCollector.collect(dataOffset: propertyOffset_assetIdentifier, at: 2 + 2 * 2)
+        propertyCollector.collect(dataOffset: propertyOffset_detectorVersion, at: 2 + 2 * 10)
+    }
+
+    internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
+        let entity = DuplicateImageHashEntity()
+
+        entity.id = entityReader.read(at: 2 + 2 * 1)
+        entity.assetIdentifier = entityReader.read(at: 2 + 2 * 2)
+        entity.hashWord0 = entityReader.read(at: 2 + 2 * 3)
+        entity.hashWord1 = entityReader.read(at: 2 + 2 * 4)
+        entity.hashWord2 = entityReader.read(at: 2 + 2 * 5)
+        entity.hashWord3 = entityReader.read(at: 2 + 2 * 6)
+        entity.quality = entityReader.read(at: 2 + 2 * 7)
+        entity.sourceModificationTimestamp = entityReader.read(at: 2 + 2 * 8)
+        entity.hasSourceModificationDate = entityReader.read(at: 2 + 2 * 9)
+        entity.detectorVersion = entityReader.read(at: 2 + 2 * 10)
+
+        return entity
+    }
+}
+
+
+
 extension PhotoAssetEntity: ObjectBox.__EntityRelatable {
     internal typealias EntityType = PhotoAssetEntity
 
@@ -1019,10 +1258,11 @@ fileprivate func cModel() throws -> OpaquePointer {
     try CharacterEntity.buildEntity(modelBuilder: modelBuilder)
     try DetectedHeadEntity.buildEntity(modelBuilder: modelBuilder)
     try DuplicateImageEntity.buildEntity(modelBuilder: modelBuilder)
+    try DuplicateImageHashEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoAssetEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoSyncCursorEntity.buildEntity(modelBuilder: modelBuilder)
-    modelBuilder.lastEntity(id: 6, uid: 5211606724952555008)
-    modelBuilder.lastIndex(id: 6, uid: 1858114511964298752)
+    modelBuilder.lastEntity(id: 7, uid: 5947552773603193088)
+    modelBuilder.lastIndex(id: 7, uid: 1967306110879287808)
     return modelBuilder.finish()
 }
 

@@ -20,6 +20,9 @@ targets:
       - path: AnimeAlbum
         excludes:
           - Resources/Models/README.md
+          - Services/PDQBridge.mm
+      - path: AnimeAlbum/Services/PDQBridge.mm
+        compilerFlags: "-Wno-documentation -O3"
       - path: generated
     preBuildScripts:
       - name: "[OBX] Update Sourcery Generated Files"
@@ -34,6 +37,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"
+        HEADER_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/ThirdParty/PDQ"
+        SWIFT_OBJC_BRIDGING_HEADER: AnimeAlbum/AnimeAlbum-Bridging-Header.h
   AnimeAlbumTests:
     type: bundle.unit-test
     platform: iOS

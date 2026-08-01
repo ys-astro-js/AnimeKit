@@ -25,6 +25,7 @@ final class AppStore {
     var characters: [CharacterRecord] = []
     var photoRecords: [PhotoAssetRecord] = []
     var duplicateImageGroups: [DuplicateImageGroup] = []
+    var duplicateImageScanBenchmark: DuplicateImageScanBenchmark?
     var isLoadingDuplicateImages = false
     var hasDuplicateImageScanError = false
     var isClusteringUnresolved = false
@@ -49,6 +50,8 @@ final class AppStore {
     var syncRequestedWhileBusy = false
     var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
     @ObservationIgnored var duplicateImageScanGeneration = 0
+    @ObservationIgnored var automaticDuplicateImageRefreshGeneration = 0
+    @ObservationIgnored var automaticDuplicateImageRefreshTask: Task<Void, Never>?
     @ObservationIgnored var activeSyncTask: Task<Void, Never>?
 
     init(
@@ -140,9 +143,13 @@ final class AppStore {
             heads = []
             photoRecords = []
             duplicateImageGroups = []
+            duplicateImageScanBenchmark = nil
             isLoadingDuplicateImages = false
             hasDuplicateImageScanError = false
             duplicateImageScanGeneration &+= 1
+            automaticDuplicateImageRefreshGeneration &+= 1
+            automaticDuplicateImageRefreshTask?.cancel()
+            automaticDuplicateImageRefreshTask = nil
             unresolvedClusters = []
             syncProgress = AnalysisProgress()
             currentSyncHeads = []

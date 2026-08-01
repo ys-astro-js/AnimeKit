@@ -74,3 +74,20 @@ final class DuplicateImageEntity {
 
     required init() {}
 }
+
+// objectbox: entity
+final class DuplicateImageHashEntity {
+    var id: Id = 0
+    // objectbox: unique
+    var assetIdentifier: String = ""
+    var hashWord0: Int64 = 0
+    var hashWord1: Int64 = 0
+    var hashWord2: Int64 = 0
+    var hashWord3: Int64 = 0
+    var quality: Int = 0
+    var sourceModificationTimestamp: Double = 0
+    var hasSourceModificationDate: Bool = false
+    var detectorVersion: String = ""
+
+    required init() {}
+}

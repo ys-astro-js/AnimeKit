@@ -1,5 +1,12 @@
 # Third-party notices
 
+The duplicate-image detector includes Meta's ThreatExchange PDQ reference
+implementation at commit `baefb4ed67b6cdc1d4c82dbaef858d50866ac424`.
+It is distributed under the BSD License retained at
+`ThirdParty/PDQ/pdq/cpp/LICENSE`; the notice is also included in the app's
+bundled `ModelLicenses.md`.
+
+
 The Swift OPTICS Xi extraction in this proof of concept follows the algorithm
 implemented by scikit-learn. scikit-learn is distributed under the BSD
 3-Clause License:

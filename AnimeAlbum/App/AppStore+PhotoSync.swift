@@ -37,16 +37,18 @@ extension AppStore {
         }
         isSyncing = true
         syncRequestedWhileBusy = false
+        var shouldRefreshDuplicateImages = false
         defer {
             isSyncing = false
+            if shouldRefreshDuplicateImages {
+                scheduleDuplicateImageRefreshAfterPhotoProcessing()
+            }
             scheduleQueuedSyncIfNeeded()
         }
 
         do {
             guard !Task.isCancelled else { return }
-            try await syncNewAssetsOnce()
-            guard !Task.isCancelled else { return }
-            await refreshDuplicateImages(afterPhotoOrganization: true)
+            shouldRefreshDuplicateImages = try await syncNewAssetsOnce()
         } catch is CancellationError {
             syncRequestedWhileBusy = false
         } catch {
@@ -55,9 +57,10 @@ extension AppStore {
         }
     }
 
-    func syncNewAssetsOnce() async throws {
-        guard !Task.isCancelled else { return }
+    func syncNewAssetsOnce() async throws -> Bool {
+        guard !Task.isCancelled else { return false }
         try await reconcileDeletedAssets()
+        var didProcessPhotos = false
 
         let retryIdentifiers = photoRecords.compactMap { photo in
             switch photo.state {
@@ -68,31 +71,36 @@ extension AppStore {
             }
         }
         if !retryIdentifiers.isEmpty {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return didProcessPhotos }
             let retryAssets = try await photos.assets(
                 identifiers: retryIdentifiers
             )
-            try await processIncrementalAssets(retryAssets)
+            if try await processIncrementalAssets(retryAssets) {
+                didProcessPhotos = true
+            }
         }
 
         guard var cursor = try await repository.syncCursor() else {
             await establishSyncBaselineIfNeeded()
-            return
+            return didProcessPhotos
         }
 
         while true {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return didProcessPhotos }
             let assets = try await photos.assetsCreated(
                 after: cursor
             )
             guard !assets.isEmpty else { break }
-            try await processIncrementalAssets(assets)
+            if try await processIncrementalAssets(assets) {
+                didProcessPhotos = true
+            }
             guard let advanced = Self.advancedCursor(cursor, through: assets) else {
                 break
             }
             cursor = advanced
             try await repository.saveSyncCursor(cursor)
         }
+        return didProcessPhotos
     }
 
     func establishSyncBaselineIfNeeded() async {
@@ -127,8 +135,12 @@ extension AppStore {
         guard !isBusy else { return }
 
         isSyncing = true
+        var shouldRefreshDuplicateImages = false
         defer {
             isSyncing = false
+            if shouldRefreshDuplicateImages {
+                scheduleDuplicateImageRefreshAfterPhotoProcessing()
+            }
             scheduleQueuedSyncIfNeeded()
         }
         do {
@@ -137,23 +149,25 @@ extension AppStore {
             let assets = try await photos.assets(
                 identifiers: assetIdentifiers
             )
-            try await processIncrementalAssets(assets)
-            guard !Task.isCancelled else { return }
-            await refreshDuplicateImages(afterPhotoOrganization: true)
+            shouldRefreshDuplicateImages = try await processIncrementalAssets(
+                assets
+            )
         } catch {
             syncLogger.error("선택한 사진 추가에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
             errorMessage = "사진 추가 실패: \(error.localizedDescription)"
         }
     }
 
-    func processIncrementalAssets(_ assets: [PhotoAssetRecord]) async throws {
+    func processIncrementalAssets(
+        _ assets: [PhotoAssetRecord]
+    ) async throws -> Bool {
         let pending = try await pendingAssets(from: assets)
         syncLogger.info("새 사진 동기화를 시작합니다. pendingCount=\(pending.count)")
         guard !pending.isEmpty else {
             await reloadPersistedData()
             await refreshUnresolvedClusters()
             syncLogger.info("새 사진이 없습니다.")
-            return
+            return false
         }
 
         isAnalyzingAssets = true
@@ -231,6 +245,30 @@ extension AppStore {
         }
         syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
         analysisLifecycleEvent = .completed(UUID())
+        return !analysisUpdates.isEmpty
+    }
+
+    private func scheduleDuplicateImageRefreshAfterPhotoProcessing() {
+        automaticDuplicateImageRefreshGeneration &+= 1
+        let generation = automaticDuplicateImageRefreshGeneration
+        automaticDuplicateImageRefreshTask?.cancel()
+        automaticDuplicateImageRefreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if generation == self.automaticDuplicateImageRefreshGeneration {
+                    self.automaticDuplicateImageRefreshTask = nil
+                }
+            }
+            await Task.yield()
+            if let activeSyncTask = self.activeSyncTask {
+                await activeSyncTask.value
+            }
+            guard !Task.isCancelled,
+                  generation == self.automaticDuplicateImageRefreshGeneration else {
+                return
+            }
+            await self.refreshDuplicateImages()
+        }
     }
 
 }

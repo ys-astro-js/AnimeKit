@@ -1,6 +1,6 @@
 import Foundation
 
-struct DuplicateEmbeddingGroup: Identifiable, Hashable, Sendable {
+struct DuplicateHashGroup: Identifiable, Hashable, Sendable {
     var id: String {
         assetIdentifiers.joined(separator: "|")
     }
@@ -9,9 +9,7 @@ struct DuplicateEmbeddingGroup: Identifiable, Hashable, Sendable {
     let minimumSimilarity: Float
 
     var minimumMatchPercentage: Int {
-        VectorMath.ccipMatchPercentage(
-            forSimilarity: minimumSimilarity
-        )
+        Int((minimumSimilarity * 100).rounded())
     }
 }
 
@@ -24,9 +22,7 @@ struct DuplicateImageGroup: Identifiable, Hashable, Sendable {
     let minimumSimilarity: Float
 
     var minimumMatchPercentage: Int {
-        VectorMath.ccipMatchPercentage(
-            forSimilarity: minimumSimilarity
-        )
+        Int((minimumSimilarity * 100).rounded())
     }
 
     var recommendedKeeperIdentifier: String? {
@@ -50,69 +46,85 @@ struct DuplicateImageGroup: Identifiable, Hashable, Sendable {
 
 struct DuplicateImageScanSummary: Sendable {
     let groups: [DuplicateImageGroup]
+    let benchmark: DuplicateImageScanBenchmark
+}
+
+struct DuplicateImageScanBenchmark: Equatable, Sendable {
+    let imageCount: Int
+    let preparationSeconds: TimeInterval
+    let imageLoadingSeconds: TimeInterval
+    let hashingSeconds: TimeInterval
+    let comparisonSeconds: TimeInterval
+    let totalSeconds: TimeInterval
+
+    var otherSeconds: TimeInterval {
+        max(
+            0,
+            totalSeconds
+                - preparationSeconds
+                - imageLoadingSeconds
+                - hashingSeconds
+                - comparisonSeconds
+        )
+    }
+
+    var imagesPerSecond: Double {
+        guard totalSeconds > 0 else { return 0 }
+        return Double(imageCount) / totalSeconds
+    }
 }
 
 enum DuplicateImageDetector {
-    static let matchPercentageThreshold = 98
-    static let maximumAspectRatioDifference = 0.005
+    /// Meta's recommended starting thresholds: match at Hamming distance <= 31
+    /// and discard hashes whose quality is <= 49.
+    static let maximumHammingDistance = 31
+    static let minimumQuality = 50
+    static let hashPersistenceVersion = [
+        "pdq",
+        "256",
+        "rgba8-srgb-orientation-up-max512-v2",
+    ].joined(separator: ":")
     static let persistenceVersion = [
-        "1",
-        AppConstants.modelVersion,
-        String(matchPercentageThreshold),
-        String(maximumAspectRatioDifference),
+        "pdq",
+        "256",
+        String(maximumHammingDistance),
+        String(minimumQuality),
+        "rgba8-srgb-orientation-up-max512-v2",
     ].joined(separator: ":")
 
     static func groups(
-        in heads: [HeadDetection],
-        assetDetails: [PhotoAssetDetails] = [],
-        minimumMatchPercentage: Int = matchPercentageThreshold
-    ) -> [DuplicateEmbeddingGroup] {
-        let detailsByIdentifier = Dictionary(
-            uniqueKeysWithValues: assetDetails.map {
-                ($0.assetIdentifier, $0)
-            }
-        )
-        let embeddingsByAsset = Dictionary(grouping: heads, by: \.assetIdentifier)
-            .compactMapValues { assetHeads -> [Float]? in
-                let embeddings = assetHeads
-                    .map(\.embedding)
-                    .filter {
-                        $0.count == AppConstants.embeddingDimensions
-                            && VectorMath.l2Norm($0) > .ulpOfOne
-                    }
-                guard !embeddings.isEmpty else { return nil }
-                return VectorMath.mergeCCIP(embeddings)
-            }
-        let photos = embeddingsByAsset
-            .map { PhotoEmbedding(assetIdentifier: $0.key, embedding: $0.value) }
+        in photoHashes: [PDQPhotoHash],
+        maximumHammingDistance: Int = maximumHammingDistance,
+        minimumQuality: Int = minimumQuality
+    ) -> [DuplicateHashGroup] {
+        let photos = photoHashes
+            .filter { $0.quality >= minimumQuality }
             .sorted { $0.assetIdentifier < $1.assetIdentifier }
-        var clusters: [[PhotoEmbedding]] = []
+        var clusters: [[PDQPhotoHash]] = []
 
         for photo in photos {
-            let matchingCluster = clusters.indices
-                .compactMap { index -> (index: Int, average: Float)? in
-                    let similarities = clusters[index].map {
-                        similarity(photo.embedding, $0.embedding)
+            let matchingCluster = clusters.indices.compactMap {
+                index -> (index: Int, averageDistance: Double)? in
+                    let distances = clusters[index].map {
+                        photo.hash.hammingDistance(to: $0.hash)
                     }
-                    guard similarities.allSatisfy({
-                        VectorMath.ccipMatchPercentage(for: 1 - $0)
-                            >= minimumMatchPercentage
-                    }),
-                    clusters[index].allSatisfy({
-                        hasMatchingAspectRatio(
-                            photo.assetIdentifier,
-                            $0.assetIdentifier,
-                            detailsByIdentifier: detailsByIdentifier
-                        )
+                    guard distances.allSatisfy({
+                        $0 <= maximumHammingDistance
                     }) else {
                         return nil
                     }
                     return (
                         index,
-                        similarities.reduce(0, +) / Float(similarities.count)
+                        Double(distances.reduce(0, +))
+                            / Double(distances.count)
                     )
                 }
-                .max { lhs, rhs in lhs.average < rhs.average }?
+                .min {
+                    if $0.averageDistance != $1.averageDistance {
+                        return $0.averageDistance < $1.averageDistance
+                    }
+                    return $0.index < $1.index
+                }?
                 .index
 
             if let matchingCluster {
@@ -124,21 +136,21 @@ enum DuplicateImageDetector {
 
         return clusters.compactMap { cluster in
             guard cluster.count > 1 else { return nil }
-            let pairSimilarities = cluster.indices.flatMap { lhsIndex in
-                cluster.indices.compactMap { rhsIndex -> Float? in
+            let pairDistances = cluster.indices.flatMap { lhsIndex in
+                cluster.indices.compactMap { rhsIndex -> Int? in
                     guard rhsIndex > lhsIndex else { return nil }
-                    return similarity(
-                        cluster[lhsIndex].embedding,
-                        cluster[rhsIndex].embedding
+                    return cluster[lhsIndex].hash.hammingDistance(
+                        to: cluster[rhsIndex].hash
                     )
                 }
             }
-            guard let minimumSimilarity = pairSimilarities.min() else {
+            guard let maximumDistance = pairDistances.max() else {
                 return nil
             }
-            return DuplicateEmbeddingGroup(
+            return DuplicateHashGroup(
                 assetIdentifiers: cluster.map(\.assetIdentifier),
-                minimumSimilarity: minimumSimilarity
+                minimumSimilarity: 1
+                    - Float(maximumDistance) / Float(PDQHash.bitCount)
             )
         }
         .sorted {
@@ -148,35 +160,15 @@ enum DuplicateImageDetector {
             return $0.id < $1.id
         }
     }
+}
 
-    private static func similarity(_ lhs: [Float], _ rhs: [Float]) -> Float {
-        1 - VectorMath.ccipDistance(lhs, rhs)
-    }
+struct PDQPhotoHash: Hashable, Sendable {
+    let assetIdentifier: String
+    let hash: PDQHash
+    let quality: Int
+}
 
-    private static func hasMatchingAspectRatio(
-        _ lhsIdentifier: String,
-        _ rhsIdentifier: String,
-        detailsByIdentifier: [String: PhotoAssetDetails]
-    ) -> Bool {
-        guard !detailsByIdentifier.isEmpty else { return true }
-        guard let lhs = detailsByIdentifier[lhsIdentifier],
-              let rhs = detailsByIdentifier[rhsIdentifier],
-              lhs.pixelWidth > 0,
-              lhs.pixelHeight > 0,
-              rhs.pixelWidth > 0,
-              rhs.pixelHeight > 0 else {
-            return false
-        }
-        let lhsCrossProduct = Double(lhs.pixelWidth) * Double(rhs.pixelHeight)
-        let rhsCrossProduct = Double(rhs.pixelWidth) * Double(lhs.pixelHeight)
-        let denominator = max(lhsCrossProduct, rhsCrossProduct)
-        guard denominator > 0 else { return false }
-        return abs(lhsCrossProduct - rhsCrossProduct) / denominator
-            <= maximumAspectRatioDifference
-    }
-
-    private struct PhotoEmbedding {
-        let assetIdentifier: String
-        let embedding: [Float]
-    }
+struct PDQPhotoHashRecord: Hashable, Sendable {
+    let photoHash: PDQPhotoHash
+    let sourceModificationDate: Date?
 }

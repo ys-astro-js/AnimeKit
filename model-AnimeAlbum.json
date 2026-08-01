@@ -250,10 +250,71 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "7:5947552773603193088",
+      "lastPropertyId": "10:8351110504077302016",
+      "name": "DuplicateImageHashEntity",
+      "properties": [
+        {
+          "id": "1:7550172773866756864",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:8319750070942921472",
+          "name": "assetIdentifier",
+          "indexId": "7:1967306110879287808",
+          "type": 9,
+          "flags": 2088
+        },
+        {
+          "id": "3:6743666276033031168",
+          "name": "hashWord0",
+          "type": 6
+        },
+        {
+          "id": "4:1700419787417812992",
+          "name": "hashWord1",
+          "type": 6
+        },
+        {
+          "id": "5:2743466989679462912",
+          "name": "hashWord2",
+          "type": 6
+        },
+        {
+          "id": "6:8957683185222491392",
+          "name": "hashWord3",
+          "type": 6
+        },
+        {
+          "id": "7:4440280498659279360",
+          "name": "quality",
+          "type": 6
+        },
+        {
+          "id": "8:8916360515115243520",
+          "name": "sourceModificationTimestamp",
+          "type": 8
+        },
+        {
+          "id": "9:4183618716813840896",
+          "name": "hasSourceModificationDate",
+          "type": 1
+        },
+        {
+          "id": "10:8351110504077302016",
+          "name": "detectorVersion",
+          "type": 9
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "6:5211606724952555008",
-  "lastIndexId": "6:1858114511964298752",
+  "lastEntityId": "7:5947552773603193088",
+  "lastIndexId": "7:1967306110879287808",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,

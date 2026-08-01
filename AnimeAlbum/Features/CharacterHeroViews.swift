@@ -301,4 +301,3 @@ struct SquarePhotoTransitionButton: View {
         )
     }
 }
-

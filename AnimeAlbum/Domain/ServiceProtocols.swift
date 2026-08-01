@@ -36,6 +36,12 @@ protocol CharacterRepository: Sendable {
     func replaceDuplicateImageGroups(
         _ groups: [DuplicateImageGroup]
     ) async throws
+    func duplicateImageHashes(
+        for photos: [PhotoAssetRecord]
+    ) async throws -> [PDQPhotoHash]
+    func saveDuplicateImageHashes(
+        _ records: [PDQPhotoHashRecord]
+    ) async throws
     func saveCharacters(_ characters: [CharacterRecord]) async throws -> [CharacterRecord]
     func importCharacterData(
         _ archive: CharacterDataArchive,
@@ -74,8 +80,11 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
     func assets(identifiers: [String]) async throws -> [PhotoAssetRecord]
     func assetDetails(identifiers: [String]) async throws -> [PhotoAssetDetails]
     func image(for assetIdentifier: String) async throws -> UIImage
+    func pdqImage(for assetIdentifier: String) async throws -> UIImage
     func startCachingImages(for assetIdentifiers: [String]) async
     func stopCachingImages(for assetIdentifiers: [String]) async
+    func startCachingPDQImages(for assetIdentifiers: [String]) async
+    func stopCachingPDQImages(for assetIdentifiers: [String]) async
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
     func renameAlbum(_ identifier: String, to label: String) async throws
     func deleteAlbum(_ identifier: String) async throws
@@ -88,6 +97,18 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
 }
 
 extension PhotoLibraryService {
+    func pdqImage(for assetIdentifier: String) async throws -> UIImage {
+        try await image(for: assetIdentifier)
+    }
+
     func startCachingImages(for assetIdentifiers: [String]) async {}
     func stopCachingImages(for assetIdentifiers: [String]) async {}
+
+    func startCachingPDQImages(for assetIdentifiers: [String]) async {
+        await startCachingImages(for: assetIdentifiers)
+    }
+
+    func stopCachingPDQImages(for assetIdentifiers: [String]) async {
+        await stopCachingImages(for: assetIdentifiers)
+    }
 }
