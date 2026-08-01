@@ -19,10 +19,23 @@ final class ReviewPhotoBrowserScrubberView: UIView {
         static let selectedSpacing: CGFloat = 16
         static let edgeFadeWidth: CGFloat = 20
         static let layoutAnimationDuration: TimeInterval = 0.24
-        static let thumbnailRequestLength: CGFloat = 48
     }
 
     static let preferredHeight = Metrics.height
+
+    static func makeThumbnailRequest(
+        assetIdentifier: String,
+        displayScale: CGFloat
+    ) -> PhotoThumbnailRequest? {
+        PhotoThumbnailRequest(
+            assetIdentifier: assetIdentifier,
+            viewSize: CGSize(
+                width: Metrics.thumbnailHeight,
+                height: Metrics.thumbnailHeight
+            ),
+            displayScale: max(displayScale, 1)
+        )
+    }
 
     private var items: [ReviewPhotoBrowserScrubberItem]
     private let photos: any PhotoThumbnailProviding
@@ -262,13 +275,9 @@ final class ReviewPhotoBrowserScrubberView: UIView {
 
     private func thumbnailRequest(at index: Int) -> PhotoThumbnailRequest? {
         guard items.indices.contains(index) else { return nil }
-        return PhotoThumbnailRequest(
+        return Self.makeThumbnailRequest(
             assetIdentifier: items[index].assetIdentifier,
-            viewSize: CGSize(
-                width: Metrics.thumbnailRequestLength,
-                height: Metrics.thumbnailRequestLength
-            ),
-            displayScale: max(traitCollection.displayScale, 1)
+            displayScale: traitCollection.displayScale
         )
     }
 

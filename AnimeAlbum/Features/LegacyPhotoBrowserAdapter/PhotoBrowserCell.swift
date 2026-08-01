@@ -108,6 +108,7 @@ private final class ReviewPhotoAnnotationLabel: UILabel {
 final class ReviewPhotoBrowserCell: JXZoomImageCell {
     static let reviewReuseIdentifier = "ReviewPhotoBrowserCell"
     private static let preferredDoubleTapZoomScale: CGFloat = 2
+    private(set) var representedItemID: UUID?
     var loadTask: Task<Void, Never>?
     var onSingleTap: (() -> Void)?
     var onZoomStateChanged: ((Bool) -> Void)?
@@ -139,6 +140,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     override func prepareForReuse() {
         loadTask?.cancel()
         loadTask = nil
+        representedItemID = nil
         onSingleTap = nil
         onZoomStateChanged = nil
         heads = []
@@ -174,10 +176,12 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     }
 
     func configure(
+        itemID: UUID,
         heads: [HeadDetection],
         highlightedCharacterID: UInt64?,
         characterLabelsByID: [UInt64: String]
     ) {
+        representedItemID = itemID
         self.heads = heads
         self.highlightedCharacterID = highlightedCharacterID
         let distinctCharacterIDs = Set(heads.compactMap(\.characterID))

@@ -352,6 +352,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
     }()
     private var pendingCharacterChange: PendingCharacterChange?
     private var isPerformingItemAction = false
+    private var screenSizedItemIDs = Set<UUID>()
 
     fileprivate init(
         photos: any PhotoThumbnailProviding,
@@ -380,7 +381,11 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         self.onDismiss = onDismiss
         super.init()
         if let initialImage = request.initialImage {
-            cacheLoadedImage(initialImage, for: request.initialItemID)
+            cacheLoadedImage(
+                initialImage,
+                for: request.initialItemID,
+                isScreenSized: false
+            )
         }
     }
 
@@ -589,7 +594,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             size: thumbnailRequest.size
         )
         if let image {
-            cacheLoadedImage(image, for: item.id)
+            cacheLoadedImage(image, for: item.id, isScreenSized: true)
         }
         return image
     }
@@ -598,7 +603,11 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         loadedImageCache.object(forKey: itemID.uuidString as NSString)
     }
 
-    private func cacheLoadedImage(_ image: UIImage, for itemID: UUID) {
+    private func cacheLoadedImage(
+        _ image: UIImage,
+        for itemID: UUID,
+        isScreenSized: Bool
+    ) {
         let cost = image.cgImage.map {
             $0.bytesPerRow * $0.height
         } ?? 0
@@ -607,10 +616,14 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             forKey: itemID.uuidString as NSString,
             cost: cost
         )
+        if isScreenSized {
+            screenSizedItemIDs.insert(itemID)
+        }
     }
 
     private func removeLoadedImage(for itemID: UUID) {
         loadedImageCache.removeObject(forKey: itemID.uuidString as NSString)
+        screenSizedItemIDs.remove(itemID)
     }
 
     private func itemDisplayed(
@@ -646,6 +659,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
               let cell = cell as? ReviewPhotoBrowserCell else { return }
         let item = items[index]
         cell.configure(
+            itemID: item.id,
             heads: item.annotationHeads,
             highlightedCharacterID: item.highlightedCharacterID,
             characterLabelsByID: item.characterLabelsByID
@@ -674,7 +688,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
             over: cell.scrollView
         )
-        cell.imageView.image = loadedImage(for: item.id)
+        let cachedImage = loadedImage(for: item.id)
+        cell.imageView.image = cachedImage
         guard let thumbnailRequest = PhotoThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             viewSize: browser.view.bounds.size,
@@ -682,13 +697,34 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         ) else {
             return
         }
+        if cachedImage != nil, screenSizedItemIDs.contains(item.id) {
+            return
+        }
+        let previewRequest = ReviewPhotoBrowserScrubberView.makeThumbnailRequest(
+            assetIdentifier: item.assetIdentifier,
+            displayScale: browser.traitCollection.displayScale
+        )
         cell.loadTask = Task { [weak self, weak cell, photos] in
-            let image = await photos.thumbnail(
+            async let screenImage = photos.thumbnail(
                 for: thumbnailRequest.assetIdentifier,
                 size: thumbnailRequest.size
             )
+            if cachedImage == nil, let previewRequest {
+                let previewImage = await photos.thumbnail(
+                    for: previewRequest.assetIdentifier,
+                    size: previewRequest.size
+                )
+                guard !Task.isCancelled,
+                      cell?.representedItemID == item.id else { return }
+                if let previewImage {
+                    cell?.imageView.image = previewImage
+                    cell?.setNeedsLayout()
+                }
+            }
+            let image = await screenImage
             guard !Task.isCancelled, let image else { return }
-            self?.cacheLoadedImage(image, for: item.id)
+            guard cell?.representedItemID == item.id else { return }
+            self?.cacheLoadedImage(image, for: item.id, isScreenSized: true)
             cell?.imageView.image = image
             cell?.setNeedsLayout()
         }
