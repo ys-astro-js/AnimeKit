@@ -100,15 +100,19 @@ struct ReviewPhotoBrowserTitleView: View {
 @MainActor
 final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
     private let model: ReviewPhotoBrowserChromeModel
+    private let scrubberItems: [ReviewPhotoBrowserScrubberItem]
+    private let photos: any PhotoThumbnailProviding
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
     private let bottomToolbar = UIToolbar()
+    private var scrubber: ReviewPhotoBrowserScrubberView?
+    private var isScrubberVisible = true
     private var deleteItem: UIBarButtonItem?
     private weak var browser: JXPhotoBrowserViewController?
 
     init(
-        labels: [String],
-        subtitles: [String?],
+        items: [PhotoBrowserItem],
+        photos: any PhotoThumbnailProviding,
         actionConfiguration: PhotoBrowserActionConfiguration,
         assetActionConfiguration: PhotoBrowserAssetActionConfiguration?,
         onBack: @escaping () -> Void,
@@ -117,8 +121,8 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         onDelete: @escaping (PhotoBrowserDeletionAction) -> Void
     ) {
         model = ReviewPhotoBrowserChromeModel(
-            labels: labels,
-            subtitles: subtitles,
+            labels: items.map(\.title),
+            subtitles: items.map(\.subtitle),
             actionConfiguration: actionConfiguration,
             assetActionConfiguration: assetActionConfiguration,
             onBack: onBack,
@@ -126,6 +130,14 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             onReanalyze: onReanalyze,
             onDelete: onDelete
         )
+        scrubberItems = items.map {
+            ReviewPhotoBrowserScrubberItem(
+                id: $0.id,
+                assetIdentifier: $0.assetIdentifier,
+                accessibilityLabel: $0.title
+            )
+        }
+        self.photos = photos
         super.init(frame: .zero)
         alpha = 0
         backgroundColor = .clear
@@ -174,6 +186,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         navigationBar.setItems([navigationItem], animated: false)
 
         addSubview(navigationBar)
+        configureScrubber(in: browser)
         NSLayoutConstraint.activate([
             navigationBar.topAnchor.constraint(equalTo: browser.view.safeAreaLayoutGuide.topAnchor),
             navigationBar.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -183,6 +196,32 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         browser.view.layoutIfNeeded()
         navigationBar.layoutIfNeeded()
         configureTitle()
+    }
+
+    private func configureScrubber(
+        in browser: JXPhotoBrowserViewController
+    ) {
+        let scrubber = ReviewPhotoBrowserScrubberView(
+            items: scrubberItems,
+            photos: photos
+        )
+        scrubber.onSelectItem = { [weak browser] index in
+            browser?.scrollToPage(at: index, animated: false)
+        }
+        scrubber.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrubber)
+        let bottomAnchor = bottomToolbar.superview == nil
+            ? browser.view.safeAreaLayoutGuide.bottomAnchor
+            : bottomToolbar.topAnchor
+        NSLayoutConstraint.activate([
+            scrubber.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            scrubber.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            scrubber.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            scrubber.heightAnchor.constraint(
+                equalToConstant: ReviewPhotoBrowserScrubberView.preferredHeight
+            ),
+        ])
+        self.scrubber = scrubber
     }
 
     private func configureBottomToolbar(
@@ -260,6 +299,8 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
         updateTitle(for: pageIndex)
+        scrubber?.selectItem(at: pageIndex, animated: false)
+        setScrubberVisible(true, animated: false)
     }
 
     func removeItems(at indices: IndexSet) {
@@ -274,10 +315,39 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             model.labels.remove(at: index)
             model.subtitles.remove(at: index)
         }
+        scrubber?.removeItems(at: indices)
     }
 
     func didChangedPageIndex(_ index: Int) {
         updateTitle(for: index)
+        scrubber?.selectItem(at: index, animated: true)
+    }
+
+    func followPagePosition(_ position: CGFloat) {
+        scrubber?.followPagePosition(position)
+    }
+
+    func finishFollowingPageSwipe(at index: Int) {
+        scrubber?.finishFollowingPageSwipe(at: index)
+    }
+
+    func setScrubberVisible(_ visible: Bool, animated: Bool) {
+        guard isScrubberVisible != visible, let scrubber else { return }
+        isScrubberVisible = visible
+        scrubber.isUserInteractionEnabled = visible
+        let changes = {
+            scrubber.alpha = visible ? 1 : 0
+        }
+        guard animated, !UIAccessibility.isReduceMotionEnabled else {
+            changes()
+            return
+        }
+        UIView.animate(
+            withDuration: 0.2,
+            delay: 0,
+            options: [.beginFromCurrentState, .allowUserInteraction],
+            animations: changes
+        )
     }
 
     func setVisible(_ visible: Bool, animated: Bool) {
@@ -396,7 +466,14 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let navigationPoint = convert(point, to: navigationBar)
         let bottomToolbarPoint = convert(point, to: bottomToolbar)
+        let isInsideScrubber = scrubber.map {
+            let scrubberPoint = convert(point, to: $0)
+            return $0.alpha > 0.01
+                && !$0.isHidden
+                && $0.point(inside: scrubberPoint, with: event)
+        } ?? false
         return navigationBar.point(inside: navigationPoint, with: event)
             || bottomToolbar.point(inside: bottomToolbarPoint, with: event)
+            || isInsideScrubber
     }
 }

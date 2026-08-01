@@ -110,6 +110,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     private static let preferredDoubleTapZoomScale: CGFloat = 2
     var loadTask: Task<Void, Never>?
     var onSingleTap: (() -> Void)?
+    var onZoomStateChanged: ((Bool) -> Void)?
 
     private let highlightedOutline = CAShapeLayer()
     private let otherOutline = CAShapeLayer()
@@ -139,6 +140,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         loadTask?.cancel()
         loadTask = nil
         onSingleTap = nil
+        onZoomStateChanged = nil
         heads = []
         highlightedCharacterID = nil
         highlightedOutline.path = nil
@@ -149,6 +151,26 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
 
     override func handleSingleTap(_ gesture: UITapGestureRecognizer) {
         onSingleTap?()
+    }
+
+    override func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        super.scrollViewDidZoom(scrollView)
+        notifyZoomStateChanged()
+    }
+
+    override func scrollViewDidEndZooming(
+        _ scrollView: UIScrollView,
+        with view: UIView?,
+        atScale scale: CGFloat
+    ) {
+        super.scrollViewDidEndZooming(scrollView, with: view, atScale: scale)
+        notifyZoomStateChanged()
+    }
+
+    private func notifyZoomStateChanged() {
+        let isZoomed = scrollView.zoomScale
+            > scrollView.minimumZoomScale + 0.01
+        onZoomStateChanged?(isZoomed)
     }
 
     func configure(

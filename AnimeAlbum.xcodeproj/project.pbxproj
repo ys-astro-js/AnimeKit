@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10900000000000000000001 /* PhotoBrowserScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10900000000000000000001 /* PhotoBrowserScrubber.swift */; };
 		A10400000000000000000001 /* PDQHasher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10400000000000000000001 /* PDQHasher.swift */; };
 		A10500000000000000000001 /* PDQBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = B10500000000000000000001 /* PDQBridge.mm */; settings = {COMPILER_FLAGS = "-Wno-documentation -O3"; }; };
 		A10600000000000000000001 /* PDQHasherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10600000000000000000001 /* PDQHasherTests.swift */; };
@@ -101,6 +102,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B10900000000000000000001 /* PhotoBrowserScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBrowserScrubber.swift; sourceTree = "<group>"; };
 		B10400000000000000000001 /* PDQHasher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDQHasher.swift; sourceTree = "<group>"; };
 		B10500000000000000000001 /* PDQBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PDQBridge.mm; sourceTree = "<group>"; };
 		B10600000000000000000001 /* PDQHasherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDQHasherTests.swift; sourceTree = "<group>"; };
@@ -277,6 +279,7 @@
 				F634D3EF9717D9193FD110BB /* PhotoBrowserController.swift */,
 				9157EF66EE454A9F871D49FA /* PhotoBrowserModels.swift */,
 				1401B6CA7266A25F1C0BA4A1 /* PhotoBrowserPresentation.swift */,
+				B10900000000000000000001 /* PhotoBrowserScrubber.swift */,
 				1BF24E6393A90B79F15BCE0D /* PhotoBrowserTransitions.swift */,
 			);
 			path = LegacyPhotoBrowserAdapter;
@@ -678,6 +681,7 @@
 				64BADB8902B01A3426D8E7AF /* PhotoBrowserController.swift in Sources */,
 				6794CFEE988EFD39C94546E6 /* PhotoBrowserModels.swift in Sources */,
 				2B8F649AD7246E26D0C34BEF /* PhotoBrowserPresentation.swift in Sources */,
+				A10900000000000000000001 /* PhotoBrowserScrubber.swift in Sources */,
 				25A49266F2ABEC4F36132EE3 /* PhotoBrowserTransitions.swift in Sources */,
 				0E519933D467CEF2F763693D /* PhotoGridSelectionInteraction.swift in Sources */,
 				EA7F323A172A6A5E2A79FA4B /* PhotoSyncCursor.swift in Sources */,

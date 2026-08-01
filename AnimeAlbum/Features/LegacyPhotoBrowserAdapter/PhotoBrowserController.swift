@@ -10,6 +10,8 @@ enum ReviewPhotoBrowserItemTransitionStyle {
 
 @MainActor
 final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
+    static let pageSpacing: CGFloat = 10
+
     private enum ItemRemovalMotion {
         static let transitionDuration: TimeInterval = 0.3
         static let transitionPhase: Double = 0.5
@@ -39,6 +41,8 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
     private var clippingStates: [(UIView, Bool)] = []
     private var didNotifyDismiss = false
     private var isPerformingItemTransition = false
+    private var isFollowingPageTransition = false
+    private var pageTransitionDisplayLink: CADisplayLink?
     private(set) var isChromeVisible = true
 
     override var prefersStatusBarHidden: Bool {
@@ -55,11 +59,20 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         dismissPan.delegate = dismissGestureDelegate
         view.addGestureRecognizer(dismissPan)
         collectionView.panGestureRecognizer.require(toFail: dismissPan)
+        collectionView.panGestureRecognizer.addTarget(
+            self,
+            action: #selector(handlePagePan(_:))
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         chromeOverlay?.setVisible(true, animated: true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        finishPageTransitionTracking()
     }
 
     override func animationController(
@@ -196,6 +209,14 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         scrollView.panGestureRecognizer.require(toFail: dismissPan)
     }
 
+    func updateScrubberVisibility(
+        for cell: ReviewPhotoBrowserCell,
+        isZoomed: Bool
+    ) {
+        guard visibleZoomImageCell() === cell else { return }
+        chromeOverlay?.setScrubberVisible(!isZoomed, animated: true)
+    }
+
     func toggleChromeVisibility() {
         isChromeVisible.toggle()
         chromeOverlay?.setVisible(isChromeVisible, animated: true)
@@ -269,6 +290,67 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         default:
             break
         }
+    }
+
+    @objc private func handlePagePan(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            pageTransitionDisplayLink?.invalidate()
+            pageTransitionDisplayLink = nil
+            isFollowingPageTransition = true
+            updatePageTransitionProgress()
+
+        case .changed:
+            updatePageTransitionProgress()
+
+        case .ended, .cancelled, .failed:
+            guard isFollowingPageTransition else { return }
+            updatePageTransitionProgress()
+            startPageTransitionDisplayLink()
+
+        default:
+            break
+        }
+    }
+
+    private func updatePageTransitionProgress() {
+        guard isFollowingPageTransition else { return }
+        let pageStride = collectionView.bounds.width
+        let itemCount = delegate?.numberOfItems(in: self) ?? 0
+        guard pageStride > 0, itemCount > 0 else { return }
+        let position = min(
+            max(collectionView.contentOffset.x / pageStride, 0),
+            CGFloat(itemCount - 1)
+        )
+        chromeOverlay?.followPagePosition(position)
+    }
+
+    private func startPageTransitionDisplayLink() {
+        guard pageTransitionDisplayLink == nil else { return }
+        let displayLink = CADisplayLink(
+            target: self,
+            selector: #selector(updatePageTransitionAfterRelease(_:))
+        )
+        displayLink.add(to: .main, forMode: .common)
+        pageTransitionDisplayLink = displayLink
+    }
+
+    @objc private func updatePageTransitionAfterRelease(
+        _ displayLink: CADisplayLink
+    ) {
+        guard collectionView.isDragging || collectionView.isDecelerating else {
+            finishPageTransitionTracking()
+            return
+        }
+        updatePageTransitionProgress()
+    }
+
+    private func finishPageTransitionTracking() {
+        pageTransitionDisplayLink?.invalidate()
+        pageTransitionDisplayLink = nil
+        guard isFollowingPageTransition else { return }
+        isFollowingPageTransition = false
+        chromeOverlay?.finishFollowingPageSwipe(at: pageIndex)
     }
 
     private func cancelDismissInteraction() {

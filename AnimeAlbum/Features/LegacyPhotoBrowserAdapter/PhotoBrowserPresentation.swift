@@ -396,7 +396,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         browser.initialIndex = initialIndex
         browser.transitionType = .zoom
         browser.isLoopingEnabled = false
-        browser.itemSpacing = 0
+        browser.itemSpacing = ReviewPhotoBrowserController.pageSpacing
         browser.isDismissGestureEnabled = false
         browser.transitionCropRect = { [weak self] index in
             guard let self, self.items.indices.contains(index) else {
@@ -414,8 +414,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         )
 
         let chrome = ReviewPhotoBrowserChromeOverlay(
-            labels: items.map(\.title),
-            subtitles: items.map(\.subtitle),
+            items: items,
+            photos: photos,
             actionConfiguration: request.actionConfiguration,
             assetActionConfiguration: request.assetActionConfiguration,
             onBack: { [weak browser] in browser?.dismissViewer() },
@@ -648,9 +648,21 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             cell.onSingleTap = { [weak reviewBrowser] in
                 reviewBrowser?.toggleChromeVisibility()
             }
+            cell.onZoomStateChanged = { [weak reviewBrowser, weak cell] isZoomed in
+                guard let cell else { return }
+                reviewBrowser?.updateScrubberVisibility(
+                    for: cell,
+                    isZoomed: isZoomed
+                )
+            }
             cell.setAnnotationsVisible(
                 reviewBrowser.isChromeVisible,
                 animated: false
+            )
+            reviewBrowser.updateScrubberVisibility(
+                for: cell,
+                isZoomed: cell.scrollView.zoomScale
+                    > cell.scrollView.minimumZoomScale + 0.01
             )
         }
         (browser as? ReviewPhotoBrowserController)?.prioritizeDismiss(
