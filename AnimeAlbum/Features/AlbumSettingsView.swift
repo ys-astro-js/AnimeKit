@@ -19,6 +19,31 @@ struct AlbumSettingsView: View {
         List {
             Section {
                 Button {
+                    isImporterPresented = true
+                } label: {
+                    Label(
+                        "캐릭터 데이터 불러오기",
+                        systemImage: "square.and.arrow.down"
+                    )
+                }
+                .disabled(store.isBusy)
+                .confirmationDialog(
+                    "기존 데이터와 병합할까요, 불러온 데이터로 대치할까요?",
+                    isPresented: $isImportModeSelectionPresented,
+                    titleVisibility: .visible
+                ) {
+                    Button("병합") {
+                        applyPendingImport(mode: .merge)
+                    }
+                    Button("대치", role: .destructive) {
+                        applyPendingImport(mode: .replace)
+                    }
+                    Button("취소", role: .cancel) {
+                        pendingImport = nil
+                    }
+                }
+
+                Button {
                     prepareExport()
                 } label: {
                     Label(
@@ -28,19 +53,10 @@ struct AlbumSettingsView: View {
                 }
                 .disabled(store.isBusy)
 
-                Button {
-                    isImporterPresented = true
-                } label: {
-                    Label(
-                        "캐릭터 데이터 불러오기",
-                        systemImage: "square.and.arrow.down"
-                    )
-                }
-                .disabled(store.isBusy)
             } header: {
-                Text("캐릭터 데이터")
+                Text("백업 및 복원")
             } footer: {
-                Text("캐릭터의 이름과 캐릭터를 식별할 수 있는 정보만 저장됩니다.")
+                Text("캐릭터의 이름과 특징 정보만 저장됩니다.")
             }
 
             Section("앨범 관리") {
@@ -106,21 +122,6 @@ struct AlbumSettingsView: View {
                 return
             }
             loadImport(from: url)
-        }
-        .confirmationDialog(
-            "캐릭터 데이터 불러오기",
-            isPresented: $isImportModeSelectionPresented,
-            titleVisibility: .visible
-        ) {
-            Button("기존 데이터와 병합") {
-                applyPendingImport(mode: .merge)
-            }
-            Button("기존 데이터 대치", role: .destructive) {
-                applyPendingImport(mode: .replace)
-            }
-            Button("취소", role: .cancel) {
-                pendingImport = nil
-            }
         }
         .alert(
             "오류",
