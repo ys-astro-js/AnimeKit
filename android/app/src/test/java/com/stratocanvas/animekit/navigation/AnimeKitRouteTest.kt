@@ -15,7 +15,6 @@ class AnimeKitRouteTest {
             UnresolvedClusterRoute(clusterId = 41),
             DuplicateImagesRoute,
             CharacterDetailRoute(characterId = 42),
-            NoModalRoute,
             SettingsRoute,
             AnalysisStatusRoute,
             AnalysisUnresolvedClusterRoute(clusterId = 43),

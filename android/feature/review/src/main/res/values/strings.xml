@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unresolved_title">검토 필요</string>
+    <string name="character_assignment_title">캐릭터 선택</string>
+    <string name="add_character">새로운 캐릭터</string>
+    <string name="new_character_title">새로운 캐릭터</string>
+    <string name="select_photos">선택</string>
+</resources>

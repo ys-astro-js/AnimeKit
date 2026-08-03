@@ -1,25 +1,24 @@
 package com.stratocanvas.animekit.feature.analysis
 
 import androidx.compose.runtime.Composable
-import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
-import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
 
 @Composable
-fun AnalysisStatusScreen(onClose: () -> Unit) {
-    AnimeKitScreen(
-        title = "사진 정리",
+fun AnalysisStatusScreen(modifier: Modifier = Modifier) {
+    AnimeKitBottomSheetContent(
+        title = stringResource(R.string.analysis_status_title),
         testTag = "analysis-status",
-        navigationAction = AnimeKitNavigationAction.Close,
-        onNavigateBack = onClose,
+        modifier = modifier,
     )
 }
 
 @Composable
-fun AnalysisUnresolvedClusterScreen(onNavigateBack: () -> Unit) {
-    AnimeKitScreen(
-        title = "검토 필요",
+fun AnalysisUnresolvedClusterScreen(modifier: Modifier = Modifier) {
+    AnimeKitBottomSheetContent(
+        title = stringResource(R.string.unresolved_cluster_title),
         testTag = "analysis-unresolved-cluster",
-        navigationAction = AnimeKitNavigationAction.Back,
-        onNavigateBack = onNavigateBack,
+        modifier = modifier,
     )
 }

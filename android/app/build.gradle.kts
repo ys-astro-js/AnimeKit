@@ -57,6 +57,13 @@ dependencies {
     implementation(libs.material3)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
+    implementation(libs.lifecycle.runtime.compose)
+
+    constraints {
+        implementation(libs.concurrent.futures) {
+            because("Keep the app runtime compatible with the AndroidX Test runtime")
+        }
+    }
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.serialization.json)

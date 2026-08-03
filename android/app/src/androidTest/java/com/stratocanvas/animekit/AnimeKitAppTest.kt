@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.stratocanvas.animekit.feature.albums.R as AlbumsR
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,8 @@ class AnimeKitAppTest {
 
     @Test
     fun albumsTitleIsDisplayed() {
-        composeRule.onNodeWithText("캐릭터").assertIsDisplayed()
+        val title = composeRule.activity.getString(AlbumsR.string.albums_title)
+
+        composeRule.onNodeWithText(title).assertIsDisplayed()
     }
 }

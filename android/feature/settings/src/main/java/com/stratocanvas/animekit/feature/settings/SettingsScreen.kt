@@ -1,17 +1,15 @@
 package com.stratocanvas.animekit.feature.settings
 
 import androidx.compose.runtime.Composable
-import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
-import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
-import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
 
 @Composable
-fun SettingsScreen(onClose: () -> Unit) {
-    AnimeKitScreen(
-        title = "설정",
+fun SettingsScreen(modifier: Modifier = Modifier) {
+    AnimeKitBottomSheetContent(
+        title = stringResource(R.string.settings_title),
         testTag = "settings",
-        topAppBarSize = AnimeKitTopAppBarSize.Large,
-        navigationAction = AnimeKitNavigationAction.Close,
-        onNavigateBack = onClose,
+        modifier = modifier,
     )
 }

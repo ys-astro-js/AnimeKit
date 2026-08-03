@@ -1,21 +1,26 @@
 package com.stratocanvas.animekit.core.designsystem
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 enum class AnimeKitTopAppBarSize {
     Large,
@@ -25,7 +30,6 @@ enum class AnimeKitTopAppBarSize {
 enum class AnimeKitNavigationAction {
     None,
     Back,
-    Close,
 }
 
 @Composable
@@ -36,10 +40,8 @@ fun AnimeKitScreen(
     topAppBarSize: AnimeKitTopAppBarSize = AnimeKitTopAppBarSize.Inline,
     navigationAction: AnimeKitNavigationAction = AnimeKitNavigationAction.None,
     onNavigateBack: () -> Unit = {},
-    navigationContent: @Composable () -> Unit = {
-        NavigationIcon(navigationAction, onNavigateBack)
-    },
-    actions: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit = { padding ->
         Box(
             modifier = Modifier
@@ -54,19 +56,48 @@ fun AnimeKitScreen(
             when (topAppBarSize) {
                 AnimeKitTopAppBarSize.Large -> LargeFlexibleTopAppBar(
                     title = { Text(title) },
-                    navigationIcon = navigationContent,
-                    actions = { actions() },
+                    navigationIcon = {
+                        NavigationIcon(navigationAction, onNavigateBack)
+                    },
+                    actions = actions,
                 )
 
                 AnimeKitTopAppBarSize.Inline -> TopAppBar(
                     title = { Text(title) },
-                    navigationIcon = navigationContent,
-                    actions = { actions() },
+                    navigationIcon = {
+                        NavigationIcon(navigationAction, onNavigateBack)
+                    },
+                    actions = actions,
                 )
             }
         },
+        floatingActionButton = floatingActionButton,
         content = content,
     )
+}
+
+@Composable
+fun AnimeKitBottomSheetContent(
+    title: String,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        if (title.isNotEmpty()) {
+            Text(
+                text = title,
+                modifier = Modifier.padding(bottom = 16.dp),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
+        content()
+    }
 }
 
 @Composable
@@ -78,15 +109,8 @@ private fun NavigationIcon(
         AnimeKitNavigationAction.None -> Unit
         AnimeKitNavigationAction.Back -> IconButton(onClick = onNavigateBack) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "뒤로 가기",
-            )
-        }
-
-        AnimeKitNavigationAction.Close -> IconButton(onClick = onNavigateBack) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = "닫기",
+                painter = painterResource(R.drawable.material_symbol_arrow_back_24),
+                contentDescription = stringResource(R.string.navigate_back),
             )
         }
     }

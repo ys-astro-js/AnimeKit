@@ -1,21 +1,25 @@
 package com.stratocanvas.animekit.feature.review
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 
 @Composable
-fun UnresolvedScreen(onNavigateBack: () -> Unit) {
+fun UnresolvedScreen(
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     AnimeKitScreen(
-        title = "검토 필요",
+        title = stringResource(R.string.unresolved_title),
         testTag = "unresolved",
+        modifier = modifier,
         topAppBarSize = AnimeKitTopAppBarSize.Large,
         navigationAction = AnimeKitNavigationAction.Back,
         onNavigateBack = onNavigateBack,
@@ -24,10 +28,14 @@ fun UnresolvedScreen(onNavigateBack: () -> Unit) {
 }
 
 @Composable
-fun UnresolvedClusterScreen(onNavigateBack: () -> Unit) {
+fun UnresolvedClusterScreen(
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     AnimeKitScreen(
-        title = "검토 필요",
+        title = stringResource(R.string.unresolved_title),
         testTag = "unresolved-cluster",
+        modifier = modifier,
         navigationAction = AnimeKitNavigationAction.Back,
         onNavigateBack = onNavigateBack,
         actions = { DisabledSelectionAction() },
@@ -36,44 +44,26 @@ fun UnresolvedClusterScreen(onNavigateBack: () -> Unit) {
 
 @Composable
 fun CharacterAssignmentScreen(
-    onClose: () -> Unit,
     onAddCharacter: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    AnimeKitScreen(
-        title = "캐릭터 선택",
+    AnimeKitBottomSheetContent(
+        title = stringResource(R.string.character_assignment_title),
         testTag = "character-assignment",
-        navigationAction = AnimeKitNavigationAction.Close,
-        onNavigateBack = onClose,
-        actions = {
-            IconButton(onClick = onAddCharacter) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "새로운 캐릭터",
-                )
-            }
-        },
-    )
+        modifier = modifier,
+    ) {
+        FilledTonalButton(onClick = onAddCharacter) {
+            Text(stringResource(R.string.add_character))
+        }
+    }
 }
 
 @Composable
-fun NewCharacterScreen(
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-    isConfirmEnabled: Boolean = false,
-) {
-    AnimeKitScreen(
-        title = "새로운 캐릭터",
+fun NewCharacterScreen(modifier: Modifier = Modifier) {
+    AnimeKitBottomSheetContent(
+        title = stringResource(R.string.new_character_title),
         testTag = "new-character",
-        navigationAction = AnimeKitNavigationAction.Close,
-        onNavigateBack = onCancel,
-        actions = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = isConfirmEnabled,
-            ) {
-                Text("확인")
-            }
-        },
+        modifier = modifier,
     )
 }
 
@@ -83,6 +73,6 @@ private fun DisabledSelectionAction() {
         onClick = {},
         enabled = false,
     ) {
-        Text("선택")
+        Text(stringResource(R.string.select_photos))
     }
 }

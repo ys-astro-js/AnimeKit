@@ -26,6 +26,5 @@ dependencies {
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     api(libs.compose.foundation.layout)
-    api(libs.compose.material.icons.core)
     api(libs.material3)
 }

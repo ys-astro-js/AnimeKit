@@ -28,9 +28,6 @@ data class CharacterDetailRoute(val characterId: Long) : MainRoute
 sealed interface ModalRoute : AnimeKitRoute
 
 @Serializable
-data object NoModalRoute : ModalRoute
-
-@Serializable
 data object SettingsRoute : ModalRoute
 
 @Serializable

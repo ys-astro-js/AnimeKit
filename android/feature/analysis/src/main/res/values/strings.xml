@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="analysis_status_title">사진 정리</string>
+    <string name="unresolved_cluster_title">검토 필요</string>
+</resources>

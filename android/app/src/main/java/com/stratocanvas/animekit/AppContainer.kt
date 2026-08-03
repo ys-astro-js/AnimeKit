@@ -1,16 +1,12 @@
 package com.stratocanvas.animekit
 
 import com.stratocanvas.animekit.navigation.AlbumsRoute
-import com.stratocanvas.animekit.navigation.MainRoute
-import com.stratocanvas.animekit.navigation.ModalRoute
-import com.stratocanvas.animekit.navigation.NoModalRoute
+import com.stratocanvas.animekit.navigation.AnimeKitRoute
 
 interface AppContainer {
-    val initialMainBackStack: List<MainRoute>
-    val initialModalBackStack: List<ModalRoute>
+    val initialBackStack: List<AnimeKitRoute>
 }
 
 class DefaultAppContainer : AppContainer {
-    override val initialMainBackStack: List<MainRoute> = listOf(AlbumsRoute)
-    override val initialModalBackStack: List<ModalRoute> = listOf(NoModalRoute)
+    override val initialBackStack: List<AnimeKitRoute> = listOf(AlbumsRoute)
 }

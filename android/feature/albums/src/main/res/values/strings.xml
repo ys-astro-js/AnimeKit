@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="albums_title">캐릭터</string>
+    <string name="open_settings">설정</string>
+    <string name="add_photos">사진 추가</string>
+    <string name="open_character_menu">메뉴</string>
+    <string name="select_photos">선택</string>
+</resources>

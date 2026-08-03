@@ -4,7 +4,7 @@ This directory contains the native Android application foundation. Phase 1 provi
 
 ## Modules
 
-- `app`: single Activity, `AppContainer`, route keys, and main/modal back stacks
+- `app`: single Activity, `AppContainer`, route keys, a saveable back stack, and Navigation 3 bottom-sheet scenes
 - `core`: domain, database, media, ML, analysis, design system, and testing boundaries
 - `feature`: albums, analysis, review, duplicates, viewer, and settings screen shells
 
@@ -30,6 +30,6 @@ From the `android/` directory:
 
 Kotlin and Java warnings, including deprecated API warnings, fail compilation. Lint warnings also fail the build; checks for intentionally pinned SDK and dependency versions are excluded.
 
-The unit suite verifies every route's serialization contract. The instrumentation artifact includes restoration and back-navigation coverage for all main and modal routes. Project policy excludes running it on an emulator.
+The unit suite verifies every route's serialization contract. The instrumentation artifact includes restoration and back-navigation coverage for regular destinations and bottom-sheet destinations. Project policy excludes running it on an emulator.
 
 Phase 0 contracts, build locks, and completion scope are documented in [`phase0/README.md`](phase0/README.md).

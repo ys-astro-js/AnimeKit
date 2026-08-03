@@ -1,22 +1,19 @@
 package com.stratocanvas.animekit
 
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
+import com.stratocanvas.animekit.navigation.AnimeKitRoute
 import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
 import com.stratocanvas.animekit.navigation.CharacterDetailRoute
 import com.stratocanvas.animekit.navigation.DuplicateImagesRoute
-import com.stratocanvas.animekit.navigation.MainRoute
-import com.stratocanvas.animekit.navigation.ModalRoute
 import com.stratocanvas.animekit.navigation.NewCharacterRoute
-import com.stratocanvas.animekit.navigation.NoModalRoute
 import com.stratocanvas.animekit.navigation.PhotoViewerRoute
 import com.stratocanvas.animekit.navigation.SettingsRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
@@ -26,12 +23,12 @@ import org.junit.Test
 
 class AnimeKitNavigationTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun deepMainStackRestoresAndNavigatesBack() {
         setRestorableContent(
-            mainBackStack = listOf(
+            backStack = listOf(
                 AlbumsRoute,
                 UnresolvedRoute,
                 UnresolvedClusterRoute(clusterId = 1),
@@ -39,16 +36,14 @@ class AnimeKitNavigationTest {
         )
 
         restoreStateAndAssert("unresolved-cluster")
-        composeRule.onNodeWithContentDescription("뒤로 가기").performClick()
-        composeRule.onNodeWithTag("unresolved").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("뒤로 가기").performClick()
-        composeRule.onNodeWithTag("albums").assertIsDisplayed()
+        pressBackAndAssert("unresolved")
+        pressBackAndAssert("albums")
     }
 
     @Test
     fun duplicateRouteRestores() {
         setRestorableContent(
-            mainBackStack = listOf(AlbumsRoute, DuplicateImagesRoute),
+            backStack = listOf(AlbumsRoute, DuplicateImagesRoute),
         )
 
         restoreStateAndAssert("duplicates")
@@ -57,7 +52,7 @@ class AnimeKitNavigationTest {
     @Test
     fun characterRouteRestores() {
         setRestorableContent(
-            mainBackStack = listOf(
+            backStack = listOf(
                 AlbumsRoute,
                 CharacterDetailRoute(characterId = 2),
             ),
@@ -67,34 +62,33 @@ class AnimeKitNavigationTest {
     }
 
     @Test
-    fun settingsModalRestores() {
+    fun settingsBottomSheetRestores() {
         setRestorableContent(
-            modalBackStack = listOf(NoModalRoute, SettingsRoute),
+            backStack = listOf(AlbumsRoute, SettingsRoute),
         )
 
         restoreStateAndAssert("settings")
     }
 
     @Test
-    fun deepAnalysisModalRestoresAndNavigatesBack() {
+    fun deepAnalysisBottomSheetRestoresAndNavigatesBack() {
         setRestorableContent(
-            modalBackStack = listOf(
-                NoModalRoute,
+            backStack = listOf(
+                AlbumsRoute,
                 AnalysisStatusRoute,
                 AnalysisUnresolvedClusterRoute(clusterId = 3),
             ),
         )
 
         restoreStateAndAssert("analysis-unresolved-cluster")
-        composeRule.onNodeWithContentDescription("뒤로 가기").performClick()
-        composeRule.onNodeWithTag("analysis-status").assertIsDisplayed()
+        pressBackAndAssert("analysis-status")
     }
 
     @Test
-    fun deepCharacterAssignmentModalRestores() {
+    fun deepCharacterAssignmentBottomSheetRestores() {
         setRestorableContent(
-            modalBackStack = listOf(
-                NoModalRoute,
+            backStack = listOf(
+                AlbumsRoute,
                 CharacterAssignmentRoute(selectionId = "selection-4"),
                 NewCharacterRoute(selectionId = "selection-4"),
             ),
@@ -104,10 +98,10 @@ class AnimeKitNavigationTest {
     }
 
     @Test
-    fun photoViewerModalRestores() {
+    fun photoViewerBottomSheetRestores() {
         setRestorableContent(
-            modalBackStack = listOf(
-                NoModalRoute,
+            backStack = listOf(
+                AlbumsRoute,
                 PhotoViewerRoute(photoId = "photo-5"),
             ),
         )
@@ -118,16 +112,12 @@ class AnimeKitNavigationTest {
     private lateinit var restorationTester: StateRestorationTester
 
     private fun setRestorableContent(
-        mainBackStack: List<MainRoute> = listOf(AlbumsRoute),
-        modalBackStack: List<ModalRoute> = listOf(NoModalRoute),
+        backStack: List<AnimeKitRoute> = listOf(AlbumsRoute),
     ) {
         restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
             AnimeKitTheme {
-                AnimeKitNavigation(
-                    initialMainBackStack = mainBackStack,
-                    initialModalBackStack = modalBackStack,
-                )
+                AnimeKitNavigation(initialBackStack = backStack)
             }
         }
     }
@@ -135,6 +125,14 @@ class AnimeKitNavigationTest {
     private fun restoreStateAndAssert(expectedTag: String) {
         composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
         restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
+    }
+
+    private fun pressBackAndAssert(expectedTag: String) {
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
     }
 }
