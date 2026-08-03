@@ -17,11 +17,20 @@ import java.io.InputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,8 +83,8 @@ class MediaLibraryCoordinatorTest {
     fun pickerImportIsIdempotentForCloudUrisAndReportsGrantFailure() = runBlocking {
         val repository = FakeAnimeKitRepository()
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
-        val uri = "content://cloud.provider/image/7"
-        source.pickerAssets[uri] = pickerPhoto("picker-cloud", uri)
+        val uri = cloudPickerUri("cloud.provider", "7")
+        source.pickerMetadata[uri] = PickerMetadata(displayName = "cloud.jpg")
         source.grantFailures += uri
         val coordinator = MediaLibraryCoordinator(repository, source, clock)
 
@@ -97,12 +106,11 @@ class MediaLibraryCoordinatorTest {
         val existing = mediaPhoto("existing-media-id", 1_000)
         repository.upsertPhotos(listOf(existing))
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
-        val pickerUri = "content://media/picker/selected"
-        source.pickerAssets[pickerUri] = existing.copy(
-            id = "picker-result-id",
-            contentUri = pickerUri,
-            origin = PhotoOrigin.PhotoPicker,
-        )
+        val pickerUri = localPickerUri("selected")
+        val dataPath = "/storage/emulated/0/DCIM/existing.jpg"
+        source.media += existing
+        source.mediaDataPaths[existing.id] = dataPath
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
 
         MediaLibraryCoordinator(repository, source, clock).importPickerUris(listOf(pickerUri))
 
@@ -110,6 +118,68 @@ class MediaLibraryCoordinatorTest {
         assertEquals(existing.id, restored.id)
         assertEquals(pickerUri, restored.contentUri)
         assertEquals(PhotoOrigin.PhotoPicker, restored.origin)
+    }
+
+    @Test
+    fun fullAccessDiscoveredPhotoSelectedAgainThroughPickerKeepsOneRow() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
+        val discovered = mediaPhoto("new-local", 11_000)
+        val dataPath = "/storage/emulated/0/DCIM/new-local.jpg"
+        val source = FakeMediaSourceRepository(
+            access = PhotoLibraryAccess.Full,
+            media = mutableListOf(discovered),
+        )
+        source.mediaDataPaths[discovered.id] = dataPath
+        val pickerUri = localPickerUri("new-local")
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        val coordinator = MediaLibraryCoordinator(repository, source, clock)
+
+        coordinator.refresh()
+        coordinator.importPickerUris(listOf(pickerUri))
+
+        assertEquals(1, repository.snapshot().photos.size)
+        assertEquals(pickerUri, repository.snapshot().photos.single().contentUri)
+    }
+
+    @Test
+    fun partialAccessPhotoSelectedAgainThroughPickerKeepsOneRow() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        val selected = mediaPhoto("partial-local", 1_000).copy(
+            origin = PhotoOrigin.PartialSelection,
+        )
+        val dataPath = "/storage/emulated/0/DCIM/partial-local.jpg"
+        val source = FakeMediaSourceRepository(
+            access = PhotoLibraryAccess.Partial,
+            media = mutableListOf(selected),
+        )
+        source.mediaDataPaths[selected.id] = dataPath
+        val pickerUri = localPickerUri("partial-local")
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        val coordinator = MediaLibraryCoordinator(repository, source, clock)
+
+        coordinator.refresh()
+        coordinator.importPickerUris(listOf(pickerUri))
+
+        assertEquals(1, repository.snapshot().photos.size)
+        assertEquals(PhotoOrigin.PhotoPicker, repository.snapshot().photos.single().origin)
+    }
+
+    @Test
+    fun differentCloudPickerUrisRemainSeparateRows() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
+        val firstUri = cloudPickerUri("cloud.provider", "1")
+        val secondUri = cloudPickerUri("cloud.provider", "2")
+        source.pickerMetadata[firstUri] = PickerMetadata(dataPath = "/same/cache/path")
+        source.pickerMetadata[secondUri] = PickerMetadata(dataPath = "/same/cache/path")
+
+        MediaLibraryCoordinator(repository, source, clock)
+            .importPickerUris(listOf(firstUri, secondUri))
+
+        val photos = repository.snapshot().photos
+        assertEquals(2, photos.size)
+        assertNotEquals(photos[0].id, photos[1].id)
     }
 
     @Test
@@ -145,15 +215,15 @@ class MediaLibraryCoordinatorTest {
     fun pickerOnlyLibraryRestoresAcrossCoordinatorRestartAndMarksMissingOriginal() = runBlocking {
         val repository = FakeAnimeKitRepository()
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
-        val uri = "content://cloud.provider/image/8"
-        source.pickerAssets[uri] = pickerPhoto("picker-restart", uri)
+        val uri = cloudPickerUri("cloud.provider", "8")
+        source.pickerMetadata[uri] = PickerMetadata(displayName = "restart.jpg")
 
         MediaLibraryCoordinator(repository, source, clock).importPickerUris(listOf(uri))
         MediaLibraryCoordinator(repository, source, clock).refresh()
 
-        assertEquals(listOf("picker-restart"), repository.snapshot().photos.map(PhotoAsset::id))
+        assertEquals(listOf(uri), repository.snapshot().photos.map(PhotoAsset::contentUri))
 
-        source.availabilityById["picker-restart"] = PhotoAvailability.Missing
+        source.availabilityByUri[uri] = PhotoAvailability.Missing
         MediaLibraryCoordinator(repository, source, clock).refresh()
 
         assertEquals(
@@ -163,9 +233,73 @@ class MediaLibraryCoordinatorTest {
     }
 
     @Test
+    fun fullRefreshPreservesPickerGrantFailureForMatchingMediaStorePhoto() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
+        val discovered = mediaPhoto("grant-failed", 11_000)
+        val dataPath = "/storage/emulated/0/DCIM/grant-failed.jpg"
+        val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Full)
+        source.media += discovered
+        source.mediaDataPaths[discovered.id] = dataPath
+        val pickerUri = localPickerUri("grant-failed")
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.grantFailures += pickerUri
+        val coordinator = MediaLibraryCoordinator(repository, source, clock)
+
+        coordinator.importPickerUris(listOf(pickerUri))
+        coordinator.refresh()
+
+        val photo = repository.snapshot().photos.single()
+        assertEquals(pickerUri, photo.contentUri)
+        assertEquals(PhotoOrigin.PhotoPicker, photo.origin)
+        assertEquals(PhotoAvailability.PersistGrantFailed, photo.availability)
+    }
+
+    @Test
+    fun refreshBurstRunsOneActiveAndOnePendingAvailabilityPass() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
+        repository.upsertPhotos(listOf(mediaPhoto("stored", 1_000)))
+        val firstAvailabilityStarted = CompletableDeferred<Unit>()
+        val releaseFirstAvailability = CompletableDeferred<Unit>()
+        val secondAvailabilityFinished = CompletableDeferred<Unit>()
+        val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Full).apply {
+            onAvailability = {
+                when (availabilityCalls.incrementAndGet()) {
+                    1 -> {
+                        firstAvailabilityStarted.complete(Unit)
+                        releaseFirstAvailability.await()
+                    }
+                    2 -> secondAvailabilityFinished.complete(Unit)
+                }
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val coordinator = MediaLibraryCoordinator(repository, source, clock)
+
+        try {
+            coordinator.start(scope)
+            withTimeout(5_000) { firstAvailabilityStarted.await() }
+            repeat(50) { coordinator.requestRefresh() }
+            releaseFirstAvailability.complete(Unit)
+            withTimeout(5_000) { secondAvailabilityFinished.await() }
+            delay(100)
+
+            assertEquals(2, source.availabilityCalls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun openingDeletedOriginalMarksPhotoMissingWithoutDeletingIt() = runBlocking {
         val repository = FakeAnimeKitRepository()
-        val photo = pickerPhoto("deleted-picker", "content://picker/deleted")
+        val photo = PickerAssetResolver.resolve(
+            contentUri = cloudPickerUri("cloud.provider", "deleted"),
+            metadata = PickerMetadata(),
+            fallbackMimeType = "image/jpeg",
+            nowMillis = 10_000,
+        )
         repository.upsertPhotos(listOf(photo))
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
         source.openFailure = FileNotFoundException(photo.contentUri)
@@ -195,20 +329,11 @@ class MediaLibraryCoordinatorTest {
         dateModifiedMillis = dateAddedMillis,
     )
 
-    private fun pickerPhoto(id: String, uri: String) = PhotoAsset(
-        id = id,
-        contentUri = uri,
-        origin = PhotoOrigin.PhotoPicker,
-        mediaStoreVolume = null,
-        mediaStoreId = null,
-        displayName = null,
-        mimeType = "image/jpeg",
-        width = null,
-        height = null,
-        sizeBytes = null,
-        dateAddedMillis = 5_000,
-        dateModifiedMillis = null,
-    )
+    private fun localPickerUri(id: String) =
+        "content://media/picker/0/com.android.providers.media.photopicker/media/$id"
+
+    private fun cloudPickerUri(authority: String, id: String) =
+        "content://media/picker/0/$authority/media/$id"
 }
 
 private class FakeAnimeKitRepository : AnimeKitRepository {
@@ -271,9 +396,13 @@ private class FakeMediaSourceRepository(
     val media: MutableList<PhotoAsset> = mutableListOf(),
 ) : MediaSourceRepository {
     override val changes: Flow<Unit> = emptyFlow()
-    val pickerAssets = mutableMapOf<String, PhotoAsset>()
+    val pickerMetadata = mutableMapOf<String, PickerMetadata>()
+    val mediaDataPaths = mutableMapOf<String, String>()
     val grantFailures = mutableSetOf<String>()
     val availabilityById = mutableMapOf<String, PhotoAvailability>()
+    val availabilityByUri = mutableMapOf<String, PhotoAvailability>()
+    val availabilityCalls = AtomicInteger()
+    var onAvailability: (suspend () -> Unit)? = null
     var openFailure: Throwable? = null
 
     override fun currentAccess(): PhotoLibraryAccess = access
@@ -293,13 +422,31 @@ private class FakeMediaSourceRepository(
         }
 
     override suspend fun resolvePickerUri(contentUri: String): PhotoAsset =
-        requireNotNull(pickerAssets[contentUri])
+        PickerAssetResolver.resolve(
+            contentUri = contentUri,
+            metadata = requireNotNull(pickerMetadata[contentUri]),
+            fallbackMimeType = "image/jpeg",
+            nowMillis = 10_000,
+            findLocalMediaStoreIdentity = { dataPath ->
+                media.firstOrNull { photo -> mediaDataPaths[photo.id] == dataPath }
+                    ?.let { photo ->
+                        MediaStoreIdentity(
+                            volume = requireNotNull(photo.mediaStoreVolume),
+                            id = requireNotNull(photo.mediaStoreId),
+                        )
+                    }
+            },
+        )
 
     override fun persistPickerUriPermission(contentUri: String): Boolean =
         contentUri !in grantFailures
 
-    override suspend fun availability(photo: PhotoAsset): PhotoAvailability =
-        availabilityById[photo.id] ?: PhotoAvailability.Available
+    override suspend fun availability(photo: PhotoAsset): PhotoAvailability {
+        onAvailability?.invoke()
+        return availabilityByUri[photo.contentUri]
+            ?: availabilityById[photo.id]
+            ?: PhotoAvailability.Available
+    }
 
     override fun openOriginal(contentUri: String): InputStream {
         openFailure?.let { error -> throw error }

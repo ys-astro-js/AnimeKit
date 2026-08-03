@@ -4,8 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
+import com.stratocanvas.animekit.feature.albums.R as AlbumsR
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
@@ -19,6 +22,7 @@ import com.stratocanvas.animekit.navigation.SettingsRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
 import org.junit.Rule
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnimeKitNavigationTest {
@@ -107,6 +111,24 @@ class AnimeKitNavigationTest {
         )
 
         restoreStateAndAssert("photo-viewer")
+    }
+
+    @Test
+    fun addPhotosActionInvokesInjectedCallback() {
+        var invoked = false
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    onAddPhotos = { invoked = true },
+                )
+            }
+        }
+        val description = composeRule.activity.getString(AlbumsR.string.add_photos)
+
+        composeRule.onNodeWithContentDescription(description).performClick()
+
+        composeRule.runOnIdle { assertTrue(invoked) }
     }
 
     private lateinit var restorationTester: StateRestorationTester

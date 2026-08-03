@@ -5,7 +5,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
-import androidx.room3.Upsert
+import androidx.room3.Update
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import kotlinx.coroutines.flow.Flow
@@ -41,14 +41,17 @@ internal abstract class AnimeKitDao {
     @Query("SELECT * FROM photo_assets WHERE contentUri = :contentUri LIMIT 1")
     abstract suspend fun findByContentUri(contentUri: String): PhotoAssetEntity?
 
-    @Upsert
-    abstract suspend fun upsertPhotoEntities(photos: List<PhotoAssetEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertPhotoEntities(photos: List<PhotoAssetEntity>): List<Long>
 
-    @Upsert
-    abstract suspend fun upsertSyncCursor(cursor: SyncCursorEntity)
+    @Update
+    abstract suspend fun updatePhotoEntities(photos: List<PhotoAssetEntity>): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertSyncCursor(cursor: SyncCursorEntity): Long
+
+    @Update
+    abstract suspend fun updateSyncCursor(cursor: SyncCursorEntity): Int
 
     @Query("DELETE FROM detected_heads WHERE photoId = :photoId")
     abstract suspend fun deleteHeadsForPhoto(photoId: String)
@@ -76,6 +79,24 @@ internal abstract class AnimeKitDao {
         photos = allPhotos(),
         cursor = syncCursor(),
     )
+
+    @Transaction
+    open suspend fun upsertPhotoEntities(photos: List<PhotoAssetEntity>) {
+        val insertResults = insertPhotoEntities(photos)
+        val existing = photos.filterIndexed { index, _ -> insertResults[index] == -1L }
+        if (existing.isNotEmpty()) {
+            check(updatePhotoEntities(existing) == existing.size) {
+                "Photo upsert lost an existing row"
+            }
+        }
+    }
+
+    @Transaction
+    open suspend fun upsertSyncCursor(cursor: SyncCursorEntity) {
+        if (insertSyncCursor(cursor) == -1L) {
+            check(updateSyncCursor(cursor) == 1) { "Sync cursor upsert lost the singleton row" }
+        }
+    }
 
     @Transaction
     open suspend fun upsertPhotosAndAdvanceCursor(

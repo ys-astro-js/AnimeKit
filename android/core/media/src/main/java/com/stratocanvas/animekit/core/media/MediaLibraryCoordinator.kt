@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,22 +41,24 @@ class MediaLibraryCoordinator(
 ) {
     private val started = AtomicBoolean(false)
     private val operationMutex = Mutex()
-    private var applicationScope: CoroutineScope? = null
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
 
     fun start(scope: CoroutineScope) {
         if (!started.compareAndSet(false, true)) return
-        applicationScope = scope
-        requestRefresh()
+        scope.launch {
+            for (request in refreshRequests) {
+                runCatching { refresh() }
+                    .onFailure { error -> Log.e(TAG, "Media library refresh failed", error) }
+            }
+        }
         scope.launch {
             mediaSource.changes.collect { requestRefresh() }
         }
+        requestRefresh()
     }
 
     fun requestRefresh() {
-        applicationScope?.launch {
-            runCatching { refresh() }
-                .onFailure { error -> Log.e(TAG, "Media library refresh failed", error) }
-        }
+        refreshRequests.trySend(Unit)
     }
 
     suspend fun refresh() = withContext(ioDispatcher) {
@@ -186,6 +189,13 @@ class MediaLibraryCoordinator(
             },
             dateModifiedMillis = photo.dateModifiedMillis ?: stored.dateModifiedMillis,
             processingState = stored.processingState,
+            availability = if (preservePickerGrant &&
+                stored.availability == PhotoAvailability.PersistGrantFailed
+            ) {
+                stored.availability
+            } else {
+                photo.availability
+            },
         )
     }
 

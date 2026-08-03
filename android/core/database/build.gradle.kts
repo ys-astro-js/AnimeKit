@@ -38,6 +38,7 @@ dependencies {
     testImplementation(libs.junit4)
     testImplementation(libs.room.testing)
     testImplementation(libs.sqlite.bundled.jvm)
+    testImplementation(project(":core:media"))
 
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.room.testing)

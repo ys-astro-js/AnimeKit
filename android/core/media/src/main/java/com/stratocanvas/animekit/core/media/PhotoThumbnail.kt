@@ -5,28 +5,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
-import com.stratocanvas.animekit.core.domain.AnimeKitRepository
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import java.io.FileNotFoundException
 import kotlinx.coroutines.launch
-
-@Composable
-fun PhotoThumbnail(
-    photo: PhotoAsset,
-    repository: AnimeKitRepository,
-    modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop,
-) {
-    PhotoThumbnail(
-        photo = photo,
-        onAvailabilityChanged = { availability ->
-            repository.updateAvailability(mapOf(photo.id to availability))
-        },
-        modifier = modifier,
-        contentScale = contentScale,
-    )
-}
 
 @Composable
 fun PhotoThumbnail(
@@ -41,28 +23,20 @@ fun PhotoThumbnail(
         contentDescription = null,
         modifier = modifier,
         contentScale = contentScale,
-        onSuccess = {
-            if (photo.availability != PhotoAvailability.Available &&
-                photo.availability != PhotoAvailability.PersistGrantFailed
-            ) {
-                scope.launch { onAvailabilityChanged(PhotoAvailability.Available) }
-            }
-        },
         onError = { state ->
-            val availability = when {
-                state.result.throwable.hasCause<SecurityException>() ->
-                    PhotoAvailability.PermissionRevoked
-
-                state.result.throwable.hasCause<FileNotFoundException>() ->
-                    PhotoAvailability.Missing
-
-                else -> null
-            }
+            val availability = thumbnailFailureAvailability(state.result.throwable)
             if (availability != null && availability != photo.availability) {
                 scope.launch { onAvailabilityChanged(availability) }
             }
         },
     )
+}
+
+internal fun thumbnailFailureAvailability(error: Throwable?): PhotoAvailability? = when {
+    error == null -> null
+    error.hasCause<SecurityException>() -> PhotoAvailability.PermissionRevoked
+    error.hasCause<FileNotFoundException>() -> PhotoAvailability.Missing
+    else -> null
 }
 
 private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
