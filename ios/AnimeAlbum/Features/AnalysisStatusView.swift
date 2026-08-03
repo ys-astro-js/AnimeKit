@@ -53,7 +53,9 @@ struct AnalysisStatusView: View {
         }
         .photoBrowser(
             photos: store.photos,
-            request: $photoBrowserRequest
+            request: $photoBrowserRequest,
+            onReanalyze: reanalyzeAsset,
+            onDelete: deletePhotoBrowserItem
         ) { headIDs, onAssigned in
             CharacterAssignmentSheet(
                 store: store,
@@ -177,6 +179,7 @@ struct AnalysisStatusView: View {
                             initialImage: image,
                             title: { _ in group.character.label },
                             transitionCropRect: { $0.box.cgRect },
+                            assetActionConfiguration: .characterAlbum,
                             onCurrentItemChange: {
                                 browserScrollTargetID = $0
                             }
@@ -250,6 +253,32 @@ struct AnalysisStatusView: View {
         }.value
         guard !Task.isCancelled else { return }
         reviewSnapshot = nextSnapshot
+    }
+
+    private func reanalyzeAsset(_ assetIdentifier: String) {
+        Task {
+            await store.reanalyzeAsset(assetIdentifier)
+        }
+    }
+
+    private func deletePhotoBrowserItem(
+        _ item: PhotoBrowserItem,
+        action: PhotoBrowserDeletionAction
+    ) async -> Bool {
+        switch action {
+        case .removeFromAlbum:
+            return await store.reassignHeads(
+                item.actionIDs,
+                to: nil
+            ).didChange
+        case .removeFromReview:
+            assertionFailure("분류 완료 화면에서는 검토 목록 제거를 지원하지 않습니다.")
+            return false
+        case .deleteFromPhotoLibrary:
+            return await store.deleteCharacterAssets([
+                item.assetIdentifier,
+            ])
+        }
     }
 
     private var analysisFraction: Double {
