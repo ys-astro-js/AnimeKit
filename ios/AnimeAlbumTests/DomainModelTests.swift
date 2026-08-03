@@ -58,6 +58,56 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(plan.targetIndex, 0)
     }
 
+    func testAnalysisStatusPhotoBrowserGroupsActionsByAsset() throws {
+        let firstHead = makeHead(
+            assetIdentifier: "shared",
+            embedding: basisEmbedding(at: 0)
+        )
+        let selectedHead = makeHead(
+            assetIdentifier: "shared",
+            embedding: basisEmbedding(at: 0)
+        )
+        let otherHead = makeHead(
+            assetIdentifier: "other",
+            embedding: basisEmbedding(at: 0)
+        )
+        let group = CharacterReviewGroup(
+            character: makeCharacter(
+                id: 1,
+                label: "Character",
+                embeddingIndex: 0
+            ),
+            heads: [firstHead, selectedHead, otherHead]
+        )
+
+        let items = AnalysisStatusPhotoBrowserItems.make(
+            group: group,
+            initialHeadID: selectedHead.id
+        )
+
+        XCTAssertEqual(items.count, 2)
+        let sharedItem = try XCTUnwrap(
+            items.first { $0.assetIdentifier == "shared" }
+        )
+        XCTAssertEqual(sharedItem.id, selectedHead.id)
+        XCTAssertEqual(sharedItem.actionIDs, [firstHead.id, selectedHead.id])
+        XCTAssertEqual(
+            Set(sharedItem.annotationHeads.map(\.id)),
+            [firstHead.id, selectedHead.id]
+        )
+    }
+
+    func testTitleContrastPolicyResetsHysteresisForNewPage() {
+        var policy = PhotoBrowserTitleContrastPolicy()
+
+        XCTAssertEqual(policy.foregroundStyle(for: 0.1), .light)
+        XCTAssertEqual(policy.foregroundStyle(for: 0.2), .light)
+
+        policy.reset()
+
+        XCTAssertEqual(policy.foregroundStyle(for: 0.2), .dark)
+    }
+
     func testNormalizedBoxPaddingClampsToImage() {
         let box = NormalizedBox(minX: 0.02, minY: 0.02, maxX: 0.5, maxY: 0.5).padded(by: 0.1)
         XCTAssertEqual(box.minX, 0)
