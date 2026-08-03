@@ -24,3 +24,4 @@ android/.idea/
 android/local.properties
 android/**/build/
 android/captures/
+android/phase0/artifacts/
