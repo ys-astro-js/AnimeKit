@@ -44,7 +44,9 @@ private struct AnalysisStatusAccessoryButton: View {
             AnalysisStatusAccessoryLabel(store: store)
         }
         .accessibilityLabel("사진 정리 현황")
-        .accessibilityValue(AnalysisStatusAccessoryLabel.progressText(for: store))
+        .accessibilityValue(
+            "\(store.analysisPhase.statusTitle), \(AnalysisStatusAccessoryLabel.progressText(for: store))"
+        )
     }
 }
 
@@ -55,12 +57,13 @@ private struct AnalysisStatusAccessoryLabel: View {
         HStack(spacing: 10) {
             CircularAnalysisProgressView(
                 progress: store.syncProgress,
-                isComplete: !store.isAnalyzingAssets
+                isComplete: store.analysisPhase.isComplete
             )
 
-            Text(store.isAnalyzingAssets ? "정리 중" : "정리 완료")
-                .font(.headline)
-                .lineLimit(1)
+            AnalysisPhaseLabel(
+                phase: store.analysisPhase,
+                font: .headline
+            )
 
             Spacer(minLength: 6)
 

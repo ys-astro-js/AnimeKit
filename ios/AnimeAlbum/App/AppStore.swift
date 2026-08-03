@@ -9,6 +9,7 @@ final class AppStore {
     var access: PhotoLibraryAccess = .notDetermined
     var isSyncing = false
     var isAnalyzingAssets = false
+    var analysisPhase = AnalysisPhase.completed
     var analysisLifecycleEvent = AnalysisLifecycleEvent.idle
     var syncProgress = AnalysisProgress()
     var currentSyncHeads: [HeadDetection] = []
@@ -57,8 +58,10 @@ final class AppStore {
         inference: any InferenceEngine,
         clustering: any ClusteringService,
         repository: any CharacterRepository,
-        photos: any PhotoLibraryService
+        photos: any PhotoLibraryService,
+        initialAccess: PhotoLibraryAccess = .notDetermined
     ) {
+        access = initialAccess
         self.inference = inference
         self.clustering = clustering
         self.repository = repository
@@ -153,6 +156,7 @@ final class AppStore {
             currentSyncHeads = []
             currentSyncClassifications = []
             syncResults = []
+            analysisPhase = .completed
             analysisLifecycleEvent = .idle
             rebuildDerivedIndexes()
         } catch {

@@ -1,5 +1,44 @@
 import SwiftUI
 
+struct AnalysisPhaseLabel: View {
+    let phase: AnalysisPhase
+    let font: Font
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if reduceMotion {
+                phaseText
+                    .transition(.opacity)
+            } else {
+                phaseText
+                    .transition(.blurReplace)
+            }
+        }
+        .animation(
+            reduceMotion ? nil : .smooth(duration: 0.3),
+            value: phase
+        )
+    }
+
+    private var phaseText: some View {
+        Text(phase.statusTitle)
+            .font(font)
+            .lineLimit(1)
+            .id(phase)
+    }
+}
+
+extension AnalysisPhase {
+    var statusTitle: String {
+        switch self {
+        case .preparing: "준비 중"
+        case .organizing: "정리 중"
+        case .completed: "정리 완료"
+        }
+    }
+}
+
 struct AnalysisSheetCircularProgressView: View {
     let progress: AnalysisProgress
     let isComplete: Bool
@@ -106,4 +145,3 @@ struct CenteredViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
         target.anchor = .center
     }
 }
-

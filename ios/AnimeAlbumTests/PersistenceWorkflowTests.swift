@@ -717,6 +717,211 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertNil(snapshot.heads.first?.characterID)
         XCTAssertEqual(snapshot.photos.map(\.id), ["asset"])
     }
+
+    func testAnalysisPhaseTracksPreparationOrganizationAndCompletion()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let preparationGate = AnalysisPhaseTestGate()
+        let detectionGate = AnalysisPhaseTestGate()
+        let assetIdentifier = "phase-asset"
+        let image = UIGraphicsImageRenderer(
+            size: CGSize(width: 16, height: 16)
+        ).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        }
+        let store = AppStore(
+            inference: AnalysisPhaseTestInferenceEngine(
+                preparationGate: preparationGate,
+                detectionGate: detectionGate
+            ),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: PDQHashCachingTestPhotoLibrary(
+                assetIdentifiers: [assetIdentifier],
+                modificationDate: nil,
+                image: image
+            )
+        )
+        let analysisTask = Task { @MainActor in
+            try await store.processIncrementalAssets([
+                PhotoAssetRecord(
+                    id: assetIdentifier,
+                    modificationDate: nil,
+                    state: .pending
+                ),
+            ])
+        }
+
+        await preparationGate.waitUntilReached()
+        XCTAssertEqual(store.analysisPhase, .preparing)
+
+        await preparationGate.release()
+        await detectionGate.waitUntilReached()
+        XCTAssertEqual(store.analysisPhase, .organizing)
+
+        await detectionGate.release()
+        _ = try await analysisTask.value
+        XCTAssertEqual(store.analysisPhase, .completed)
+    }
+
+    func testDeferredInferenceEngineCreatesServiceOnceForConcurrentCalls()
+        async throws {
+        let factoryCounter = DeferredServiceFactoryCounter()
+        let engine = DeferredInferenceEngine {
+            factoryCounter.increment()
+            return DeferredServiceTestInferenceEngine()
+        }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<16 {
+                group.addTask {
+                    try await engine.prepareModels()
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        XCTAssertEqual(factoryCounter.value, 1)
+    }
+
+    func testDeferredInferenceEngineKeepsFactoryFailureVisible() async {
+        let factoryCounter = DeferredServiceFactoryCounter()
+        let engine = DeferredInferenceEngine {
+            factoryCounter.increment()
+            throw DeferredServiceTestError.initializationFailed
+        }
+
+        for _ in 0..<2 {
+            do {
+                try await engine.prepareModels()
+                XCTFail("초기화 실패가 호출자에게 전달되어야 합니다.")
+            } catch DeferredServiceTestError.initializationFailed {
+            } catch {
+                XCTFail("예상하지 못한 오류: \(error)")
+            }
+        }
+
+        XCTAssertEqual(factoryCounter.value, 1)
+    }
+}
+
+private enum DeferredServiceTestError: Error {
+    case initializationFailed
+}
+
+private final class DeferredServiceFactoryCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int {
+        lock.withLock { count }
+    }
+
+    func increment() {
+        lock.withLock { count += 1 }
+    }
+}
+
+private actor DeferredServiceTestInferenceEngine: InferenceEngine {
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        []
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        []
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(dimension: 0, values: [])
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        []
+    }
+}
+
+private actor AnalysisPhaseTestGate {
+    private var isReached = false
+    private var reachedContinuations: [CheckedContinuation<Void, Never>] = []
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    func reachAndWait() async {
+        isReached = true
+        let continuations = reachedContinuations
+        reachedContinuations.removeAll()
+        continuations.forEach { $0.resume() }
+        await withCheckedContinuation { continuation in
+            releaseContinuation = continuation
+        }
+    }
+
+    func waitUntilReached() async {
+        guard !isReached else { return }
+        await withCheckedContinuation { continuation in
+            reachedContinuations.append(continuation)
+        }
+    }
+
+    func release() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+}
+
+private actor AnalysisPhaseTestInferenceEngine: InferenceEngine {
+    let preparationGate: AnalysisPhaseTestGate
+    let detectionGate: AnalysisPhaseTestGate
+
+    init(
+        preparationGate: AnalysisPhaseTestGate,
+        detectionGate: AnalysisPhaseTestGate
+    ) {
+        self.preparationGate = preparationGate
+        self.detectionGate = detectionGate
+    }
+
+    func prepareModels() async throws {
+        await preparationGate.reachAndWait()
+    }
+
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        await detectionGate.reachAndWait()
+        return []
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        []
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(dimension: 0, values: [])
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        []
+    }
 }
 
 struct DeletedAssetTestInferenceEngine: InferenceEngine {

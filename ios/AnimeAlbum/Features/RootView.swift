@@ -6,9 +6,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if store.isPreparingInitialContent {
-                ProgressView()
-            } else if store.access == .full {
+            if store.access == .full {
                 AlbumsView()
             } else {
                 PermissionView(store: store)

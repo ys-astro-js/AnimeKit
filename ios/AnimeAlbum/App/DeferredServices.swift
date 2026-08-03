@@ -1,0 +1,210 @@
+import UIKit
+
+private actor DeferredDependency<Service: Sendable> {
+    typealias Factory = @Sendable () throws -> Service
+
+    private let factory: Factory
+    private var serviceTask: Task<Service, Error>?
+
+    init(factory: @escaping Factory) {
+        self.factory = factory
+    }
+
+    func resolve() async throws -> Service {
+        if let serviceTask {
+            return try await serviceTask.value
+        }
+        let factory = self.factory
+        let task = Task.detached(priority: .userInitiated) {
+            try factory()
+        }
+        serviceTask = task
+        return try await task.value
+    }
+}
+
+struct DeferredInferenceEngine: InferenceEngine {
+    typealias Factory = @Sendable () throws -> any InferenceEngine
+
+    private let dependency: DeferredDependency<any InferenceEngine>
+
+    init(factory: @escaping Factory) {
+        dependency = DeferredDependency(factory: factory)
+    }
+
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        let engine = try await dependency.resolve()
+        return try await engine.detectHeads(in: image)
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        let engine = try await dependency.resolve()
+        return try await engine.embedding(for: image, detection: detection)
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        let engine = try await dependency.resolve()
+        return try await engine.pairwiseDistances(for: embeddings)
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        let engine = try await dependency.resolve()
+        return try await engine.distances(
+            query: query,
+            candidates: candidates
+        )
+    }
+
+    func prepareModels() async throws {
+        let engine = try await dependency.resolve()
+        try await engine.prepareModels()
+    }
+}
+
+struct DeferredCharacterRepository: CharacterRepository {
+    typealias Factory = @Sendable () throws -> any CharacterRepository
+
+    private let dependency: DeferredDependency<any CharacterRepository>
+
+    init(factory: @escaping Factory) {
+        dependency = DeferredDependency(factory: factory)
+    }
+
+    func snapshot() async throws -> PersistenceSnapshot {
+        let repository = try await dependency.resolve()
+        return try await repository.snapshot()
+    }
+
+    func savePhoto(_ photo: PhotoAssetRecord) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.savePhoto(photo)
+    }
+
+    func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.replaceAnalyses(updates)
+    }
+
+    func replaceDuplicateImageGroups(
+        _ groups: [DuplicateImageGroup]
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.replaceDuplicateImageGroups(groups)
+    }
+
+    func duplicateImageHashes(
+        for photos: [PhotoAssetRecord]
+    ) async throws -> [PDQPhotoHash] {
+        let repository = try await dependency.resolve()
+        return try await repository.duplicateImageHashes(for: photos)
+    }
+
+    func saveDuplicateImageHashes(
+        _ records: [PDQPhotoHashRecord]
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.saveDuplicateImageHashes(records)
+    }
+
+    func saveCharacters(
+        _ characters: [CharacterRecord]
+    ) async throws -> [CharacterRecord] {
+        let repository = try await dependency.resolve()
+        return try await repository.saveCharacters(characters)
+    }
+
+    func importCharacterData(
+        _ archive: CharacterDataArchive,
+        mode: CharacterDataImportMode
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.importCharacterData(archive, mode: mode)
+    }
+
+    func character(id: UInt64) async throws -> CharacterRecord? {
+        let repository = try await dependency.resolve()
+        return try await repository.character(id: id)
+    }
+
+    func heads(characterID: UInt64) async throws -> [HeadDetection] {
+        let repository = try await dependency.resolve()
+        return try await repository.heads(characterID: characterID)
+    }
+
+    func assetsNeedingProcessing(
+        _ photos: [PhotoAssetRecord]
+    ) async throws -> [PhotoAssetRecord] {
+        let repository = try await dependency.resolve()
+        return try await repository.assetsNeedingProcessing(photos)
+    }
+
+    func removeAssets(
+        _ identifiers: Set<String>
+    ) async throws -> Set<UInt64> {
+        let repository = try await dependency.resolve()
+        return try await repository.removeAssets(identifiers)
+    }
+
+    func deleteUnassignedHeads(_ identifiers: Set<UUID>) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.deleteUnassignedHeads(identifiers)
+    }
+
+    func resetUnassignedAnalysis() async throws -> Int {
+        let repository = try await dependency.resolve()
+        return try await repository.resetUnassignedAnalysis()
+    }
+
+    func deleteCharacter(_ id: UInt64) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.deleteCharacter(id)
+    }
+
+    func nearestCharacters(
+        to embedding: [Float],
+        count: Int
+    ) async throws -> [(CharacterRecord, Float)] {
+        let repository = try await dependency.resolve()
+        return try await repository.nearestCharacters(
+            to: embedding,
+            count: count
+        )
+    }
+
+    func replaceCharacterAssignments(
+        _ assignments: [UUID: UInt64?]
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.replaceCharacterAssignments(assignments)
+    }
+
+    func replaceUnresolvedGroupAssignments(
+        _ assignments: [UUID: UUID?]
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.replaceUnresolvedGroupAssignments(assignments)
+    }
+
+    func syncCursor() async throws -> PhotoSyncCursor? {
+        let repository = try await dependency.resolve()
+        return try await repository.syncCursor()
+    }
+
+    func saveSyncCursor(_ cursor: PhotoSyncCursor) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.saveSyncCursor(cursor)
+    }
+
+    func resetAlbumDatabase(at cursor: PhotoSyncCursor) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.resetAlbumDatabase(at: cursor)
+    }
+}

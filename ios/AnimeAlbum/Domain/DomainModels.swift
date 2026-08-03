@@ -163,6 +163,16 @@ struct AnalysisProgress: Equatable, Sendable {
     }
 }
 
+enum AnalysisPhase: Equatable, Sendable {
+    case preparing
+    case organizing
+    case completed
+
+    var isComplete: Bool {
+        self == .completed
+    }
+}
+
 enum PhotoLibraryAccess: Equatable, Sendable {
     case notDetermined
     case full

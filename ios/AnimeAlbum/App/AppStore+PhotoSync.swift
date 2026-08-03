@@ -214,12 +214,14 @@ extension AppStore {
         }
 
         isAnalyzingAssets = true
+        analysisPhase = .preparing
         analysisLifecycleEvent = .started(UUID())
         syncProgress = AnalysisProgress(total: pending.count)
         currentSyncHeads = []
         currentSyncClassifications = []
         defer {
             isAnalyzingAssets = false
+            analysisPhase = .completed
             syncProgress.currentAssetIdentifier = nil
             currentSyncHeads = []
             currentSyncClassifications = []
@@ -234,6 +236,7 @@ extension AppStore {
         var affectedCharacterIDs = Set<UInt64>()
         var analysisUpdates: [PhotoAnalysisUpdate] = []
         try await inference.prepareModels()
+        analysisPhase = .organizing
         try await analysisPipeline.analyzeAssetWindows(pending) { window in
             for result in window.assets {
                 let outcome = await processIncrementalAnalyzedAsset(result)
@@ -287,6 +290,7 @@ extension AppStore {
             dataRevision &+= 1
         }
         syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
+        analysisPhase = .completed
         analysisLifecycleEvent = .completed(
             UUID(),
             hasNewReviewItems: unresolvedHeadCount > 0

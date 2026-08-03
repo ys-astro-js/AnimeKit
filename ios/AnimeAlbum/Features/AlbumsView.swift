@@ -24,6 +24,7 @@ struct AlbumsView: View {
                         } label: {
                             Label("설정", systemImage: "gearshape")
                         }
+                        .disabled(store.isPreparingInitialContent)
                     }
 
                     ToolbarItem(placement: .topBarTrailing) {
@@ -37,7 +38,9 @@ struct AlbumsView: View {
                             Label("사진 추가", systemImage: "plus")
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(store.isBusy)
+                        .disabled(
+                            store.isPreparingInitialContent || store.isBusy
+                        )
                     }
                 }
                 .onChange(of: selectedItems) { _, items in
@@ -149,7 +152,12 @@ struct AlbumsView: View {
 
     @ViewBuilder
     private var characterAlbumsGrid: some View {
-        if store.characters.isEmpty {
+        if store.isPreparingInitialContent {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 320)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } else if store.characters.isEmpty {
             ContentUnavailableView(
                 "아직 앨범이 없습니다",
                 systemImage: "photo.stack"

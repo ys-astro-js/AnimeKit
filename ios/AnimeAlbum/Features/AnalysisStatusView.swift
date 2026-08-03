@@ -260,12 +260,13 @@ struct AnalysisStatusView: View {
         HStack(alignment: .center, spacing: 12) {
             AnalysisSheetCircularProgressView(
                 progress: store.syncProgress,
-                isComplete: !store.isAnalyzingAssets
+                isComplete: store.analysisPhase.isComplete
             )
 
-            Text(store.isAnalyzingAssets ? "정리 중" : "정리 완료")
-                .font(.title2.bold())
-                .lineLimit(1)
+            AnalysisPhaseLabel(
+                phase: store.analysisPhase,
+                font: .title2.bold()
+            )
 
             Spacer(minLength: 8)
 

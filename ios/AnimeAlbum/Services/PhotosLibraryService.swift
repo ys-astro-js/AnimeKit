@@ -25,8 +25,14 @@ final class PhotosLibraryService: NSObject, PhotoLibraryService, PHPhotoLibraryC
 
 extension PhotosLibraryService {
 
+    static func currentAuthorizationStatus() -> PhotoLibraryAccess {
+        mapAuthorization(
+            PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        )
+    }
+
     func authorizationStatus() async -> PhotoLibraryAccess {
-        Self.mapAuthorization(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+        Self.currentAuthorizationStatus()
     }
 
     func requestFullAccess() async -> PhotoLibraryAccess {
