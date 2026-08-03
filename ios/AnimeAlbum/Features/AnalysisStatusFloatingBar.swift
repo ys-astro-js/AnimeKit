@@ -66,7 +66,7 @@ private struct AnalysisStatusAccessoryLabel: View {
 
             Text(Self.progressText(for: store))
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 44)
@@ -75,7 +75,8 @@ private struct AnalysisStatusAccessoryLabel: View {
 
     static func progressText(for store: AppStore) -> String {
         guard store.syncProgress.total > 0 else { return "준비 중" }
-        return "\(store.syncProgress.completedCount)/\(store.syncProgress.total)"
+        let fraction = min(max(store.syncProgress.fraction, 0), 1)
+        return fraction.formatted(.percent.precision(.fractionLength(0)))
     }
 }
 
