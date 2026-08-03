@@ -53,9 +53,8 @@ final class ReviewPhotoBrowserChromeModel {
     }
 }
 
-@MainActor
-final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
-    private enum TitleForegroundStyle: Equatable {
+struct PhotoBrowserTitleContrastPolicy {
+    enum ForegroundStyle: Equatable {
         case light
         case dark
 
@@ -71,12 +70,142 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         }
     }
 
+    private enum LuminanceThreshold {
+        static let initialDarkForeground: CGFloat = 0.18
+        static let switchToDarkForeground: CGFloat = 0.24
+        static let switchToLightForeground: CGFloat = 0.14
+    }
+
+    private var sampledStyle: ForegroundStyle?
+
+    mutating func foregroundStyle(
+        for luminance: CGFloat
+    ) -> ForegroundStyle {
+        let style: ForegroundStyle
+        switch sampledStyle {
+        case .light:
+            style = luminance >= LuminanceThreshold.switchToDarkForeground
+                ? .dark
+                : .light
+        case .dark:
+            style = luminance <= LuminanceThreshold.switchToLightForeground
+                ? .light
+                : .dark
+        case nil:
+            style = luminance >= LuminanceThreshold.initialDarkForeground
+                ? .dark
+                : .light
+        }
+        sampledStyle = style
+        return style
+    }
+
+    mutating func reset() {
+        sampledStyle = nil
+    }
+}
+
+@MainActor
+private final class ReviewPhotoBrowserTitleView: UIView {
+    private let materialBackground = UIVisualEffectView(
+        effect: UIBlurEffect(style: .systemThinMaterial)
+    )
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let labels = UIStackView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        titleLabel.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+            for: .systemFont(ofSize: 15, weight: .semibold)
+        )
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.textAlignment = .center
+
+        subtitleLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(
+            for: .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        )
+        subtitleLabel.adjustsFontForContentSizeCategory = true
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.textAlignment = .center
+
+        materialBackground.isHidden = true
+        materialBackground.isUserInteractionEnabled = false
+        materialBackground.translatesAutoresizingMaskIntoConstraints = false
+        materialBackground.layer.cornerCurve = .continuous
+        materialBackground.layer.cornerRadius = 22
+        materialBackground.clipsToBounds = true
+        addSubview(materialBackground)
+
+        labels.axis = .vertical
+        labels.alignment = .fill
+        labels.spacing = 2
+        labels.addArrangedSubview(titleLabel)
+        labels.addArrangedSubview(subtitleLabel)
+        labels.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(labels)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 44),
+            materialBackground.topAnchor.constraint(equalTo: topAnchor),
+            materialBackground.leadingAnchor.constraint(equalTo: leadingAnchor),
+            materialBackground.trailingAnchor.constraint(equalTo: trailingAnchor),
+            materialBackground.bottomAnchor.constraint(equalTo: bottomAnchor),
+            labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+            labels.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
+            labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -28),
+        ])
+
+        isAccessibilityElement = true
+        accessibilityTraits = .header
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let labelsSize = labels.systemLayoutSizeFitting(
+            UIView.layoutFittingCompressedSize
+        )
+        return CGSize(width: labelsSize.width + 56, height: 44)
+    }
+
+    func setLegacyMaterialVisible(_ visible: Bool) {
+        materialBackground.isHidden = !visible
+    }
+
+    func update(
+        name: String,
+        position: String,
+        foregroundStyle: PhotoBrowserTitleContrastPolicy.ForegroundStyle
+    ) {
+        titleLabel.text = name
+        subtitleLabel.text = position
+        titleLabel.textColor = foregroundStyle.titleColor
+        subtitleLabel.textColor = foregroundStyle.subtitleColor
+        accessibilityLabel = "\(name), \(position)"
+        invalidateIntrinsicContentSize()
+    }
+
+    func textRect(in view: UIView) -> CGRect? {
+        layoutIfNeeded()
+        return [titleLabel, subtitleLabel]
+            .filter { !$0.isHidden && $0.alpha > 0.01 && !$0.bounds.isEmpty }
+            .map { $0.convert($0.bounds, to: view) }
+            .reduce(nil) { partialResult, rect in
+                partialResult.map { $0.union(rect) } ?? rect
+            }
+    }
+}
+
+@MainActor
+final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
     private enum ContrastMetrics {
         static let updateDelay: TimeInterval = 0.12
         static let transitionDuration: TimeInterval = 0.2
-        static let initialDarkForegroundLuminance: CGFloat = 0.18
-        static let switchToDarkForegroundLuminance: CGFloat = 0.24
-        static let switchToLightForegroundLuminance: CGFloat = 0.14
     }
 
     private static let contrastContext = CIContext(options: [
@@ -90,14 +219,16 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     private let onPageChange: (Int) -> Void
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
+    private let titleView = ReviewPhotoBrowserTitleView()
     private let bottomControlsContainer = UIView()
     private let bottomToolbar = UIToolbar()
     private var scrubber: ReviewPhotoBrowserScrubberView?
     private var isScrubberVisible = true
     private var deleteItem: UIBarButtonItem?
     private weak var browser: JXPhotoBrowserViewController?
-    private var sampledTitleForegroundStyle: TitleForegroundStyle?
-    private var displayedTitleForegroundStyle: TitleForegroundStyle = .dark
+    private var titleContrastPolicy = PhotoBrowserTitleContrastPolicy()
+    private var displayedTitleForegroundStyle:
+        PhotoBrowserTitleContrastPolicy.ForegroundStyle = .dark
     private var pendingContrastUpdate: DispatchWorkItem?
     private var lastContrastLayoutSize = CGSize.zero
 
@@ -158,6 +289,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.standardAppearance = appearance
             navigationBar.scrollEdgeAppearance = appearance
             navigationBar.compactAppearance = appearance
+            titleView.setLegacyMaterialVisible(true)
         }
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
         bottomControlsContainer.backgroundColor = .clear
@@ -190,6 +322,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationItem.rightBarButtonItems = [makeMoreItem()]
             configureBottomToolbar()
         }
+        navigationItem.titleView = titleView
         navigationBar.setItems([navigationItem], animated: false)
 
         addSubview(navigationBar)
@@ -212,6 +345,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         scheduleTitleContrastUpdate()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
             (overlay: ReviewPhotoBrowserChromeOverlay, _) in
+            overlay.titleContrastPolicy.reset()
             overlay.scheduleTitleContrastUpdate()
         }
     }
@@ -357,6 +491,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     func reloadData(numberOfItems: Int, pageIndex: Int) {
+        titleContrastPolicy.reset()
         updateTitle(for: pageIndex)
         scrubber?.selectItem(at: pageIndex, animated: false)
         setScrubberVisible(true, animated: false)
@@ -378,6 +513,9 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     func didChangedPageIndex(_ index: Int) {
+        if model.pageIndex != index {
+            titleContrastPolicy.reset()
+        }
         updateTitle(for: index)
         scrubber?.selectItem(at: index, animated: true)
         onPageChange(index)
@@ -522,17 +660,12 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func updateTitle(for pageIndex: Int) {
         model.pageIndex = pageIndex
-        navigationItem.title = model.name
-        if #available(iOS 26.0, *) {
-            navigationItem.subtitle = model.position
-            var title = AttributedString(model.name)
-            title.uiKit.foregroundColor = displayedTitleForegroundStyle.titleColor
-            navigationItem.attributedTitle = title
-
-            var subtitle = AttributedString(model.position)
-            subtitle.uiKit.foregroundColor = displayedTitleForegroundStyle.subtitleColor
-            navigationItem.attributedSubtitle = subtitle
-        }
+        titleView.update(
+            name: model.name,
+            position: model.position,
+            foregroundStyle: displayedTitleForegroundStyle
+        )
+        navigationBar.setNeedsLayout()
     }
 
     private func updateTitleContrast() {
@@ -581,30 +714,12 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         let backgroundLuminance = Self.relativeLuminance(of: backgroundColor)
         let luminance = imageLuminance * imageCoverage
             + backgroundLuminance * (1 - imageCoverage)
-        let style = foregroundStyle(for: luminance)
-        sampledTitleForegroundStyle = style
+        let style = titleContrastPolicy.foregroundStyle(for: luminance)
         applyDisplayedTitleForegroundStyle(style, animated: true)
     }
 
-    private func foregroundStyle(for luminance: CGFloat) -> TitleForegroundStyle {
-        switch sampledTitleForegroundStyle {
-        case .light:
-            luminance >= ContrastMetrics.switchToDarkForegroundLuminance
-                ? .dark
-                : .light
-        case .dark:
-            luminance <= ContrastMetrics.switchToLightForegroundLuminance
-                ? .light
-                : .dark
-        case nil:
-            luminance >= ContrastMetrics.initialDarkForegroundLuminance
-                ? .dark
-                : .light
-        }
-    }
-
     private func applyDefaultTitleForegroundStyle() {
-        sampledTitleForegroundStyle = nil
+        titleContrastPolicy.reset()
         guard let browser else { return }
         applyDisplayedTitleForegroundStyle(
             defaultTitleForegroundStyle(for: browser.traitCollection),
@@ -614,12 +729,12 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func defaultTitleForegroundStyle(
         for traitCollection: UITraitCollection
-    ) -> TitleForegroundStyle {
+    ) -> PhotoBrowserTitleContrastPolicy.ForegroundStyle {
         traitCollection.userInterfaceStyle == .dark ? .light : .dark
     }
 
     private func applyDisplayedTitleForegroundStyle(
-        _ style: TitleForegroundStyle,
+        _ style: PhotoBrowserTitleContrastPolicy.ForegroundStyle,
         animated: Bool
     ) {
         guard displayedTitleForegroundStyle != style else { return }
@@ -634,7 +749,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             return
         }
         UIView.transition(
-            with: titleAnimationContainerView() ?? navigationBar,
+            with: titleView,
             duration: ContrastMetrics.transitionDuration,
             options: [
                 .transitionCrossDissolve,
@@ -646,47 +761,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
     }
 
     private func titleTextRect() -> CGRect? {
-        titleLabels()
-            .map { $0.convert($0.bounds, to: navigationBar) }
-            .reduce(nil) { partialResult, rect in
-                partialResult.map { $0.union(rect) } ?? rect
-            }
-    }
-
-    private func titleAnimationContainerView() -> UIView? {
-        let labels = titleLabels()
-        guard let firstLabel = labels.first else { return nil }
-        var candidate = firstLabel.superview
-        while let view = candidate, view !== navigationBar {
-            if labels.allSatisfy({ $0.isDescendant(of: view) }) {
-                return view
-            }
-            candidate = view.superview
-        }
-        return nil
-    }
-
-    private func titleLabels() -> [UILabel] {
-        let titleTexts = Set([model.name, model.position])
-        return descendantLabels(in: navigationBar).filter { label in
-            guard !label.isHidden,
-                  label.alpha > 0.01,
-                  !label.bounds.isEmpty,
-                  let text = label.text ?? label.attributedText?.string,
-                  titleTexts.contains(text) else {
-                return false
-            }
-            let frame = label.convert(label.bounds, to: navigationBar)
-            return frame.minX <= navigationBar.bounds.midX
-                && frame.maxX >= navigationBar.bounds.midX
-        }
-    }
-
-    private func descendantLabels(in view: UIView) -> [UILabel] {
-        view.subviews.flatMap { subview in
-            let label = (subview as? UILabel).map { [$0] } ?? []
-            return label + descendantLabels(in: subview)
-        }
+        titleView.textRect(in: navigationBar)
     }
 
     private static func averageLuminance(
