@@ -287,7 +287,10 @@ extension AppStore {
             dataRevision &+= 1
         }
         syncLogger.info("새 사진 동기화를 완료했습니다. assets=\(pending.count), matchedHeads=\(matchedHeadCount), unresolvedHeads=\(unresolvedHeadCount), noHeadAssets=\(noHeadAssetCount), skipped=\(self.syncProgress.skipped), failures=\(self.syncProgress.failed)")
-        analysisLifecycleEvent = .completed(UUID())
+        analysisLifecycleEvent = .completed(
+            UUID(),
+            hasNewReviewItems: unresolvedHeadCount > 0
+        )
         return !analysisUpdates.isEmpty
     }
 

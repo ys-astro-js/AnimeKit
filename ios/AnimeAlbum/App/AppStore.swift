@@ -190,7 +190,7 @@ final class AppStore {
 enum AnalysisLifecycleEvent: Hashable {
     case idle
     case started(UUID)
-    case completed(UUID)
+    case completed(UUID, hasNewReviewItems: Bool)
 
     var isStarted: Bool {
         if case .started = self { return true }
@@ -200,5 +200,12 @@ enum AnalysisLifecycleEvent: Hashable {
     var isCompleted: Bool {
         if case .completed = self { return true }
         return false
+    }
+
+    var hasNewReviewItems: Bool {
+        guard case let .completed(_, hasNewReviewItems) = self else {
+            return false
+        }
+        return hasNewReviewItems
     }
 }

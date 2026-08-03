@@ -29,7 +29,13 @@ struct RootView: View {
             .success,
             trigger: store.analysisLifecycleEvent
         ) { _, newValue in
-            newValue.isCompleted
+            newValue.isCompleted && !newValue.hasNewReviewItems
+        }
+        .sensoryFeedback(
+            .warning,
+            trigger: store.analysisLifecycleEvent
+        ) { _, newValue in
+            newValue.hasNewReviewItems
         }
         .alert("오류", isPresented: Binding(
             get: { store.errorMessage != nil },
