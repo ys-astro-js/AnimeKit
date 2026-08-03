@@ -1,0 +1,6 @@
+<resources>
+    <color name="launcher_icon_background">#FFFFFF</color>
+    <color name="launcher_icon_brand">#FFCC00</color>
+    <color name="launcher_icon_mark">#000000</color>
+</resources>
+

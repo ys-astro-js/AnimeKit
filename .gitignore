@@ -1,21 +1,26 @@
 # macOS
 .DS_Store
 
-# Xcode build output and per-user state
-build/
-DerivedData/
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
+# iOS build output and per-user state
+ios/build/
+ios/DerivedData/
+ios/.build/
+ios/.swiftpm/
+ios/*.xcworkspace/xcuserdata/
+ios/*.xcodeproj/xcuserdata/
 *.xcuserstate
 *.xccheckout
 *.xcscmblueprint
 
-# Swift Package Manager
-.build/
-.swiftpm/
+# CocoaPods (dependencies are restored from ios/Podfile.lock)
+ios/Pods/
 
-# CocoaPods (dependencies are restored from Podfile.lock)
-Pods/
+# Downloaded model binaries (restored by ios/Scripts/download-models.sh)
+ios/AnimeAlbum/Resources/Models/*.onnx
 
-# Downloaded model binaries (restored by Scripts/download-models.sh)
-AnimeAlbum/Resources/Models/*.onnx
+# Android build output and local configuration
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
+android/captures/
