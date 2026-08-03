@@ -114,6 +114,56 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(store.duplicateImageGroups, [group])
     }
 
+    func testDuplicateMergeTreatsPhotoDeletionCancellationAsNonError()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        let group = DuplicateImageGroup(
+            assets: [
+                PhotoAssetDetails(
+                    assetIdentifier: "keeper",
+                    pixelWidth: 2_000,
+                    pixelHeight: 1_000,
+                    format: "HEIC",
+                    creationDate: nil
+                ),
+                PhotoAssetDetails(
+                    assetIdentifier: "duplicate",
+                    pixelWidth: 1_000,
+                    pixelHeight: 500,
+                    format: "JPEG",
+                    creationDate: nil
+                ),
+            ],
+            minimumSimilarity: 0.99
+        )
+        try await repository.replaceDuplicateImageGroups([group])
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: ["keeper", "duplicate"],
+                cancelsDeletion: true
+            )
+        )
+
+        let didMerge = await store.mergeDuplicateImages(
+            in: group,
+            keeping: "keeper"
+        )
+
+        XCTAssertFalse(didMerge)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isMergingDuplicateImages)
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(snapshot.duplicateImageGroups, [group])
+    }
+
     func testRepositoryReusesPersistedPDQHashUntilPhotoChanges() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
@@ -1017,6 +1067,7 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     let existingIdentifiers: Set<String>
     var access: PhotoLibraryAccess = .full
     var failsAddingAssets = false
+    var cancelsDeletion = false
 
     func authorizationStatus() async -> PhotoLibraryAccess { access }
     func requestFullAccess() async -> PhotoLibraryAccess { access }
@@ -1066,7 +1117,11 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
         fromAlbum identifier: String
     ) async throws {}
 
-    func deleteAssets(_ assetIdentifiers: Set<String>) async throws {}
+    func deleteAssets(_ assetIdentifiers: Set<String>) async throws {
+        if cancelsDeletion {
+            throw CancellationError()
+        }
+    }
 
     func existingAssetIdentifiers(
         _ identifiers: Set<String>
