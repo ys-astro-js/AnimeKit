@@ -1,6 +1,14 @@
 # AnimeKit for Android
 
-This directory contains the native Android application shell. It intentionally has no shared module or ported iOS feature code yet.
+This directory contains the native Android application foundation. Phase 1 provides the module boundaries, manual dependency container, saveable Navigation 3 routes, Material 3 Expressive design system, and the empty toolbar shells that mirror the iOS screen hierarchy.
+
+## Modules
+
+- `app`: single Activity, `AppContainer`, route keys, and main/modal back stacks
+- `core`: domain, database, media, ML, analysis, design system, and testing boundaries
+- `feature`: albums, analysis, review, duplicates, viewer, and settings screen shells
+
+Feature modules expose screens and event callbacks. The app module owns route mapping, while the design system module contains the shared Expressive theme and app-bar shell.
 
 ## Requirements
 
@@ -20,6 +28,8 @@ From the `android/` directory:
 ./gradlew assembleDebugAndroidTest
 ```
 
-The instrumentation artifact includes a Compose UI test for the `AnimeKit` root label. Project policy excludes running it on an emulator.
+Kotlin and Java warnings, including deprecated API warnings, fail compilation. Lint warnings also fail the build; checks for intentionally pinned SDK and dependency versions are excluded.
+
+The unit suite verifies every route's serialization contract. The instrumentation artifact includes restoration and back-navigation coverage for all main and modal routes. Project policy excludes running it on an emulator.
 
 Phase 0 contracts, build locks, and completion scope are documented in [`phase0/README.md`](phase0/README.md).

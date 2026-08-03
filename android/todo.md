@@ -13,10 +13,10 @@
 
 ### Phase 1 — Android 기반 구조
 
-- [ ] 모듈, 버전 카탈로그, AppContainer, Navigation 3 route, Expressive theme와 디자인 시스템을 구성한다.
-- [ ] deprecated API를 경고가 아닌 빌드 실패 대상으로 검사하고 lint·unit·APK 빌드를 CI 기준선으로 만든다.
-- [ ] iOS 화면 계층을 빈 route와 toolbar shell로 재현한다.
-- [ ] 종료 조건: 모든 route의 복원·뒤로 가기·딥 상태 복구가 되고 전체 빌드와 lint가 통과한다.
+- [x] 모듈, 버전 카탈로그, AppContainer, Navigation 3 route, Expressive theme와 디자인 시스템을 구성한다.
+- [x] deprecated API를 경고가 아닌 빌드 실패 대상으로 검사하고 lint·unit·APK 빌드를 CI 기준선으로 만든다.
+- [x] iOS 화면 계층을 빈 route와 toolbar shell로 재현한다.
+- [x] 종료 조건: 모든 route의 복원·뒤로 가기·딥 상태 복구가 되고 전체 빌드와 lint가 통과한다.
 
 ### Phase 2 — 데이터 및 사진 접근
 

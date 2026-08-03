@@ -10,7 +10,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            AnimeKitApp()
+            AnimeKitApp(
+                appContainer = (application as AnimeKitApplication).container,
+            )
         }
     }
 }

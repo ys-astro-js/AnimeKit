@@ -1,6 +1,7 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -21,6 +22,19 @@ android {
         compose = true
     }
 
+    lint {
+        abortOnError = true
+        checkDependencies = true
+        disable += setOf(
+            "AndroidGradlePluginVersion",
+            "GradleDependency",
+            "NewerVersionAvailable",
+            "ObsoleteSdkInt",
+            "OldTargetApi",
+        )
+        warningsAsErrors = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -28,21 +42,29 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
+    implementation(project(":core:designsystem"))
+    implementation(project(":feature:albums"))
+    implementation(project(":feature:analysis"))
+    implementation(project(":feature:duplicates"))
+    implementation(project(":feature:review"))
+    implementation(project(":feature:settings"))
+    implementation(project(":feature:viewer"))
 
-    implementation(composeBom)
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.foundation:foundation-layout")
-    implementation("androidx.compose.material3:material3:1.5.0-alpha24")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.activity.compose)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation.layout)
+    implementation(libs.material3)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.serialization.json)
 
-    androidTestImplementation(composeBom)
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.compose.ui.test.junit4)
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    debugImplementation(libs.compose.ui.tooling)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
-

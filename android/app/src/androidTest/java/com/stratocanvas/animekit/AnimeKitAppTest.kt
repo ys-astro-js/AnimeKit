@@ -14,7 +14,7 @@ class AnimeKitAppTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun appNameIsDisplayed() {
-        composeRule.onNodeWithText("AnimeKit").assertIsDisplayed()
+    fun albumsTitleIsDisplayed() {
+        composeRule.onNodeWithText("캐릭터").assertIsDisplayed()
     }
 }
