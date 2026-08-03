@@ -272,7 +272,9 @@ private struct DuplicateImageGridButton: View {
                     endPoint: .bottom
                 )
 
-                Text("\(asset.pixelWidth) × \(asset.pixelHeight)")
+                Text(
+                    verbatim: "\(asset.pixelWidth) × \(asset.pixelHeight)"
+                )
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
