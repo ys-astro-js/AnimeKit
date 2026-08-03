@@ -226,6 +226,11 @@ final class ReviewPhotoBrowserController: JXPhotoBrowserViewController {
         )
     }
 
+    func updateChromeContrast(for cell: ReviewPhotoBrowserCell) {
+        guard visibleZoomImageCell() === cell else { return }
+        chromeOverlay?.scheduleTitleContrastUpdate()
+    }
+
     func prepareZoomComparison(for cell: ReviewPhotoBrowserCell) {
         guard isZoomComparisonEnabled, let zoomComparisonViewport else {
             return

@@ -118,6 +118,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     var loadTask: Task<Void, Never>?
     var onSingleTap: (() -> Void)?
     var onZoomStateChanged: ((Bool) -> Void)?
+    var onViewportChanged: (() -> Void)?
 
     private let highlightedOutline = CAShapeLayer()
     private let otherOutline = CAShapeLayer()
@@ -150,6 +151,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
         representedItemID = nil
         onSingleTap = nil
         onZoomStateChanged = nil
+        onViewportChanged = nil
         heads = []
         highlightedCharacterID = nil
         pendingZoomViewport = nil
@@ -166,6 +168,11 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     override func scrollViewDidZoom(_ scrollView: UIScrollView) {
         super.scrollViewDidZoom(scrollView)
         notifyZoomStateChanged()
+        onViewportChanged?()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        onViewportChanged?()
     }
 
     override func scrollViewDidEndZooming(
@@ -175,6 +182,7 @@ final class ReviewPhotoBrowserCell: JXZoomImageCell {
     ) {
         super.scrollViewDidEndZooming(scrollView, with: view, atScale: scale)
         notifyZoomStateChanged()
+        onViewportChanged?()
     }
 
     private func notifyZoomStateChanged() {

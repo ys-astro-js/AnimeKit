@@ -665,7 +665,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             highlightedCharacterID: item.highlightedCharacterID,
             characterLabelsByID: item.characterLabelsByID
         )
-        if let reviewBrowser = browser as? ReviewPhotoBrowserController {
+        let reviewBrowser = browser as? ReviewPhotoBrowserController
+        if let reviewBrowser {
             cell.onSingleTap = { [weak reviewBrowser] in
                 reviewBrowser?.toggleChromeVisibility()
             }
@@ -675,6 +676,10 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                     for: cell,
                     isZoomed: isZoomed
                 )
+            }
+            cell.onViewportChanged = { [weak reviewBrowser, weak cell] in
+                guard let cell else { return }
+                reviewBrowser?.updateChromeContrast(for: cell)
             }
             cell.setAnnotationsVisible(
                 reviewBrowser.isChromeVisible,
@@ -691,9 +696,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         )
         let cachedImage = loadedImage(for: item.id)
         cell.imageView.image = cachedImage
-        (browser as? ReviewPhotoBrowserController)?.prepareZoomComparison(
-            for: cell
-        )
+        reviewBrowser?.prepareZoomComparison(for: cell)
+        reviewBrowser?.updateChromeContrast(for: cell)
         guard let thumbnailRequest = PhotoThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             viewSize: browser.view.bounds.size,
@@ -708,7 +712,8 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             assetIdentifier: item.assetIdentifier,
             displayScale: browser.traitCollection.displayScale
         )
-        cell.loadTask = Task { [weak self, weak cell, photos] in
+        cell.loadTask = Task {
+            [weak self, weak cell, weak reviewBrowser, photos] in
             async let screenImage = photos.thumbnail(
                 for: thumbnailRequest.assetIdentifier,
                 size: thumbnailRequest.size
@@ -723,6 +728,9 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
                 if let previewImage {
                     cell?.imageView.image = previewImage
                     cell?.setNeedsLayout()
+                    if let cell {
+                        reviewBrowser?.updateChromeContrast(for: cell)
+                    }
                 }
             }
             let image = await screenImage
@@ -731,6 +739,9 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
             self?.cacheLoadedImage(image, for: item.id, isScreenSized: true)
             cell?.imageView.image = image
             cell?.setNeedsLayout()
+            if let cell {
+                reviewBrowser?.updateChromeContrast(for: cell)
+            }
         }
     }
 

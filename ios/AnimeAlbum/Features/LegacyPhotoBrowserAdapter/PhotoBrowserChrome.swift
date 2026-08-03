@@ -1,10 +1,8 @@
 @preconcurrency import JXPhotoBrowser
-import Observation
-import SwiftUI
+import CoreImage
 import UIKit
 
 @MainActor
-@Observable
 final class ReviewPhotoBrowserChromeModel {
     var pageIndex = 0
     var isVisible = true
@@ -56,60 +54,52 @@ final class ReviewPhotoBrowserChromeModel {
 }
 
 @MainActor
-struct ReviewPhotoBrowserTitleView: View {
-    let model: ReviewPhotoBrowserChromeModel
-
-    @ViewBuilder
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 0) {
-                if model.isVisible {
-                    title
-                        .glassEffect(.regular, in: .capsule)
-                        .glassEffectTransition(.materialize)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: model.isVisible)
-        } else {
-            Group {
-                if model.isVisible {
-                    title
-                        .background(.thinMaterial, in: Capsule())
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: model.isVisible)
-        }
-    }
-
-    private var title: some View {
-        VStack(spacing: 2) {
-            Text(model.name)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Text(model.position)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 28)
-        .frame(height: 44)
-    }
-}
-
-@MainActor
 final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrowserOverlay {
+    private enum TitleForegroundStyle: Equatable {
+        case light
+        case dark
+
+        var titleColor: UIColor {
+            switch self {
+            case .light: .white
+            case .dark: .black
+            }
+        }
+
+        var subtitleColor: UIColor {
+            titleColor.withAlphaComponent(0.72)
+        }
+    }
+
+    private enum ContrastMetrics {
+        static let updateDelay: TimeInterval = 0.12
+        static let transitionDuration: TimeInterval = 0.2
+        static let initialDarkForegroundLuminance: CGFloat = 0.18
+        static let switchToDarkForegroundLuminance: CGFloat = 0.24
+        static let switchToLightForegroundLuminance: CGFloat = 0.14
+    }
+
+    private static let contrastContext = CIContext(options: [
+        .cacheIntermediates: false,
+    ])
+    private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
     private let model: ReviewPhotoBrowserChromeModel
     private let scrubberItems: [ReviewPhotoBrowserScrubberItem]
     private let photos: any PhotoThumbnailProviding
     private let onPageChange: (Int) -> Void
     private let navigationBar = UINavigationBar()
     private let navigationItem = UINavigationItem()
+    private let bottomControlsContainer = UIView()
     private let bottomToolbar = UIToolbar()
     private var scrubber: ReviewPhotoBrowserScrubberView?
     private var isScrubberVisible = true
     private var deleteItem: UIBarButtonItem?
     private weak var browser: JXPhotoBrowserViewController?
+    private var sampledTitleForegroundStyle: TitleForegroundStyle?
+    private var displayedTitleForegroundStyle: TitleForegroundStyle = .dark
+    private var pendingContrastUpdate: DispatchWorkItem?
+    private var lastContrastLayoutSize = CGSize.zero
 
     init(
         items: [PhotoBrowserItem],
@@ -170,6 +160,20 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.compactAppearance = appearance
         }
         navigationBar.translatesAutoresizingMaskIntoConstraints = false
+        bottomControlsContainer.backgroundColor = .clear
+        bottomControlsContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bottomControlsContainer)
+        NSLayoutConstraint.activate([
+            bottomControlsContainer.leadingAnchor.constraint(
+                equalTo: leadingAnchor
+            ),
+            bottomControlsContainer.trailingAnchor.constraint(
+                equalTo: trailingAnchor
+            ),
+            bottomControlsContainer.bottomAnchor.constraint(
+                equalTo: browser.view.safeAreaLayoutGuide.bottomAnchor
+            ),
+        ])
 
         let backItem = UIBarButtonItem(
             image: UIImage(systemName: "chevron.left"),
@@ -184,7 +188,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationItem.rightBarButtonItems = [makePrimaryActionItem()]
         } else {
             navigationItem.rightBarButtonItems = [makeMoreItem()]
-            configureBottomToolbar(in: browser)
+            configureBottomToolbar()
         }
         navigationBar.setItems([navigationItem], animated: false)
 
@@ -196,9 +200,27 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             navigationBar.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
 
+        if #available(iOS 26.0, *) {
+            configureScrollEdgeEffects(in: browser)
+        }
         browser.view.layoutIfNeeded()
         navigationBar.layoutIfNeeded()
-        configureTitle()
+        displayedTitleForegroundStyle = defaultTitleForegroundStyle(
+            for: browser.traitCollection
+        )
+        updateTitle(for: model.pageIndex)
+        scheduleTitleContrastUpdate()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+            (overlay: ReviewPhotoBrowserChromeOverlay, _) in
+            overlay.scheduleTitleContrastUpdate()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != lastContrastLayoutSize else { return }
+        lastContrastLayoutSize = bounds.size
+        scheduleTitleContrastUpdate()
     }
 
     private func configureScrubber(
@@ -216,13 +238,22 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             }
         }
         scrubber.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scrubber)
+        bottomControlsContainer.addSubview(scrubber)
         let bottomAnchor = bottomToolbar.superview == nil
-            ? browser.view.safeAreaLayoutGuide.bottomAnchor
+            ? bottomControlsContainer.bottomAnchor
             : bottomToolbar.topAnchor
         NSLayoutConstraint.activate([
-            scrubber.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
-            scrubber.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            bottomControlsContainer.topAnchor.constraint(
+                equalTo: scrubber.topAnchor
+            ),
+            scrubber.leadingAnchor.constraint(
+                equalTo: bottomControlsContainer.leadingAnchor,
+                constant: 20
+            ),
+            scrubber.trailingAnchor.constraint(
+                equalTo: bottomControlsContainer.trailingAnchor,
+                constant: -20
+            ),
             scrubber.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
             scrubber.heightAnchor.constraint(
                 equalToConstant: ReviewPhotoBrowserScrubberView.preferredHeight
@@ -231,9 +262,7 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         self.scrubber = scrubber
     }
 
-    private func configureBottomToolbar(
-        in browser: JXPhotoBrowserViewController
-    ) {
+    private func configureBottomToolbar() {
         bottomToolbar.translatesAutoresizingMaskIntoConstraints = false
 
         let primaryItem = makePrimaryActionItem()
@@ -254,14 +283,37 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
             deleteItem,
         ]
 
-        addSubview(bottomToolbar)
+        bottomControlsContainer.addSubview(bottomToolbar)
         NSLayoutConstraint.activate([
-            bottomToolbar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bottomToolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomToolbar.leadingAnchor.constraint(
+                equalTo: bottomControlsContainer.leadingAnchor
+            ),
+            bottomToolbar.trailingAnchor.constraint(
+                equalTo: bottomControlsContainer.trailingAnchor
+            ),
             bottomToolbar.bottomAnchor.constraint(
-                equalTo: browser.view.safeAreaLayoutGuide.bottomAnchor
+                equalTo: bottomControlsContainer.bottomAnchor
             ),
         ])
+    }
+
+    @available(iOS 26.0, *)
+    private func configureScrollEdgeEffects(
+        in browser: JXPhotoBrowserViewController
+    ) {
+        let contentScrollView = browser.collectionView
+        contentScrollView.topEdgeEffect.style = .soft
+        contentScrollView.bottomEdgeEffect.style = .soft
+
+        let topInteraction = UIScrollEdgeElementContainerInteraction()
+        topInteraction.scrollView = contentScrollView
+        topInteraction.edge = .top
+        navigationBar.addInteraction(topInteraction)
+
+        let bottomInteraction = UIScrollEdgeElementContainerInteraction()
+        bottomInteraction.scrollView = contentScrollView
+        bottomInteraction.edge = .bottom
+        bottomControlsContainer.addInteraction(bottomInteraction)
     }
 
     private func makePrimaryActionItem() -> UIBarButtonItem {
@@ -329,6 +381,19 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         updateTitle(for: index)
         scrubber?.selectItem(at: index, animated: true)
         onPageChange(index)
+        scheduleTitleContrastUpdate()
+    }
+
+    func scheduleTitleContrastUpdate() {
+        pendingContrastUpdate?.cancel()
+        let update = DispatchWorkItem { [weak self] in
+            self?.updateTitleContrast()
+        }
+        pendingContrastUpdate = update
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + ContrastMetrics.updateDelay,
+            execute: update
+        )
     }
 
     func followPagePosition(_ position: CGFloat) {
@@ -457,18 +522,242 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
 
     private func updateTitle(for pageIndex: Int) {
         model.pageIndex = pageIndex
-        navigationBar.setNeedsLayout()
+        navigationItem.title = model.name
+        if #available(iOS 26.0, *) {
+            navigationItem.subtitle = model.position
+            var title = AttributedString(model.name)
+            title.uiKit.foregroundColor = displayedTitleForegroundStyle.titleColor
+            navigationItem.attributedTitle = title
+
+            var subtitle = AttributedString(model.position)
+            subtitle.uiKit.foregroundColor = displayedTitleForegroundStyle.subtitleColor
+            navigationItem.attributedSubtitle = subtitle
+        }
     }
 
-    private func configureTitle() {
-        let contentView = UIHostingConfiguration {
-            ReviewPhotoBrowserTitleView(model: model)
+    private func updateTitleContrast() {
+        guard #available(iOS 26.0, *),
+              let browser,
+              let cell = browser.visibleZoomImageCell(),
+              let image = cell.imageView.image else {
+            applyDefaultTitleForegroundStyle()
+            return
         }
-        .margins(.all, 0)
-        .makeContentView()
-        contentView.backgroundColor = .clear
-        contentView.isUserInteractionEnabled = false
-        navigationItem.titleView = contentView
+        browser.view.layoutIfNeeded()
+        navigationBar.layoutIfNeeded()
+
+        guard let sampleRect = titleTextRect() else {
+            applyDefaultTitleForegroundStyle()
+            return
+        }
+        let sampleRectInImageView = navigationBar.convert(
+            sampleRect,
+            to: cell.imageView
+        )
+        let visibleImageRect = sampleRectInImageView.intersection(
+            cell.imageView.bounds
+        )
+        let sampleArea = sampleRectInImageView.width
+            * sampleRectInImageView.height
+        guard sampleArea > 0, !visibleImageRect.isNull else {
+            applyDefaultTitleForegroundStyle()
+            return
+        }
+
+        let imageCoverage = visibleImageRect.width
+            * visibleImageRect.height
+            / sampleArea
+        guard let imageLuminance = Self.averageLuminance(
+            of: image,
+            imageViewBounds: cell.imageView.bounds,
+            visibleRect: visibleImageRect
+        ) else {
+            applyDefaultTitleForegroundStyle()
+            return
+        }
+        let backgroundColor = UIColor.systemBackground.resolvedColor(
+            with: browser.traitCollection
+        )
+        let backgroundLuminance = Self.relativeLuminance(of: backgroundColor)
+        let luminance = imageLuminance * imageCoverage
+            + backgroundLuminance * (1 - imageCoverage)
+        let style = foregroundStyle(for: luminance)
+        sampledTitleForegroundStyle = style
+        applyDisplayedTitleForegroundStyle(style, animated: true)
+    }
+
+    private func foregroundStyle(for luminance: CGFloat) -> TitleForegroundStyle {
+        switch sampledTitleForegroundStyle {
+        case .light:
+            luminance >= ContrastMetrics.switchToDarkForegroundLuminance
+                ? .dark
+                : .light
+        case .dark:
+            luminance <= ContrastMetrics.switchToLightForegroundLuminance
+                ? .light
+                : .dark
+        case nil:
+            luminance >= ContrastMetrics.initialDarkForegroundLuminance
+                ? .dark
+                : .light
+        }
+    }
+
+    private func applyDefaultTitleForegroundStyle() {
+        sampledTitleForegroundStyle = nil
+        guard let browser else { return }
+        applyDisplayedTitleForegroundStyle(
+            defaultTitleForegroundStyle(for: browser.traitCollection),
+            animated: true
+        )
+    }
+
+    private func defaultTitleForegroundStyle(
+        for traitCollection: UITraitCollection
+    ) -> TitleForegroundStyle {
+        traitCollection.userInterfaceStyle == .dark ? .light : .dark
+    }
+
+    private func applyDisplayedTitleForegroundStyle(
+        _ style: TitleForegroundStyle,
+        animated: Bool
+    ) {
+        guard displayedTitleForegroundStyle != style else { return }
+        displayedTitleForegroundStyle = style
+        let changes = {
+            self.updateTitle(for: self.model.pageIndex)
+        }
+        guard animated,
+              window != nil,
+              !UIAccessibility.isReduceMotionEnabled else {
+            changes()
+            return
+        }
+        UIView.transition(
+            with: titleAnimationContainerView() ?? navigationBar,
+            duration: ContrastMetrics.transitionDuration,
+            options: [
+                .transitionCrossDissolve,
+                .beginFromCurrentState,
+                .allowAnimatedContent,
+            ],
+            animations: changes
+        )
+    }
+
+    private func titleTextRect() -> CGRect? {
+        titleLabels()
+            .map { $0.convert($0.bounds, to: navigationBar) }
+            .reduce(nil) { partialResult, rect in
+                partialResult.map { $0.union(rect) } ?? rect
+            }
+    }
+
+    private func titleAnimationContainerView() -> UIView? {
+        let labels = titleLabels()
+        guard let firstLabel = labels.first else { return nil }
+        var candidate = firstLabel.superview
+        while let view = candidate, view !== navigationBar {
+            if labels.allSatisfy({ $0.isDescendant(of: view) }) {
+                return view
+            }
+            candidate = view.superview
+        }
+        return nil
+    }
+
+    private func titleLabels() -> [UILabel] {
+        let titleTexts = Set([model.name, model.position])
+        return descendantLabels(in: navigationBar).filter { label in
+            guard !label.isHidden,
+                  label.alpha > 0.01,
+                  !label.bounds.isEmpty,
+                  let text = label.text ?? label.attributedText?.string,
+                  titleTexts.contains(text) else {
+                return false
+            }
+            let frame = label.convert(label.bounds, to: navigationBar)
+            return frame.minX <= navigationBar.bounds.midX
+                && frame.maxX >= navigationBar.bounds.midX
+        }
+    }
+
+    private func descendantLabels(in view: UIView) -> [UILabel] {
+        view.subviews.flatMap { subview in
+            let label = (subview as? UILabel).map { [$0] } ?? []
+            return label + descendantLabels(in: subview)
+        }
+    }
+
+    private static func averageLuminance(
+        of image: UIImage,
+        imageViewBounds: CGRect,
+        visibleRect: CGRect
+    ) -> CGFloat? {
+        guard imageViewBounds.width > 0,
+              imageViewBounds.height > 0,
+              let inputImage = CIImage(
+                image: image,
+                options: [.applyOrientationProperty: true]
+              ) else {
+            return nil
+        }
+        let extent = inputImage.extent
+        let cropRect = CGRect(
+            x: extent.minX
+                + visibleRect.minX / imageViewBounds.width * extent.width,
+            y: extent.maxY
+                - visibleRect.maxY / imageViewBounds.height * extent.height,
+            width: visibleRect.width / imageViewBounds.width * extent.width,
+            height: visibleRect.height / imageViewBounds.height * extent.height
+        ).intersection(extent)
+        guard !cropRect.isNull,
+              let filter = CIFilter(name: "CIAreaAverage") else {
+            return nil
+        }
+        filter.setValue(inputImage, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(cgRect: cropRect), forKey: kCIInputExtentKey)
+        guard let outputImage = filter.outputImage else { return nil }
+
+        var pixel = [UInt8](repeating: 0, count: 4)
+        contrastContext.render(
+            outputImage,
+            toBitmap: &pixel,
+            rowBytes: 4,
+            bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+            format: .RGBA8,
+            colorSpace: sRGBColorSpace
+        )
+        return relativeLuminance(
+            red: CGFloat(pixel[0]) / 255,
+            green: CGFloat(pixel[1]) / 255,
+            blue: CGFloat(pixel[2]) / 255
+        )
+    }
+
+    private static func relativeLuminance(of color: UIColor) -> CGFloat {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: nil) else {
+            return 0
+        }
+        return relativeLuminance(red: red, green: green, blue: blue)
+    }
+
+    private static func relativeLuminance(
+        red: CGFloat,
+        green: CGFloat,
+        blue: CGFloat
+    ) -> CGFloat {
+        func linearize(_ component: CGFloat) -> CGFloat {
+            component <= 0.04045
+                ? component / 12.92
+                : pow((component + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(red)
+            + 0.7152 * linearize(green)
+            + 0.0722 * linearize(blue)
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
