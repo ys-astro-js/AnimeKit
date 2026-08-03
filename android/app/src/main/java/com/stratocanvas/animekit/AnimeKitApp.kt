@@ -1,7 +1,13 @@
 package com.stratocanvas.animekit
 
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -32,16 +38,38 @@ import com.stratocanvas.animekit.navigation.PhotoViewerRoute
 import com.stratocanvas.animekit.navigation.SettingsRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
+import kotlinx.coroutines.launch
 
 @Composable
-fun AnimeKitApp(appContainer: AppContainer = DefaultAppContainer()) {
+fun AnimeKitApp(appContainer: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val photoPicker = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val result = appContainer.mediaLibraryCoordinator.importPickerUris(
+                    uris.map { uri -> uri.toString() },
+                )
+                result.failures.forEach { failure ->
+                    Log.e(PHOTO_PICKER_TAG, "Photo Picker import failed", failure.cause)
+                }
+            }
+        }
+    }
     AnimeKitTheme {
-        AnimeKitNavigation(initialBackStack = appContainer.initialBackStack)
+        AnimeKitNavigation(
+            initialBackStack = appContainer.initialBackStack,
+            onAddPhotos = {
+                photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            },
+        )
     }
 }
 
 @Composable
-internal fun AnimeKitNavigation(initialBackStack: List<AnimeKitRoute>) {
+internal fun AnimeKitNavigation(
+    initialBackStack: List<AnimeKitRoute>,
+    onAddPhotos: () -> Unit = {},
+) {
     require(initialBackStack.isNotEmpty())
 
     val backStack = rememberNavBackStack(*initialBackStack.toTypedArray())
@@ -56,6 +84,7 @@ internal fun AnimeKitNavigation(initialBackStack: List<AnimeKitRoute>) {
                 key = key,
                 onBack = { backStack.popRoute() },
                 onNavigate = { route -> backStack.add(route) },
+                onAddPhotos = onAddPhotos,
             )
         },
     )
@@ -65,11 +94,12 @@ private fun animeKitEntry(
     key: NavKey,
     onBack: () -> Unit,
     onNavigate: (NavKey) -> Unit,
+    onAddPhotos: () -> Unit,
 ): NavEntry<NavKey> = when (key) {
     AlbumsRoute -> NavEntry(key) {
         AlbumsScreen(
             onOpenSettings = { onNavigate(SettingsRoute) },
-            onAddPhotos = null,
+            onAddPhotos = onAddPhotos,
         )
     }
 
@@ -136,3 +166,5 @@ private fun bottomSheetEntry(
 private fun MutableList<NavKey>.popRoute() {
     if (size > 1) removeAt(lastIndex)
 }
+
+private const val PHOTO_PICKER_TAG = "AnimeKitPhotoPicker"

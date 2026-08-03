@@ -15,5 +15,9 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
-}
 
+    override fun onResume() {
+        super.onResume()
+        (application as AnimeKitApplication).container.mediaLibraryCoordinator.requestRefresh()
+    }
+}

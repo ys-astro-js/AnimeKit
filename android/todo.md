@@ -20,9 +20,10 @@
 
 ### Phase 2 — 데이터 및 사진 접근
 
-- [ ] Room3 schema, DAO, repository, 트랜잭션, schema export와 migration 테스트를 구현한다.
-- [ ] API 수준별 사진 권한, 선택 접근, Photo Picker, MediaStore cursor와 ContentObserver를 구현한다.
-- [ ] Coil 기반 thumbnail 로딩과 원본 URI 유실·권한 취소 처리를 추가한다.
+- [x] Room3 schema, DAO, repository, 트랜잭션, schema export와 migration 테스트를 구현한다.
+- [x] API 수준별 사진 권한, 선택 접근, Photo Picker, MediaStore cursor와 ContentObserver를 구현한다.
+- [x] Coil 기반 thumbnail 로딩과 원본 URI 유실·권한 취소 처리를 추가한다.
+- [ ] [`phase2-follow-up.md`](phase2-follow-up.md)의 결함을 수정하고 회귀 테스트를 추가한다.
 - [ ] 종료 조건: 전체·부분·거부·Picker-only 상태에서 재시작 후 동일한 라이브러리 상태가 복원된다.
 
 ### Phase 3 — ML 및 알고리즘 포팅

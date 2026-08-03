@@ -20,3 +20,7 @@ android {
         warningsAsErrors = true
     }
 }
+
+dependencies {
+    implementation(libs.kotlinx.coroutines.core)
+}

@@ -1,14 +1,19 @@
 # AnimeKit for Android
 
-This directory contains the native Android application foundation. Phase 1 provides the module boundaries, manual dependency container, saveable Navigation 3 routes, Material 3 Expressive design system, and the empty toolbar shells that mirror the iOS screen hierarchy.
+This directory contains the native Android application. Phase 2 adds the persistent photo library and Android media access layer to the Phase 1 module, navigation, and Material 3 foundation.
 
 ## Modules
 
-- `app`: single Activity, `AppContainer`, route keys, a saveable back stack, and Navigation 3 bottom-sheet scenes
-- `core`: domain, database, media, ML, analysis, design system, and testing boundaries
+- `app`: single Activity, `AppContainer`, system Photo Picker integration, route keys, a saveable back stack, and Navigation 3 bottom-sheet scenes
+- `core:domain`: public photo-library and repository contracts
+- `core:database`: Room 3 schema v1, internal DAO, transactional repository, bundled SQLite driver, and exported schemas
+- `core:media`: permission policy, MediaStore and persisted Picker URI access, serialized reconciliation, ContentObserver events, and the shared Coil thumbnail entry point
+- remaining `core` modules: ML, analysis, design system, and testing boundaries
 - `feature`: albums, analysis, review, duplicates, viewer, and settings screen shells
 
-Feature modules expose screens and event callbacks. The app module owns route mapping, while the design system module contains the shared Expressive theme and app-bar shell.
+Feature modules expose screens and event callbacks. The app module owns route mapping and launches `PickMultipleVisualMedia(ImageOnly)`. It does not request photo permissions automatically; the permission request contract is available for the Phase 5 UI. Picker-only imports remain available when library permission is denied.
+
+The media coordinator establishes a first-run timestamp baseline, discovers only newer MediaStore images under full access, imports every system-selected item under Android 14+ partial access, and always excludes `Pictures/AnimeKit/` managed copies. App start, resume, and MediaStore observer events use the same serialized reconciliation path. Missing or revoked originals remain in Room with an availability state and can recover after access is restored.
 
 ## Requirements
 
@@ -30,6 +35,8 @@ From the `android/` directory:
 
 Kotlin and Java warnings, including deprecated API warnings, fail compilation. Lint warnings also fail the build; checks for intentionally pinned SDK and dependency versions are excluded.
 
-The unit suite verifies every route's serialization contract. The instrumentation artifact includes restoration and back-navigation coverage for regular destinations and bottom-sheet destinations. Project policy excludes running it on an emulator.
+The unit suite verifies route serialization, schema converters, DAO Flow behavior, transaction rollback, file-database restoration, permission combinations, cursor boundaries, partial selection, Picker idempotency, grant failure, and availability recovery. The instrumentation artifact includes the Room v1 `MigrationTestHelper` harness plus navigation restoration, back-navigation, and the enabled Albums photo-add action. Project policy excludes running it on an emulator.
+
+Phase 2 was verified with all four commands above on August 3, 2026. The system Photo Picker and runtime permission dialogs still require the planned user device verification.
 
 Phase 0 contracts, build locks, and completion scope are documented in [`phase0/README.md`](phase0/README.md).
