@@ -46,3 +46,39 @@ struct CharacterReviewGroup: Identifiable, Sendable {
     let character: CharacterRecord
     let heads: [HeadDetection]
 }
+
+struct AnalysisStatusPhotoBrowserItems {
+    static func make(
+        group: CharacterReviewGroup,
+        initialHeadID: UUID
+    ) -> [PhotoBrowserItem] {
+        var assetIdentifiers: [String] = []
+        var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
+
+        for head in group.heads {
+            if headsByAssetIdentifier[head.assetIdentifier] == nil {
+                assetIdentifiers.append(head.assetIdentifier)
+            }
+            headsByAssetIdentifier[head.assetIdentifier, default: []]
+                .append(head)
+        }
+
+        return assetIdentifiers.compactMap { assetIdentifier in
+            guard let heads = headsByAssetIdentifier[assetIdentifier],
+                  let representative = heads.first(where: {
+                      $0.id == initialHeadID
+                  }) ?? heads.first else {
+                return nil
+            }
+            return PhotoBrowserItem(
+                id: representative.id,
+                assetIdentifier: assetIdentifier,
+                title: group.character.label,
+                actionIDs: Set(heads.map(\.id)),
+                annotationHeads: heads,
+                highlightedCharacterID: group.character.id,
+                transitionCropRect: representative.box.cgRect
+            )
+        }
+    }
+}

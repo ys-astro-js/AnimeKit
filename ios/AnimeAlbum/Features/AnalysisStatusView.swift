@@ -173,12 +173,14 @@ struct AnalysisStatusView: View {
                     photos: store.photos,
                     browserScrollTargetID: $browserScrollTargetID,
                     onOpen: { head, image in
+                        let items = AnalysisStatusPhotoBrowserItems.make(
+                            group: group,
+                            initialHeadID: head.id
+                        )
                         photoBrowserRequest = PhotoBrowserRequest(
-                            heads: group.heads,
-                            initialHeadID: head.id,
+                            items: items,
+                            initialItemID: head.id,
                             initialImage: image,
-                            title: { _ in group.character.label },
-                            transitionCropRect: { $0.box.cgRect },
                             assetActionConfiguration: .characterAlbum,
                             onCurrentItemChange: {
                                 browserScrollTargetID = $0
