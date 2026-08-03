@@ -21,3 +21,5 @@ From the `android/` directory:
 ```
 
 The instrumentation artifact includes a Compose UI test for the `AnimeKit` root label. Project policy excludes running it on an emulator.
+
+Phase 0 contracts, build locks, and completion scope are documented in [`phase0/README.md`](phase0/README.md).
