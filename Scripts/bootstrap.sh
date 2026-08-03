@@ -22,4 +22,4 @@ else
   Pods/ObjectBox/setup.rb
 fi
 
-echo "Open AnimeAlbum.xcworkspace in Xcode."
+echo "Open AnimeKit.xcworkspace in Xcode."

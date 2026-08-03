@@ -227,7 +227,7 @@ actor ONNXInferenceEngine: InferenceEngine {
             try options.appendCoreMLExecutionProvider(withOptionsV2: providerOptions)
             let session = try ORTSession(env: environment, modelPath: path, sessionOptions: options)
             NSLog(
-                "AnimeAlbum: %@ loaded as a full Core ML MLProgram on %@ with CPU EP fallback disabled",
+                "AnimeKit: %@ loaded as a full Core ML MLProgram on %@ with CPU EP fallback disabled",
                 modelName,
                 computeUnits
             )

@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "6430D0309F673B38A21B4849"
-               BuildableName = "AnimeAlbum.app"
-               BlueprintName = "AnimeAlbum"
-               ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+               BlueprintIdentifier = "8515EE4B32E930C6A0B5BCC2"
+               BuildableName = "AnimeKit.app"
+               BlueprintName = "AnimeKit"
+               ReferencedContainer = "container:AnimeKit.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -29,10 +29,10 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "96B29DC6AC9330407630E842"
-               BuildableName = "AnimeAlbumTests.xctest"
-               BlueprintName = "AnimeAlbumTests"
-               ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+               BlueprintIdentifier = "7EB96E2754F7F1C61E272B24"
+               BuildableName = "AnimeKitTests.xctest"
+               BlueprintName = "AnimeKitTests"
+               ReferencedContainer = "container:AnimeKit.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -46,10 +46,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "6430D0309F673B38A21B4849"
-            BuildableName = "AnimeAlbum.app"
-            BlueprintName = "AnimeAlbum"
-            ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+            BlueprintIdentifier = "8515EE4B32E930C6A0B5BCC2"
+            BuildableName = "AnimeKit.app"
+            BlueprintName = "AnimeKit"
+            ReferencedContainer = "container:AnimeKit.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -58,10 +58,10 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "96B29DC6AC9330407630E842"
-               BuildableName = "AnimeAlbumTests.xctest"
-               BlueprintName = "AnimeAlbumTests"
-               ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+               BlueprintIdentifier = "7EB96E2754F7F1C61E272B24"
+               BuildableName = "AnimeKitTests.xctest"
+               BlueprintName = "AnimeKitTests"
+               ReferencedContainer = "container:AnimeKit.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -82,10 +82,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "6430D0309F673B38A21B4849"
-            BuildableName = "AnimeAlbum.app"
-            BlueprintName = "AnimeAlbum"
-            ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+            BlueprintIdentifier = "8515EE4B32E930C6A0B5BCC2"
+            BuildableName = "AnimeKit.app"
+            BlueprintName = "AnimeKit"
+            ReferencedContainer = "container:AnimeKit.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -99,10 +99,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "6430D0309F673B38A21B4849"
-            BuildableName = "AnimeAlbum.app"
-            BlueprintName = "AnimeAlbum"
-            ReferencedContainer = "container:AnimeAlbum.xcodeproj">
+            BlueprintIdentifier = "8515EE4B32E930C6A0B5BCC2"
+            BuildableName = "AnimeKit.app"
+            BlueprintName = "AnimeKit"
+            ReferencedContainer = "container:AnimeKit.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

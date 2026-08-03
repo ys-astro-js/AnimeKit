@@ -1,4 +1,4 @@
-# Anime Album iOS PoC
+# AnimeKit iOS PoC
 
 An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embeddings, clusters characters locally, and links existing Photos assets into character albums.
 
@@ -16,7 +16,7 @@ An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embe
 
 1. Install full Xcode 26+, XcodeGen, CocoaPods, and Python 3 with pip.
 2. Install `uv`, then run `Scripts/bootstrap.sh` (or run the model preparation, B1 Core ML conversion, XcodeGen, CocoaPods, and ObjectBox setup commands inside it manually).
-3. Open `AnimeAlbum.xcworkspace` and run on a physical Neural Engine device.
+3. Open `AnimeKit.xcworkspace` and run on a physical Neural Engine device.
 
 The checked-in workspace already has the pods and generated ObjectBox schema wired into the Xcode project. Re-run the bootstrap script after changing ObjectBox entities or regenerating the Xcode project.
 

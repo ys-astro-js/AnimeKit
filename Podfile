@@ -1,12 +1,12 @@
 platform :ios, '18.0'
 use_frameworks!
 
-target 'AnimeAlbum' do
+target 'AnimeKit' do
   pod 'onnxruntime-objc', '~> 1.23'
   pod 'ObjectBox', '~> 5.1'
   pod 'JXPhotoBrowser', '~> 4.1'
 
-  target 'AnimeAlbumTests' do
+  target 'AnimeKitTests' do
     inherit! :search_paths
   end
 end

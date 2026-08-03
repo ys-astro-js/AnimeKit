@@ -1,5 +1,5 @@
 import Foundation
-@testable import AnimeAlbum
+@testable import AnimeKit
 
 func makeCharacter(
     id: UInt64,

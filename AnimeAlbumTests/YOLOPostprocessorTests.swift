@@ -1,5 +1,5 @@
 import XCTest
-@testable import AnimeAlbum
+@testable import AnimeKit
 
 final class YOLOPostprocessorTests: XCTestCase {
     func testNMSRemovesLowerConfidenceOverlap() {
@@ -15,4 +15,3 @@ final class YOLOPostprocessorTests: XCTestCase {
         XCTAssertTrue(YOLOPostprocessor.nonMaximumSuppression([weak]).isEmpty)
     }
 }
-

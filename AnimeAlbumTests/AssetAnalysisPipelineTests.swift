@@ -1,7 +1,7 @@
 import CoreGraphics
 import UIKit
 import XCTest
-@testable import AnimeAlbum
+@testable import AnimeKit
 
 @MainActor
 final class AssetAnalysisPipelineTests: XCTestCase {

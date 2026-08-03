@@ -42,7 +42,7 @@ final class AppStore {
     let photos: any PhotoLibraryService
     let analysisPipeline: AssetAnalysisPipeline
     let syncLogger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "AnimeAlbum",
+        subsystem: Bundle.main.bundleIdentifier ?? "AnimeKit",
         category: "PhotoSync"
     )
     var hasStarted = false

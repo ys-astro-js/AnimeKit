@@ -256,7 +256,7 @@ struct CroppedHeadThumbnailView: View {
         return cache
     }()
     nonisolated private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "AnimeAlbum",
+        subsystem: Bundle.main.bundleIdentifier ?? "AnimeKit",
         category: "PhotoThumbnail"
     )
 

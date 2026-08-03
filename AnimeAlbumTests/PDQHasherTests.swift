@@ -1,5 +1,5 @@
 import XCTest
-@testable import AnimeAlbum
+@testable import AnimeKit
 
 final class PDQHasherTests: XCTestCase {
     func testReferenceHasherProducesStableHashAndQuality() throws {

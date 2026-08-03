@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AnimeAlbumApp: App {
+struct AnimeKitApp: App {
     @State private var store: AppStore?
     @State private var bootstrapErrorMessage: String?
     @State private var hasStartedBootstrap = false
