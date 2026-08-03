@@ -4,6 +4,14 @@
 - 시뮬레이터 테스트를 실행하지 않는다.
 - iOS 18 다음 버전은 iOS 26임. iOS 19-25 버전은 존재하지 않음
 
+## Xcode 빌드 실행
+
+- 리포지토리 루트에서 iOS Simulator 대상 빌드는 다음 명령을 사용한다.
+  `xcodebuild -workspace ios/AnimeKit.xcworkspace -scheme AnimeKit -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/AnimeKitDerivedData CODE_SIGNING_ALLOWED=NO build`
+- 위 빌드는 CoreSimulatorService 접근이 필요하므로 첫 실행부터 `sandbox_permissions: require_escalated`로 실행한다. 샌드박스 안에서 먼저 실행해 실패를 재현한 뒤 재시도하지 않는다.
+- 샌드박스 실행에서 발생한 CoreSimulator 연결 오류나 뒤따르는 `is not a workspace file` 메시지를 프로젝트 또는 코드 오류로 판단하지 않는다.
+- Simulator 대상 `build`만 허용하며, 기존 규칙대로 Simulator 테스트는 실행하지 않는다.
+
 ## Apple 네이티브 구현 우선 원칙
 
 - UI나 기능을 구현·수정하기 전에 작업과 관련된 최신 Apple 공식 문서, HIG, 프로젝트 SDK의 내장 API와 표준 컴포넌트를 확인한다. 프로젝트가 Beta SDK 또는 차기 OS를 대상으로 할 때는 해당 Xcode Beta 문서와 API도 확인한다.
