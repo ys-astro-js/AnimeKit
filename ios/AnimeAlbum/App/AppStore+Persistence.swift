@@ -356,7 +356,11 @@ extension AppStore {
         }
 
         do {
-            try await photos.deleteAssets(removedIdentifiers)
+            do {
+                try await photos.deleteAssets(removedIdentifiers)
+            } catch is CancellationError {
+                return false
+            }
             let affectedCharacterIDs = try await repository.removeAssets(
                 removedIdentifiers
             )
