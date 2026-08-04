@@ -29,9 +29,9 @@
 
 ### Phase 3 — ML 및 알고리즘 포팅
 
-- [ ] 전처리, YOLO 후처리/NMS, CCIP 임베딩·metrics, OPTICS Xi, medoid/mergeCCIP를 포팅한다.
-- [ ] PDQ JNI와 중복 판정을 추가한다.
-- [ ] 백엔드 선택과 진단 상태를 구현하되 NPU/HTP는 TODO 문서만 둔다.
+- [x] 전처리, YOLO 후처리/NMS, CCIP 임베딩·metrics, OPTICS Xi, medoid/mergeCCIP를 포팅한다.
+- [x] PDQ JNI와 중복 판정을 추가한다.
+- [x] 백엔드 선택과 진단 상태를 구현하되 NPU/HTP는 TODO 문서만 둔다.
 - [ ] 종료 조건: iOS golden fixture에 대한 Android CPU 결과와 순수 알고리즘 단위 테스트가 Phase 0 허용 오차를 통과하고, QNN 등록 실패가 명시적 CPU fallback 및 진단 상태로 노출된다.
 
 ### Phase 4 — 분석 파이프라인과 내부 분류 저장

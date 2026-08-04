@@ -6,6 +6,8 @@ import com.stratocanvas.animekit.core.domain.AnimeKitRepository
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.media.AndroidMediaSourceRepository
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
+import com.stratocanvas.animekit.core.ml.AndroidInferenceEngine
+import com.stratocanvas.animekit.core.ml.InferenceEngine
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
 
@@ -14,6 +16,7 @@ interface AppContainer {
     val repository: AnimeKitRepository
     val mediaSourceRepository: MediaSourceRepository
     val mediaLibraryCoordinator: MediaLibraryCoordinator
+    val inferenceEngine: InferenceEngine
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -26,4 +29,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
         repository = repository,
         mediaSource = mediaSourceRepository,
     )
+    override val inferenceEngine: InferenceEngine by lazy {
+        AndroidInferenceEngine(context.applicationContext)
+    }
 }

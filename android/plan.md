@@ -54,8 +54,8 @@ iOS의 데이터·분석 동작과 화면 계층은 유지하되, Android 구현
 
 - `ios/AnimeAlbum/Resources/Models`를 Android 패키징의 단일 원본으로 사용하고 별도 모델 복사본을 저장소에 만들지 않는다.
 - 세 파일의 이름과 SHA-256을 빌드에서 검증하고 `.onnx` 압축을 비활성화한다. 런타임에서 직접 파일 접근이 불가능하면 해시 기반 버전 디렉터리에 한 번만 복사한다.
-- ORT `1.27.0`과 호환 Qualcomm AI Runtime SDK 버전을 잠근 재현 가능한 custom AAR 빌드를 마련한다. Android의 QNN은 SDK와 소스 빌드가 필요하다. [ORT Android 빌드](https://onnxruntime.ai/docs/build/android.html)
-- arm64 Snapdragon에서는 QNN GPU EP를 먼저 등록하고 CPU EP를 폴백으로 둔다. detector와 feature 모델은 실제 QNN GPU 그래프 할당을 프로파일로 확인한다. metrics 모델은 QNN 호환 시 GPU, 그렇지 않으면 CPU를 허용한다. [QNN EP](https://onnxruntime.ai/docs/execution-providers/QNN-ExecutionProvider.html)
+- 공식 `onnxruntime-android-qnn:1.26.0`과 전이 의존성인 QNN Runtime `2.42.0`을 사용한다. custom AAR 빌드 경로는 사용하지 않는다. [공식 Maven artifact](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android-qnn/1.26.0)
+- arm64 Snapdragon에서는 QNN GPU EP를 CPU fallback 비활성 상태로 먼저 등록한다. 전체 그래프 할당이나 워밍업이 실패한 모델만 별도 CPU session으로 교체하고 typed 원인을 보존한다. metrics 모델의 QNN 실패는 detector와 feature 상태에 영향을 주지 않는다. [QNN EP](https://onnxruntime.ai/docs/execution-providers/QNN-ExecutionProvider.html)
 - NNAPI는 GPU와 NPU 선택을 보장하지 않으므로 이번 우선 경로에 넣지 않는다. QNN HTP/NPU는 측정 자료와 별도 ADR만 남긴다.
 
 ### 미디어 및 내부 분류

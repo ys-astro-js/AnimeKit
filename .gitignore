@@ -22,6 +22,7 @@ ios/AnimeAlbum/Resources/Models/*.onnx
 android/.gradle/
 android/.idea/
 android/.kotlin/
+android/**/.cxx/
 android/local.properties
 android/**/build/
 android/captures/

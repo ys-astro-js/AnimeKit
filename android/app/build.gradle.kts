@@ -46,6 +46,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:domain"))
     implementation(project(":core:media"))
+    implementation(project(":core:ml"))
     implementation(project(":feature:albums"))
     implementation(project(":feature:analysis"))
     implementation(project(":feature:duplicates"))

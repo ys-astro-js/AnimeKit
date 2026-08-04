@@ -1,6 +1,6 @@
 # AnimeKit for Android
 
-This directory contains the native Android application. Phase 2 adds the persistent photo library and Android media access layer to the Phase 1 module, navigation, and Material 3 foundation.
+This directory contains the native Android application. Phase 3 is in progress on top of the persistent photo library, Android media access layer, module/navigation foundation, and Material 3 shell.
 
 ## Modules
 
@@ -8,7 +8,8 @@ This directory contains the native Android application. Phase 2 adds the persist
 - `core:domain`: public photo-library and repository contracts
 - `core:database`: ObjectBox entities, transactional repository, generated schema model, and the iOS-compatible 768D cosine HNSW character index
 - `core:media`: permission policy, MediaStore and persisted Picker URI access, serialized reconciliation, ContentObserver events, and the shared Coil thumbnail entry point
-- remaining `core` modules: ML, analysis, design system, and testing boundaries
+- `core:ml`: model integrity and atomic asset installation, official ORT/QNN sessions with per-model CPU fallback diagnostics, image preprocessing, YOLO/NMS, CCIP math, OPTICS Xi, and PDQ JNI/duplicate grouping
+- remaining `core` modules: analysis, design system, and testing boundaries
 - `feature`: albums, analysis, review, duplicates, viewer, and settings screen shells
 
 Feature modules expose screens and event callbacks. The app module owns route mapping and launches `PickMultipleVisualMedia(ImageOnly)`. It does not request photo permissions automatically; the permission request contract is available for the Phase 5 UI. Picker-only imports remain available when library permission is denied.
@@ -42,3 +43,5 @@ The unit suite verifies route serialization, ObjectBox query Flow behavior, tran
 The system Photo Picker and runtime permission dialogs still require the planned user device verification.
 
 Phase 0 contracts, build locks, and completion scope are documented in [`phase0/README.md`](phase0/README.md).
+
+Phase 3 implementation status and remaining golden inference work are documented in [`phase3/README.md`](phase3/README.md). Creating `AppContainer.inferenceEngine` is lazy and does not prepare models or begin analysis; analysis orchestration remains Phase 4.
