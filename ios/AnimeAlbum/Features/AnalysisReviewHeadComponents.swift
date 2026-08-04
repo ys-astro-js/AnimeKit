@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 
 struct CharacterResultStrip: View {
-    let title: String
     let heads: [HeadDetection]
     let photos: any PhotoThumbnailProviding
     @Binding var browserScrollTargetID: UUID?
@@ -10,26 +9,21 @@ struct CharacterResultStrip: View {
     let onChange: (HeadDetection) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.title2.bold())
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
-                    ForEach(heads) { head in
-                        ReviewHeadThumbnail(
-                            photos: photos,
-                            head: head,
-                            onOpen: { image in onOpen(head, image) },
-                            onChange: { onChange(head) }
-                        )
-                        .id(head.id)
-                    }
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 12) {
+                ForEach(heads) { head in
+                    ReviewHeadThumbnail(
+                        photos: photos,
+                        head: head,
+                        onOpen: { image in onOpen(head, image) },
+                        onChange: { onChange(head) }
+                    )
+                    .id(head.id)
                 }
-                .scrollTargetLayout()
             }
-            .scrollPosition(id: $browserScrollTargetID, anchor: .center)
+            .scrollTargetLayout()
         }
+        .scrollPosition(id: $browserScrollTargetID, anchor: .center)
     }
 }
 
@@ -128,5 +122,253 @@ struct ReviewHeadThumbnail: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+
+struct AnalysisAssetGrid: View {
+    let photos: any PhotoThumbnailProviding
+    let assets: [CharacterAlbumAsset]
+    let width: CGFloat
+    let displayScale: CGFloat
+    @Binding var browserScrollTargetID: UUID?
+    let itemAccessibilityLabel: String
+    let onOpen: (CharacterAlbumAsset, UIImage?) -> Void
+    var onChangeCharacter: ((CharacterAlbumAsset) -> Void)? = nil
+
+    private let gridSpacing: CGFloat = 2
+    private let gridGeometry = FixedColumnPhotoGridGeometry(
+        columnCount: 3,
+        spacing: 2
+    )
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: gridGeometry.columns, spacing: gridSpacing) {
+                ForEach(assets) { asset in
+                    photoButton(for: asset)
+                        .id(asset.sourceHeadID)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.vertical, gridSpacing)
+        }
+        .scrollPosition(id: $browserScrollTargetID, anchor: .center)
+        .preheatPhotoThumbnails(targets: preheatTargets, photos: photos)
+    }
+
+    @ViewBuilder
+    private func photoButton(for asset: CharacterAlbumAsset) -> some View {
+        if let onChangeCharacter {
+            photoButtonContent(for: asset)
+                .contextMenu {
+                    Button {
+                        onChangeCharacter(asset)
+                    } label: {
+                        Label("캐릭터 변경", systemImage: "folder")
+                    }
+                }
+                .accessibilityAction(named: "캐릭터 변경") {
+                    onChangeCharacter(asset)
+                }
+        } else {
+            photoButtonContent(for: asset)
+        }
+    }
+
+    private func photoButtonContent(
+        for asset: CharacterAlbumAsset
+    ) -> some View {
+        SquarePhotoTransitionButton(
+            photos: photos,
+            assetIdentifier: asset.assetIdentifier,
+            sourceID: asset.sourceHeadID,
+            accessibilityLabel: itemAccessibilityLabel
+        ) { image in
+            onOpen(asset, image)
+        }
+    }
+
+    private var preheatTargets: [PhotoThumbnailPreheatTarget<String>] {
+        assets.compactMap { asset in
+            PhotoThumbnailPreheatTarget.square(
+                id: asset.id,
+                assetIdentifier: asset.assetIdentifier,
+                geometry: gridGeometry,
+                containerWidth: width,
+                displayScale: displayScale
+            )
+        }
+    }
+}
+
+struct AnalysisUnresolvedGridView: View {
+    let store: AppStore
+    let groups: [UnresolvedReviewGroup]
+
+    private var clusters: [ClusterResult] {
+        groups.compactMap { group in
+            guard var cluster = store.unresolvedClusters.first(where: {
+                $0.id == group.clusterID
+            }) else {
+                return nil
+            }
+            cluster.headIDs = group.members.map(\.id)
+            cluster.representativeHeadID = group.representative.id
+            return cluster
+        }
+    }
+
+    var body: some View {
+        UnresolvedClusterGrid(clusters: clusters) { cluster in
+            if let group = groups.first(where: {
+                $0.clusterID == cluster.id
+            }) {
+                NavigationLink {
+                    AnalysisUnresolvedClusterDetailView(
+                        store: store,
+                        request: UnresolvedClusterDetailRequest(
+                            clusterID: group.clusterID,
+                            heads: group.members,
+                            assignmentHeadIDs: group.assignmentHeadIDs
+                        )
+                    )
+                } label: {
+                    UnresolvedClusterTile(store: store, cluster: cluster)
+                        .clipShape(
+                            RoundedRectangle(
+                                cornerRadius: 16,
+                                style: .continuous
+                            )
+                        )
+                        .contentShape(
+                            RoundedRectangle(
+                                cornerRadius: 16,
+                                style: .continuous
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("검토 필요 캐릭터 그룹 열기")
+            }
+        }
+        .navigationTitle("검토 필요")
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+struct AnalysisCharacterGridView: View {
+    let store: AppStore
+    let group: CharacterReviewGroup
+    @Environment(\.displayScale) private var displayScale
+    @State private var assignmentRequest: CharacterAssignmentRequest?
+    @State private var photoBrowserRequest: PhotoBrowserRequest?
+    @State private var browserScrollTargetID: UUID?
+
+    private var currentCharacter: CharacterRecord {
+        store.characters.first(where: { $0.id == group.character.id })
+            ?? group.character
+    }
+
+    private var heads: [HeadDetection] {
+        group.heads.compactMap { snapshotHead in
+            guard let head = store.headsByID[snapshotHead.id],
+                  head.characterID == group.character.id else {
+                return nil
+            }
+            return head
+        }
+    }
+
+    private var currentGroup: CharacterReviewGroup {
+        CharacterReviewGroup(
+            character: currentCharacter,
+            heads: heads
+        )
+    }
+
+    private var assets: [CharacterAlbumAsset] {
+        CharacterAlbumAsset.groupedPreservingOrder(from: heads)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            AnalysisAssetGrid(
+                photos: store.photos,
+                assets: assets,
+                width: proxy.size.width,
+                displayScale: displayScale,
+                browserScrollTargetID: $browserScrollTargetID,
+                itemAccessibilityLabel: "캐릭터 사진 보기",
+                onOpen: open,
+                onChangeCharacter: changeCharacter
+            )
+        }
+        .navigationTitle(currentCharacter.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .photoBrowser(
+            photos: store.photos,
+            request: $photoBrowserRequest,
+            onReanalyze: reanalyzeAsset,
+            onDelete: deletePhotoBrowserItem
+        ) { headIDs, onAssigned in
+            CharacterAssignmentSheet(
+                store: store,
+                request: CharacterAssignmentRequest(
+                    headIDs: headIDs,
+                    purpose: .changeCharacter
+                ),
+                onAssigned: onAssigned
+            )
+        }
+        .sheet(item: $assignmentRequest) { request in
+            CharacterAssignmentSheet(store: store, request: request)
+        }
+    }
+
+    private func open(_ asset: CharacterAlbumAsset, image: UIImage?) {
+        let items = AnalysisStatusPhotoBrowserItems.make(
+            group: currentGroup,
+            initialHeadID: asset.sourceHeadID
+        )
+        photoBrowserRequest = PhotoBrowserRequest(
+            items: items,
+            initialItemID: asset.sourceHeadID,
+            initialImage: image,
+            assetActionConfiguration: .characterAlbum,
+            onCurrentItemChange: { browserScrollTargetID = $0 }
+        )
+    }
+
+    private func changeCharacter(_ asset: CharacterAlbumAsset) {
+        assignmentRequest = CharacterAssignmentRequest(
+            headIDs: Set(asset.heads.map(\.id)),
+            purpose: .changeCharacter
+        )
+    }
+
+    private func reanalyzeAsset(_ assetIdentifier: String) {
+        Task {
+            await store.reanalyzeAsset(assetIdentifier)
+        }
+    }
+
+    private func deletePhotoBrowserItem(
+        _ item: PhotoBrowserItem,
+        action: PhotoBrowserDeletionAction
+    ) async -> Bool {
+        switch action {
+        case .removeFromAlbum:
+            return await store.reassignHeads(
+                item.actionIDs,
+                to: nil
+            ).didChange
+        case .removeFromReview:
+            assertionFailure("분류 완료 화면에서는 검토 목록 제거를 지원하지 않습니다.")
+            return false
+        case .deleteFromPhotoLibrary:
+            return await store.deleteCharacterAssets([
+                item.assetIdentifier,
+            ])
+        }
     }
 }

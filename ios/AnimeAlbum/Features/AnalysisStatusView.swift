@@ -158,84 +158,124 @@ struct AnalysisStatusView: View {
         }
     }
 
+    @ViewBuilder
     private func characterResults(
         snapshot: AnalysisReviewSnapshot
     ) -> some View {
         LazyVStack(alignment: .leading, spacing: 24) {
             if snapshot.unresolvedHeadCount > 0 {
-                unresolvedResults(groups: snapshot.unresolvedGroups)
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink {
+                        AnalysisUnresolvedGridView(
+                            store: store,
+                            groups: snapshot.unresolvedGroups
+                        )
+                    } label: {
+                        navigationLinkLabel("검토 필요")
+                    }
+                    .buttonStyle(.plain)
+
+                    unresolvedResults(groups: snapshot.unresolvedGroups)
+                }
             }
 
             ForEach(snapshot.registeredGroups) { group in
-                CharacterResultStrip(
-                    title: group.character.label,
-                    heads: group.heads,
-                    photos: store.photos,
-                    browserScrollTargetID: $browserScrollTargetID,
-                    onOpen: { head, image in
-                        let items = AnalysisStatusPhotoBrowserItems.make(
-                            group: group,
-                            initialHeadID: head.id
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink {
+                        AnalysisCharacterGridView(
+                            store: store,
+                            group: group
                         )
-                        photoBrowserRequest = PhotoBrowserRequest(
-                            items: items,
-                            initialItemID: head.id,
-                            initialImage: image,
-                            assetActionConfiguration: .characterAlbum,
-                            onCurrentItemChange: {
-                                browserScrollTargetID = $0
-                            }
-                        )
-                    },
-                    onChange: { head in
-                        assignmentRequest = CharacterAssignmentRequest(
-                            headIDs: [head.id],
-                            purpose: .changeCharacter
-                        )
+                    } label: {
+                        navigationLinkLabel(group.character.label)
                     }
-                )
+                    .buttonStyle(.plain)
+
+                    CharacterResultStrip(
+                        heads: group.heads,
+                        photos: store.photos,
+                        browserScrollTargetID: $browserScrollTargetID,
+                        onOpen: { head, image in
+                            let items = AnalysisStatusPhotoBrowserItems.make(
+                                group: group,
+                                initialHeadID: head.id
+                            )
+                            photoBrowserRequest = PhotoBrowserRequest(
+                                items: items,
+                                initialItemID: head.id,
+                                initialImage: image,
+                                assetActionConfiguration: .characterAlbum,
+                                onCurrentItemChange: {
+                                    browserScrollTargetID = $0
+                                }
+                            )
+                        },
+                        onChange: { head in
+                            assignmentRequest = CharacterAssignmentRequest(
+                                headIDs: [head.id],
+                                purpose: .changeCharacter
+                            )
+                        }
+                    )
+                }
             }
         }
+    }
+
+    private func navigationLinkLabel(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.title2.bold())
+
+            Image(systemName: "chevron.right")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private func unresolvedResults(
         groups: [UnresolvedReviewGroup]
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("검토 필요")
-                .font(.title2.bold())
-
-            if store.isClusteringUnresolved || store.isUpdatingUnresolved {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 112)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(groups) { group in
-                            ReviewHeadThumbnail(
-                                photos: store.photos,
-                                head: group.representative,
-                                count: group.members.count,
-                                onOpen: { _ in
-                                    unresolvedClusterRequest = UnresolvedClusterDetailRequest(
-                                        clusterID: group.clusterID,
-                                        heads: group.members,
-                                        assignmentHeadIDs: group.assignmentHeadIDs
-                                    )
-                                },
-                                onChange: {
-                                    assignmentRequest = CharacterAssignmentRequest(
-                                        headIDs: group.assignmentHeadIDs,
-                                        purpose: .changeCharacter
-                                    )
-                                }
-                            )
-                        }
+        if store.isClusteringUnresolved || store.isUpdatingUnresolved {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 112)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(groups) { group in
+                        ReviewHeadThumbnail(
+                            photos: store.photos,
+                            head: group.representative,
+                            count: group.members.count,
+                            onOpen: { _ in
+                                openUnresolvedCluster(group.clusterID)
+                            },
+                            onChange: {
+                                assignmentRequest = CharacterAssignmentRequest(
+                                    headIDs: group.assignmentHeadIDs,
+                                    purpose: .changeCharacter
+                                )
+                            }
+                        )
                     }
                 }
             }
         }
+    }
+
+    private func openUnresolvedCluster(_ clusterID: Int) {
+        guard let group = reviewSnapshot.unresolvedGroups.first(where: {
+            $0.clusterID == clusterID
+        }) else { return }
+        unresolvedClusterRequest = UnresolvedClusterDetailRequest(
+            clusterID: group.clusterID,
+            heads: group.members,
+            assignmentHeadIDs: group.assignmentHeadIDs
+        )
     }
 
     private func updateReviewSnapshot() async {

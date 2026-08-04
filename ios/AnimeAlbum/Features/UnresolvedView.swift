@@ -7,34 +7,17 @@ struct UnresolvedView: View {
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
     @State private var isDeleteConfirmationPresented = false
-    private let columnSpacing: CGFloat = 16
-    private let rowSpacing: CGFloat = 18
-
-    private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: columnSpacing),
-            count: 2
-        )
-    }
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: rowSpacing) {
-                ForEach(
-                    store.unresolvedClusters,
-                    id: \.id
-                ) { cluster in
-                    UnresolvedClusterButton(
-                        store: store,
-                        cluster: cluster,
-                        isSelecting: isSelecting,
-                        isSelected: selectedClusterIDs.contains(cluster.id)
-                    ) {
-                        openOrToggle(cluster)
-                    }
-                }
+        UnresolvedClusterGrid(clusters: store.unresolvedClusters) { cluster in
+            UnresolvedClusterButton(
+                store: store,
+                cluster: cluster,
+                isSelecting: isSelecting,
+                isSelected: selectedClusterIDs.contains(cluster.id)
+            ) {
+                openOrToggle(cluster)
             }
-            .padding()
         }
         .overlay {
             if store.unresolvedClusters.isEmpty {
@@ -202,6 +185,31 @@ struct UnresolvedView: View {
                     isSelecting = false
                 }
             }
+        }
+    }
+}
+
+struct UnresolvedClusterGrid<Content: View>: View {
+    let clusters: [ClusterResult]
+    @ViewBuilder let content: (ClusterResult) -> Content
+    private let columnSpacing: CGFloat = 16
+    private let rowSpacing: CGFloat = 18
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: columnSpacing),
+            count: 2
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: rowSpacing) {
+                ForEach(clusters, id: \.id) { cluster in
+                    content(cluster)
+                }
+            }
+            .padding()
         }
     }
 }

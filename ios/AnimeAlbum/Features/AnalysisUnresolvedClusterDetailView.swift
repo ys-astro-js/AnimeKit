@@ -9,11 +9,6 @@ struct AnalysisUnresolvedClusterDetailView: View {
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var removedHeadIDs = Set<UUID>()
     @State private var browserScrollTargetID: UUID?
-    private let gridSpacing: CGFloat = 2
-    private let photoGridGeometry = FixedColumnPhotoGridGeometry(
-        columnCount: 3,
-        spacing: 2
-    )
 
     private var clusterHeads: [HeadDetection] {
         request.heads.compactMap { head in
@@ -26,49 +21,32 @@ struct AnalysisUnresolvedClusterDetailView: View {
         CharacterAlbumAsset.groupedPreservingOrder(from: clusterHeads)
     }
 
+    private var viewerHeads: [HeadDetection] {
+        memberAssets.compactMap(\.heads.first)
+    }
+
     var body: some View {
         GeometryReader { proxy in
-            let assets = memberAssets
-            let viewerHeads = assets.compactMap(\.heads.first)
-            let preheatTargets = photoGridPreheatTargets(
-                assets: assets,
+            AnalysisAssetGrid(
+                photos: store.photos,
+                assets: memberAssets,
                 width: proxy.size.width,
-                displayScale: displayScale
-            )
-            ScrollView {
-                LazyVGrid(
-                    columns: photoGridGeometry.columns,
-                    spacing: gridSpacing
-                ) {
-                    ForEach(assets) { asset in
-                        SquarePhotoTransitionButton(
-                            photos: store.photos,
-                            assetIdentifier: asset.assetIdentifier,
-                            sourceID: asset.sourceHeadID,
-                            accessibilityLabel: "검토 필요 사진 보기"
-                        ) { image in
-                            photoBrowserRequest = PhotoBrowserRequest(
-                                heads: viewerHeads,
-                                initialHeadID: asset.sourceHeadID,
-                                initialImage: image,
-                                title: { _ in "검토 필요" },
-                                actionIDs: { _ in request.assignmentHeadIDs },
-                                assetActionConfiguration: .unresolvedReview,
-                                onCurrentItemChange: {
-                                    browserScrollTargetID = $0
-                                }
-                            )
+                displayScale: displayScale,
+                browserScrollTargetID: $browserScrollTargetID,
+                itemAccessibilityLabel: "검토 필요 사진 보기",
+                onOpen: { asset, image in
+                    photoBrowserRequest = PhotoBrowserRequest(
+                        heads: viewerHeads,
+                        initialHeadID: asset.sourceHeadID,
+                        initialImage: image,
+                        title: { _ in "검토 필요" },
+                        actionIDs: { _ in request.assignmentHeadIDs },
+                        assetActionConfiguration: .unresolvedReview,
+                        onCurrentItemChange: {
+                            browserScrollTargetID = $0
                         }
-                        .id(asset.sourceHeadID)
-                    }
+                    )
                 }
-                .scrollTargetLayout()
-                .padding(.vertical, gridSpacing)
-            }
-            .scrollPosition(id: $browserScrollTargetID, anchor: .center)
-            .preheatPhotoThumbnails(
-                targets: preheatTargets,
-                photos: store.photos
             )
         }
         .navigationTitle("검토 필요")
@@ -110,21 +88,5 @@ struct AnalysisUnresolvedClusterDetailView: View {
         }
         removedHeadIDs.insert(item.id)
         return true
-    }
-
-    private func photoGridPreheatTargets(
-        assets: [CharacterAlbumAsset],
-        width: CGFloat,
-        displayScale: CGFloat
-    ) -> [PhotoThumbnailPreheatTarget<String>] {
-        return assets.compactMap { asset in
-            PhotoThumbnailPreheatTarget.square(
-                id: asset.id,
-                assetIdentifier: asset.assetIdentifier,
-                geometry: photoGridGeometry,
-                containerWidth: width,
-                displayScale: displayScale
-            )
-        }
     }
 }

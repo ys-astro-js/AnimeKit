@@ -45,14 +45,19 @@ struct AnalysisReviewSnapshotBuilder {
                 .map(\.id)
         )
         let unresolvedGroups: [UnresolvedReviewGroup] =
-            input.unresolvedClusters.compactMap { cluster in
+            input.unresolvedClusters.compactMap {
+                cluster -> UnresolvedReviewGroup? in
                 guard cluster.headIDs.contains(
                     where: unresolvedHeadIDs.contains
                 ) else {
                     return nil
                 }
                 let members = cluster.headIDs.compactMap {
-                    input.headsByID[$0] ?? reviewHeadsByID[$0]
+                    headID -> HeadDetection? in
+                    guard unresolvedHeadIDs.contains(headID) else {
+                        return nil
+                    }
+                    return input.headsByID[headID] ?? reviewHeadsByID[headID]
                 }
                 guard !members.isEmpty else { return nil }
                 let representative = members.first {

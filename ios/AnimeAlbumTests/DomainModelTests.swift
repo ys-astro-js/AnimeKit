@@ -97,6 +97,53 @@ final class DomainModelTests: XCTestCase {
         )
     }
 
+    func testAnalysisReviewSnapshotLimitsClusterMembersToCurrentResults() {
+        let previousHead = makeHead(
+            assetIdentifier: "previous",
+            embedding: basisEmbedding(at: 0)
+        )
+        let currentHead = makeHead(
+            assetIdentifier: "current",
+            embedding: basisEmbedding(at: 0)
+        )
+        let cluster = ClusterResult(
+            id: 1,
+            label: "",
+            headIDs: [previousHead.id, currentHead.id],
+            representativeHeadID: previousHead.id,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let snapshot = AnalysisReviewSnapshotBuilder.make(
+            input: AnalysisReviewSnapshotInput(
+                results: [
+                    LiveAssetClassificationResult(
+                        assetIdentifier: currentHead.assetIdentifier,
+                        heads: [currentHead],
+                        classifications: []
+                    ),
+                ],
+                currentAssetIdentifier: nil,
+                currentHeads: [],
+                currentClassifications: [],
+                headsByID: [
+                    previousHead.id: previousHead,
+                    currentHead.id: currentHead,
+                ],
+                characterLabelsByID: [:],
+                unresolvedClusters: [cluster],
+                characters: []
+            )
+        )
+
+        XCTAssertEqual(snapshot.unresolvedGroups.count, 1)
+        XCTAssertEqual(snapshot.unresolvedGroups[0].members, [currentHead])
+        XCTAssertEqual(snapshot.unresolvedGroups[0].representative, currentHead)
+        XCTAssertEqual(
+            snapshot.unresolvedGroups[0].assignmentHeadIDs,
+            [previousHead.id, currentHead.id]
+        )
+    }
+
     func testTitleContrastPolicyResetsHysteresisForNewPage() {
         var policy = PhotoBrowserTitleContrastPolicy()
 
