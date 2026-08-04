@@ -39,15 +39,21 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private var members: [HeadDetection] {
-        let headIDs = activeCluster?.headIDs
+        let currentCluster = activeCluster
+        let headIDs = currentCluster?.headIDs
             ?? cluster.headIDs.filter(anchorHeadIDs.contains)
-        return headIDs.compactMap { headID in
+        let availableMembers: [HeadDetection] = headIDs.compactMap { headID in
             guard let head = store.headsByID[headID],
                   head.characterID == nil else {
                 return nil
             }
             return head
         }
+        return UnresolvedClustering.membersFarthestFromCenter(
+            availableMembers,
+            centerEmbedding: currentCluster?.mergedEmbedding
+                ?? cluster.mergedEmbedding
+        )
     }
 
     private var allHeadIDs: Set<UUID> {

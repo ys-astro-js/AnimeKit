@@ -159,6 +159,68 @@ final class DomainModelTests: XCTestCase {
         )
     }
 
+    func testAnalysisReviewSnapshotOrdersClusterMembersFarthestFromCenter() {
+        let nearHead = makeHead(
+            assetIdentifier: "near",
+            embedding: basisEmbedding(at: 0)
+        )
+        let firstEquidistantHead = makeHead(
+            assetIdentifier: "first-equidistant",
+            embedding: basisEmbedding(at: 1)
+        )
+        let farHead = makeHead(
+            assetIdentifier: "far",
+            embedding: basisEmbedding(at: 0).map { -$0 }
+        )
+        let secondEquidistantHead = makeHead(
+            assetIdentifier: "second-equidistant",
+            embedding: basisEmbedding(at: 2)
+        )
+        let heads = [
+            nearHead,
+            firstEquidistantHead,
+            farHead,
+            secondEquidistantHead,
+        ]
+        let cluster = ClusterResult(
+            id: 1,
+            label: "",
+            headIDs: heads.map(\.id),
+            representativeHeadID: nearHead.id,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let snapshot = AnalysisReviewSnapshotBuilder.make(
+            input: AnalysisReviewSnapshotInput(
+                results: heads.map { head in
+                    LiveAssetClassificationResult(
+                        assetIdentifier: head.assetIdentifier,
+                        heads: [head],
+                        classifications: []
+                    )
+                },
+                currentAssetIdentifier: nil,
+                currentHeads: [],
+                currentClassifications: [],
+                headsByID: Dictionary(
+                    uniqueKeysWithValues: heads.map { ($0.id, $0) }
+                ),
+                characterLabelsByID: [:],
+                unresolvedClusters: [cluster],
+                characters: []
+            )
+        )
+
+        XCTAssertEqual(
+            snapshot.unresolvedGroups[0].members.map(\.id),
+            [
+                farHead.id,
+                firstEquidistantHead.id,
+                secondEquidistantHead.id,
+                nearHead.id,
+            ]
+        )
+    }
+
     func testTitleContrastPolicyResetsHysteresisForNewPage() {
         var policy = PhotoBrowserTitleContrastPolicy()
 

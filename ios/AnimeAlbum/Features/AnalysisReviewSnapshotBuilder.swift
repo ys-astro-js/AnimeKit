@@ -52,17 +52,21 @@ struct AnalysisReviewSnapshotBuilder {
                 ) else {
                     return nil
                 }
-                let members = cluster.headIDs.compactMap {
+                let availableMembers = cluster.headIDs.compactMap {
                     headID -> HeadDetection? in
                     guard unresolvedHeadIDs.contains(headID) else {
                         return nil
                     }
                     return input.headsByID[headID] ?? reviewHeadsByID[headID]
                 }
-                guard !members.isEmpty else { return nil }
-                let representative = members.first {
+                guard !availableMembers.isEmpty else { return nil }
+                let representative = availableMembers.first {
                     $0.id == cluster.representativeHeadID
-                } ?? members[0]
+                } ?? availableMembers[0]
+                let members = UnresolvedClustering.membersFarthestFromCenter(
+                    availableMembers,
+                    centerEmbedding: cluster.mergedEmbedding
+                )
                 return UnresolvedReviewGroup(
                     clusterID: cluster.id,
                     assignmentHeadIDs: Set(cluster.headIDs),

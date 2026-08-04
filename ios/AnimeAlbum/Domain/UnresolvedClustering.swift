@@ -42,6 +42,34 @@ enum UnresolvedClustering {
         }
     }
 
+    static func membersFarthestFromCenter(
+        _ members: [HeadDetection],
+        centerEmbedding: [Float]
+    ) -> [HeadDetection] {
+        members.enumerated()
+            .map { offset, member in
+                let distance: Float
+                if !centerEmbedding.isEmpty,
+                   member.embedding.count == centerEmbedding.count {
+                    let candidate = VectorMath.ccipDistance(
+                        member.embedding,
+                        centerEmbedding
+                    )
+                    distance = candidate.isFinite ? candidate : -.infinity
+                } else {
+                    distance = -.infinity
+                }
+                return (offset: offset, member: member, distance: distance)
+            }
+            .sorted { lhs, rhs in
+                if lhs.distance != rhs.distance {
+                    return lhs.distance > rhs.distance
+                }
+                return lhs.offset < rhs.offset
+            }
+            .map { $0.member }
+    }
+
     static func characterMatch(
         for clusterEmbedding: [Float],
         among characters: [CharacterRecord]
