@@ -3,6 +3,11 @@ import Observation
 import OSLog
 import UIKit
 
+private struct CharacterAlbumResetBackup: Sendable {
+    let character: CharacterRecord
+    let assetIdentifiers: Set<String>
+}
+
 @MainActor
 @Observable
 final class AppStore {
@@ -128,15 +133,40 @@ final class AppStore {
         }
     }
 
-    func resetAlbumDatabase() async {
+    func resetCharacterData() async {
+        await resetCharacterData(deletingCharacterAlbums: false)
+    }
+
+    func resetCharacterAlbums() async {
+        await resetCharacterData(deletingCharacterAlbums: true)
+    }
+
+    private func resetCharacterData(
+        deletingCharacterAlbums: Bool
+    ) async {
         guard !isBusy else { return }
         isResettingAlbumDatabase = true
+        errorMessage = nil
+        let albumBackups = deletingCharacterAlbums
+            ? characterAlbumResetBackups()
+            : []
+        var didDeleteCharacterAlbums = false
         defer {
             isResettingAlbumDatabase = false
             scheduleQueuedSyncIfNeeded()
         }
 
         do {
+            if deletingCharacterAlbums {
+                try await photos.deleteAlbums(
+                    Set(
+                        albumBackups.compactMap(
+                            \.character.albumIdentifier
+                        )
+                    )
+                )
+                didDeleteCharacterAlbums = true
+            }
             try await repository.resetAlbumDatabase(
                 at: PhotoSyncCursor(
                     creationDate: Date(),
@@ -162,9 +192,71 @@ final class AppStore {
             analysisPhase = .completed
             analysisLifecycleEvent = .idle
             rebuildDerivedIndexes()
+        } catch is CancellationError {
+            if didDeleteCharacterAlbums {
+                await restoreCharacterAlbums(afterFailedReset: albumBackups)
+            }
+            return
         } catch {
-            errorMessage = "앨범 DB 초기화 실패: \(error.localizedDescription)"
+            let operation = deletingCharacterAlbums
+                ? "앨범 초기화"
+                : "캐릭터 데이터 초기화"
+            if didDeleteCharacterAlbums {
+                await restoreCharacterAlbums(afterFailedReset: albumBackups)
+            }
+            errorMessage = "\(operation) 실패: \(error.localizedDescription)"
         }
+    }
+
+    private func characterAlbumResetBackups()
+        -> [CharacterAlbumResetBackup] {
+        characters.compactMap { character in
+            guard character.albumIdentifier != nil else { return nil }
+            return CharacterAlbumResetBackup(
+                character: character,
+                assetIdentifiers: Set(
+                    assetsByCharacterID[character.id, default: []]
+                        .map(\.assetIdentifier)
+                )
+            )
+        }
+    }
+
+    private func restoreCharacterAlbums(
+        afterFailedReset backups: [CharacterAlbumResetBackup]
+    ) async {
+        var restoredCharacters: [CharacterRecord] = []
+        restoredCharacters.reserveCapacity(backups.count)
+
+        for backup in backups {
+            var character = backup.character
+            do {
+                let albumIdentifier = try await photos.createOrFetchAlbum(
+                    label: character.label,
+                    knownIdentifier: nil
+                )
+                character.albumIdentifier = albumIdentifier
+                do {
+                    try await photos.addAssets(
+                        backup.assetIdentifiers,
+                        toAlbum: albumIdentifier
+                    )
+                } catch {
+                    logRecoveryFailure("앨범 사진 복원", error: error)
+                }
+            } catch {
+                character.albumIdentifier = nil
+                logRecoveryFailure("앨범 복원", error: error)
+            }
+            restoredCharacters.append(character)
+        }
+
+        do {
+            _ = try await repository.saveCharacters(restoredCharacters)
+        } catch {
+            logRecoveryFailure("앨범 식별자 복원", error: error)
+        }
+        await reloadPersistedData()
     }
 
     func importCharacterData(

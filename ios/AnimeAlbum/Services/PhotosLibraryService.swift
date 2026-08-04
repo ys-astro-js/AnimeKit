@@ -352,19 +352,28 @@ extension PhotosLibraryService {
     }
 
     func deleteAlbum(_ identifier: String) async throws {
+        try await deleteAlbums([identifier])
+    }
+
+    func deleteAlbums(_ identifiers: Set<String>) async throws {
+        guard !identifiers.isEmpty else { return }
         guard await authorizationStatus() == .full else {
             throw AnalysisError.fullPhotoAccessRequired
         }
-        guard let album = PHAssetCollection.fetchAssetCollections(
-            withLocalIdentifiers: [identifier],
+        let fetchedAlbums = PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: Array(identifiers),
             options: nil
-        ).firstObject else {
-            return
+        )
+        guard fetchedAlbums.count > 0 else { return }
+        var albums: [PHAssetCollection] = []
+        albums.reserveCapacity(fetchedAlbums.count)
+        fetchedAlbums.enumerateObjects { album, _, _ in
+            albums.append(album)
         }
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetCollectionChangeRequest.deleteAssetCollections(
-                    [album] as NSArray
+                    albums as NSArray
                 )
             }
         } catch {

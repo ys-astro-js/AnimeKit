@@ -379,6 +379,147 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(snapshot.duplicateImageGroups, [group])
     }
 
+    func testCharacterDataResetKeepsPhotoLibraryAlbums() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        var character = makeCharacter(
+            id: 0,
+            label: "Character",
+            embeddingIndex: 0
+        )
+        character.albumIdentifier = "character-album"
+        _ = try await repository.saveCharacters([character])
+        let deletionTracker = AlbumDeletionTracker()
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [],
+                albumDeletionTracker: deletionTracker
+            )
+        )
+        await store.reloadPersistedData()
+
+        await store.resetCharacterData()
+
+        let snapshot = try await repository.snapshot()
+        let deletedAlbumIdentifiers = await deletionTracker.identifiers
+        XCTAssertTrue(snapshot.characters.isEmpty)
+        XCTAssertTrue(deletedAlbumIdentifiers.isEmpty)
+    }
+
+    func testAlbumResetDeletesCharacterAlbumsAndCharacterData()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        var first = makeCharacter(
+            id: 0,
+            label: "First",
+            embeddingIndex: 0
+        )
+        first.albumIdentifier = "first-album"
+        var second = makeCharacter(
+            id: 0,
+            label: "Second",
+            embeddingIndex: 1
+        )
+        second.albumIdentifier = "second-album"
+        _ = try await repository.saveCharacters([first, second])
+        let deletionTracker = AlbumDeletionTracker()
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [],
+                albumDeletionTracker: deletionTracker
+            )
+        )
+        await store.reloadPersistedData()
+
+        await store.resetCharacterAlbums()
+
+        let deletedAlbumIdentifiers = await deletionTracker.identifiers
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(
+            deletedAlbumIdentifiers,
+            ["first-album", "second-album"]
+        )
+        XCTAssertTrue(snapshot.characters.isEmpty)
+    }
+
+    func testAlbumResetRestoresAlbumsWhenDatabaseResetFails()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let baseRepository = try ObjectBoxCharacterRepository(
+            directory: directory
+        )
+        var character = makeCharacter(
+            id: 0,
+            label: "Character",
+            embeddingIndex: 0
+        )
+        character.albumIdentifier = "character-album"
+        character = try await baseRepository.saveCharacters([character])[0]
+        let head = makeHead(
+            assetIdentifier: "character-asset",
+            embedding: basisEmbedding(at: 0)
+        )
+        try await baseRepository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        try await baseRepository.replaceCharacterAssignments([
+            head.id: character.id,
+        ])
+        let albumTracker = AlbumDeletionTracker()
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: ResetFailingCharacterRepository(
+                base: baseRepository
+            ),
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [head.assetIdentifier],
+                albumDeletionTracker: albumTracker
+            )
+        )
+        await store.reloadPersistedData()
+
+        await store.resetCharacterAlbums()
+
+        let snapshot = try await baseRepository.snapshot()
+        let deletedAlbumIdentifiers = await albumTracker.identifiers
+        let createdAlbumLabels = await albumTracker.createdLabels
+        let additions = await albumTracker.additions
+        XCTAssertEqual(deletedAlbumIdentifiers, ["character-album"])
+        XCTAssertEqual(createdAlbumLabels, ["Character"])
+        XCTAssertEqual(
+            additions["Character"],
+            [head.assetIdentifier]
+        )
+        XCTAssertEqual(snapshot.characters.count, 1)
+        XCTAssertEqual(snapshot.characters[0].albumIdentifier, "Character")
+        XCTAssertNotNil(store.errorMessage)
+    }
+
     func testRepositoryReusesPersistedPDQHashUntilPhotoChanges() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
@@ -1310,11 +1451,136 @@ private struct PDQRefreshTestClusteringService: ClusteringService {
     }
 }
 
+private struct ResetFailingCharacterRepository: CharacterRepository {
+    let base: ObjectBoxCharacterRepository
+
+    func snapshot(
+        unresolvedClusteringVersion: String
+    ) async throws -> PersistenceSnapshot {
+        try await base.snapshot(
+            unresolvedClusteringVersion: unresolvedClusteringVersion
+        )
+    }
+
+    func savePhoto(_ photo: PhotoAssetRecord) async throws {
+        try await base.savePhoto(photo)
+    }
+
+    func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) async throws {
+        try await base.replaceAnalyses(updates)
+    }
+
+    func replaceDuplicateImageGroups(
+        _ groups: [DuplicateImageGroup]
+    ) async throws {
+        try await base.replaceDuplicateImageGroups(groups)
+    }
+
+    func replaceUnresolvedClusters(
+        _ clusters: [ClusterResult],
+        persistenceVersion: String
+    ) async throws {
+        try await base.replaceUnresolvedClusters(
+            clusters,
+            persistenceVersion: persistenceVersion
+        )
+    }
+
+    func duplicateImageHashes(
+        for photos: [PhotoAssetRecord]
+    ) async throws -> [PDQPhotoHash] {
+        try await base.duplicateImageHashes(for: photos)
+    }
+
+    func saveDuplicateImageHashes(
+        _ records: [PDQPhotoHashRecord]
+    ) async throws {
+        try await base.saveDuplicateImageHashes(records)
+    }
+
+    func saveCharacters(
+        _ characters: [CharacterRecord]
+    ) async throws -> [CharacterRecord] {
+        try await base.saveCharacters(characters)
+    }
+
+    func importCharacterData(
+        _ archive: CharacterDataArchive,
+        mode: CharacterDataImportMode
+    ) async throws {
+        try await base.importCharacterData(archive, mode: mode)
+    }
+
+    func character(id: UInt64) async throws -> CharacterRecord? {
+        try await base.character(id: id)
+    }
+
+    func heads(characterID: UInt64) async throws -> [HeadDetection] {
+        try await base.heads(characterID: characterID)
+    }
+
+    func assetsNeedingProcessing(
+        _ photos: [PhotoAssetRecord]
+    ) async throws -> [PhotoAssetRecord] {
+        try await base.assetsNeedingProcessing(photos)
+    }
+
+    func removeAssets(
+        _ identifiers: Set<String>
+    ) async throws -> Set<UInt64> {
+        try await base.removeAssets(identifiers)
+    }
+
+    func deleteUnassignedHeads(_ identifiers: Set<UUID>) async throws {
+        try await base.deleteUnassignedHeads(identifiers)
+    }
+
+    func resetUnassignedAnalysis() async throws -> Int {
+        try await base.resetUnassignedAnalysis()
+    }
+
+    func deleteCharacter(_ id: UInt64) async throws {
+        try await base.deleteCharacter(id)
+    }
+
+    func nearestCharacters(
+        to embedding: [Float],
+        count: Int
+    ) async throws -> [(CharacterRecord, Float)] {
+        try await base.nearestCharacters(to: embedding, count: count)
+    }
+
+    func replaceCharacterAssignments(
+        _ assignments: [UUID: UInt64?]
+    ) async throws {
+        try await base.replaceCharacterAssignments(assignments)
+    }
+
+    func replaceUnresolvedGroupAssignments(
+        _ assignments: [UUID: UUID?]
+    ) async throws {
+        try await base.replaceUnresolvedGroupAssignments(assignments)
+    }
+
+    func syncCursor() async throws -> PhotoSyncCursor? {
+        try await base.syncCursor()
+    }
+
+    func saveSyncCursor(_ cursor: PhotoSyncCursor) async throws {
+        try await base.saveSyncCursor(cursor)
+    }
+
+    func resetAlbumDatabase(at cursor: PhotoSyncCursor) async throws {
+        throw AnalysisError.imageUnavailable
+    }
+}
+
 struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     let existingIdentifiers: Set<String>
     var access: PhotoLibraryAccess = .full
     var failsAddingAssets = false
     var cancelsDeletion = false
+    var albumDeletionTracker: AlbumDeletionTracker? = nil
 
     func authorizationStatus() async -> PhotoLibraryAccess { access }
     func requestFullAccess() async -> PhotoLibraryAccess { access }
@@ -1341,19 +1607,29 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     func createOrFetchAlbum(
         label: String,
         knownIdentifier: String?
-    ) async throws -> String { knownIdentifier ?? label }
+    ) async throws -> String {
+        if let knownIdentifier { return knownIdentifier }
+        await albumDeletionTracker?.recordCreation(label)
+        return label
+    }
 
     func renameAlbum(
         _ identifier: String,
         to label: String
     ) async throws {}
 
-    func deleteAlbum(_ identifier: String) async throws {}
+    func deleteAlbum(_ identifier: String) async throws {
+        await albumDeletionTracker?.record(identifier)
+    }
 
     func addAssets(
         _ assetIdentifiers: Set<String>,
         toAlbum identifier: String
     ) async throws {
+        await albumDeletionTracker?.recordAddition(
+            assetIdentifiers,
+            toAlbum: identifier
+        )
         if failsAddingAssets {
             throw AnalysisError.imageUnavailable
         }
@@ -1381,6 +1657,27 @@ struct DeletedAssetTestPhotoLibrary: PhotoLibraryService {
     ) async {}
 
     func stopObservingChanges() async {}
+}
+
+actor AlbumDeletionTracker {
+    private(set) var identifiers: Set<String> = []
+    private(set) var createdLabels: Set<String> = []
+    private(set) var additions: [String: Set<String>] = [:]
+
+    func record(_ identifier: String) {
+        identifiers.insert(identifier)
+    }
+
+    func recordCreation(_ label: String) {
+        createdLabels.insert(label)
+    }
+
+    func recordAddition(
+        _ assetIdentifiers: Set<String>,
+        toAlbum identifier: String
+    ) {
+        additions[identifier, default: []].formUnion(assetIdentifiers)
+    }
 }
 
 final class PDQHashCachingTestPhotoLibrary: PhotoLibraryService,

@@ -5,9 +5,11 @@ import UniformTypeIdentifiers
 
 struct AlbumSettingsView: View {
     let store: AppStore
-    let onReset: @MainActor () async -> Void
+    let onResetCharacterData: @MainActor () async -> Void
+    let onResetAlbums: @MainActor () async -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var isResetConfirmationPresented = false
+    @State private var isCharacterDataResetConfirmationPresented = false
+    @State private var isAlbumResetConfirmationPresented = false
     @State private var exportItem: CharacterDataTransferItem?
     @State private var isExporterPresented = false
     @State private var isImporterPresented = false
@@ -59,11 +61,26 @@ struct AlbumSettingsView: View {
                 Text("캐릭터의 이름과 특징 정보만 저장됩니다.")
             }
 
-            Section("앨범 관리") {
+            Section("초기화") {
                 Button(role: .destructive) {
-                    isResetConfirmationPresented = true
+                    isCharacterDataResetConfirmationPresented = true
                 } label: {
-                    Label("앱 초기화", systemImage: "trash")
+                    Label(
+                        "캐릭터 데이터 초기화",
+                        systemImage: "person.slash"
+                    )
+                    .foregroundStyle(.red)
+                }
+                .disabled(store.isBusy)
+
+                Button(role: .destructive) {
+                    isAlbumResetConfirmationPresented = true
+                } label: {
+                    Label(
+                        "앨범 초기화",
+                        systemImage: "rectangle.stack.slash"
+                    )
+                    .foregroundStyle(.red)
                 }
                 .disabled(store.isBusy)
             }
@@ -86,15 +103,26 @@ struct AlbumSettingsView: View {
             }
         }
         .alert(
-            "앱을 초기화할까요?",
-            isPresented: $isResetConfirmationPresented
+            "캐릭터 데이터를 초기화할까요?",
+            isPresented: $isCharacterDataResetConfirmationPresented
         ) {
             Button("취소", role: .cancel) {}
             Button("초기화", role: .destructive) {
-                Task { await onReset() }
+                Task { await onResetCharacterData() }
             }
         } message: {
             Text("원본 사진과 사진 앱의 앨범은 삭제되지 않습니다.")
+        }
+        .alert(
+            "앨범을 초기화할까요?",
+            isPresented: $isAlbumResetConfirmationPresented
+        ) {
+            Button("취소", role: .cancel) {}
+            Button("초기화", role: .destructive) {
+                Task { await onResetAlbums() }
+            }
+        } message: {
+            Text("캐릭터 데이터와 사진 앱의 캐릭터 앨범이 삭제됩니다. 원본 사진은 삭제되지 않습니다.")
         }
         .fileExporter(
             isPresented: $isExporterPresented,

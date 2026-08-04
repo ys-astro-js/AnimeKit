@@ -84,7 +84,8 @@ struct AlbumsView: View {
                 NavigationStack {
                     AlbumSettingsView(
                         store: store,
-                        onReset: resetAlbumDatabase
+                        onResetCharacterData: resetCharacterData,
+                        onResetAlbums: resetAlbums
                     )
                 }
                 .presentationDetents([.medium, .large])
@@ -259,8 +260,13 @@ struct AlbumsView: View {
     }
 
     @MainActor
-    private func resetAlbumDatabase() async {
-        await store.resetAlbumDatabase()
+    private func resetCharacterData() async {
+        await store.resetCharacterData()
+    }
+
+    @MainActor
+    private func resetAlbums() async {
+        await store.resetCharacterAlbums()
     }
 }
 

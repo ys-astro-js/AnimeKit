@@ -110,6 +110,7 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
     func createOrFetchAlbum(label: String, knownIdentifier: String?) async throws -> String
     func renameAlbum(_ identifier: String, to label: String) async throws
     func deleteAlbum(_ identifier: String) async throws
+    func deleteAlbums(_ identifiers: Set<String>) async throws
     func addAssets(_ assetIdentifiers: Set<String>, toAlbum identifier: String) async throws
     func removeAssets(_ assetIdentifiers: Set<String>, fromAlbum identifier: String) async throws
     func deleteAssets(_ assetIdentifiers: Set<String>) async throws
@@ -119,6 +120,12 @@ protocol PhotoLibraryService: PhotoThumbnailProviding {
 }
 
 extension PhotoLibraryService {
+    func deleteAlbums(_ identifiers: Set<String>) async throws {
+        for identifier in identifiers {
+            try await deleteAlbum(identifier)
+        }
+    }
+
     func pdqImage(for assetIdentifier: String) async throws -> UIImage {
         try await image(for: assetIdentifier)
     }
