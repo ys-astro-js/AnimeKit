@@ -1,6 +1,6 @@
 # Phase 0 기술 계약
 
-Phase 0는 Android 기능 구현 전에 모델·런타임 빌드·Gallery 동작의 계약을 고정하는 단계다. 현재 Android 앱은 화면 골격만 있으며 ML 추론, 분석 파이프라인, Gallery 동기화 구현이 없으므로 해당 런타임 동작을 이 단계의 검증 대상으로 간주하지 않는다.
+Phase 0는 Android 기능 구현 전에 모델·런타임 빌드·내부 분류의 계약을 고정하는 단계다. 현재 Android 앱은 화면 골격만 있으며 ML 추론과 분석 파이프라인 구현이 없으므로 해당 런타임 동작을 이 단계의 검증 대상으로 간주하지 않는다.
 
 ## 현재 상태
 
@@ -9,7 +9,7 @@ Phase 0는 Android 기능 구현 전에 모델·런타임 빌드·Gallery 동작
 | 모델 해시·입출력·dtype | 완료 | `model-contract.json`, `verify_model_contract.py` |
 | iOS 알고리즘 경계 계약 | 완료 | `golden/algorithm-contract.json` |
 | QNN 빌드 잠금 | 완료 | `qnn-build.lock`, `qnn-aar-build-settings.json` |
-| Gallery 관리 사본 계약 | 완료 | `ADR-0001-gallery-managed-copies.md` |
+| 내부 캐릭터 분류 계약 | 완료 | `ADR-0002-internal-character-classification.md` |
 | 라이선스 검토 | 완료 | `LICENSE_DISTRIBUTION_DECISION.md`; 공개 배포 차단 |
 
 ## 모델 계약 검증
@@ -44,8 +44,8 @@ export ANDROID_HOME=/absolute/path/to/android-sdk
 
 1. `verify_model_contract.py --require-onnx`가 세 모델의 바이트와 graph 계약을 검증한다.
 2. ORT·QAIRT·NDK·ABI와 AAR 빌드 옵션이 잠금 파일에 고정된다.
-3. Android ML·Gallery 구현이 따라야 할 알고리즘 허용 기준과 관리 사본 정책이 문서화된다.
+3. Android ML·내부 분류 구현이 따라야 할 알고리즘 허용 기준과 단일 원본 정책이 문서화된다.
 4. 모델·PDQ·런타임의 배포 가능 여부가 판정된다.
 5. `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `assembleDebugAndroidTest`가 통과한다.
 
-이 종료 조건은 아직 존재하지 않는 ML 추론이나 Gallery 동기화 기능이 동작한다고 증명하지 않는다. 해당 기능은 Phase 3과 Phase 4에서 구현한 뒤 그 코드에 대한 자동화 테스트로 검증한다.
+이 종료 조건은 아직 존재하지 않는 ML 추론이나 분석 파이프라인이 동작한다고 증명하지 않는다. 해당 기능은 Phase 3과 Phase 4에서 구현한 뒤 그 코드에 대한 자동화 테스트로 검증한다.

@@ -21,6 +21,7 @@ ios/AnimeAlbum/Resources/Models/*.onnx
 # Android build output and local configuration
 android/.gradle/
 android/.idea/
+android/.kotlin/
 android/local.properties
 android/**/build/
 android/captures/

@@ -134,15 +134,10 @@ class AndroidMediaSourceRepository(
         origin: PhotoOrigin,
         cursor: com.stratocanvas.animekit.core.domain.SyncCursor?,
     ): List<PhotoAsset> {
-        val pathExclusion = MediaStorePathPolicy.exclusion(Build.VERSION.SDK_INT)
-        val selection = buildList {
-            add(pathExclusion.selection)
-            if (cursor != null) add("${MediaStore.MediaColumns.DATE_ADDED} >= ?")
-        }.joinToString(" AND ")
-        val selectionArgs = buildList {
-            add(pathExclusion.argument)
-            if (cursor != null) add((cursor.timestampMillis / MILLIS_PER_SECOND).toString())
-        }.toTypedArray()
+        val selection = cursor?.let { "${MediaStore.MediaColumns.DATE_ADDED} >= ?" }
+        val selectionArgs = cursor?.let {
+            arrayOf((it.timestampMillis / MILLIS_PER_SECOND).toString())
+        }
 
         return resolver.query(
             collection,

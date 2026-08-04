@@ -13,7 +13,9 @@ This directory contains the native Android application. Phase 2 adds the persist
 
 Feature modules expose screens and event callbacks. The app module owns route mapping and launches `PickMultipleVisualMedia(ImageOnly)`. It does not request photo permissions automatically; the permission request contract is available for the Phase 5 UI. Picker-only imports remain available when library permission is denied.
 
-The media coordinator establishes a first-run timestamp baseline, discovers only newer MediaStore images under full access, imports every system-selected item under Android 14+ partial access, and always excludes `Pictures/AnimeKit/` managed copies. App start, resume, and MediaStore observer events use the same serialized reconciliation path. Missing or revoked originals remain in Room with an availability state and can recover after access is restored.
+The media coordinator establishes a first-run timestamp baseline, discovers only newer MediaStore images under full access, and imports every system-selected item under Android 14+ partial access. MediaStore queries are limited only by the current access scope and sync cursor. App start, resume, and MediaStore observer events use the same serialized reconciliation path. Missing or revoked originals remain in Room with an availability state and can recover after access is restored.
+
+AnimeKit keeps one `PhotoAsset` per original and classifies it internally through each detected head's character relationship. A photo can belong to multiple characters, while character photo lists must de-duplicate by photo ID. Classification never copies or moves media files; only an explicit original-delete action uses the system approval flow.
 
 ## Requirements
 

@@ -8,7 +8,7 @@ Phase 2 구현은 빌드와 현재 자동 테스트를 통과했지만, 완료 �
 
 - `AndroidMediaSourceRepository.resolvePickerUri()`는 Picker URI에서 `_id`와 `volume_name`을 읽어 MediaStore identity를 만들려고 한다.
 - Android Photo Picker URI가 조회할 수 있는 열은 `MediaStore.PickerMediaColumns`로 제한되므로 이 identity는 실제 Picker 경로에서 만들어지지 않는다.
-- 이미 MediaStore로 발견된 사진을 Picker에서 다시 선택하면 `media:*` 행과 `picker:*` 행이 함께 남아 중복 표시, 중복 분석, Gallery 사본 중복으로 이어질 수 있다.
+- 이미 MediaStore로 발견된 사진을 Picker에서 다시 선택하면 `media:*` 행과 `picker:*` 행이 함께 남아 동일 원본의 중복 표시와 중복 분석으로 이어질 수 있다.
 - Picker URI와 MediaStore URI가 달라도 동일 로컬 사진을 하나의 `PhotoAsset`으로 합칠 수 있는 명시적 identity 전략이 필요하다. CloudMediaProvider 항목은 MediaStore 항목으로 임의 병합하지 않는다.
 
 검증 조건:

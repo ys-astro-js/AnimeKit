@@ -30,25 +30,11 @@ internal object DatabaseConverters {
         PhotoProcessingState.valueOf(value)
 
     @ColumnTypeConverter
-    fun managedCopyStateToString(value: ManagedCopyState): String = value.name
-
-    @ColumnTypeConverter
-    fun stringToManagedCopyState(value: String): ManagedCopyState =
-        ManagedCopyState.valueOf(value)
-
-    @ColumnTypeConverter
     fun analysisRunStateToString(value: AnalysisRunState): String = value.name
 
     @ColumnTypeConverter
     fun stringToAnalysisRunState(value: String): AnalysisRunState =
         AnalysisRunState.valueOf(value)
-
-    @ColumnTypeConverter
-    fun outboxOperationToString(value: GalleryOutboxOperation): String = value.name
-
-    @ColumnTypeConverter
-    fun stringToOutboxOperation(value: String): GalleryOutboxOperation =
-        GalleryOutboxOperation.valueOf(value)
 
     @ColumnTypeConverter
     fun stringSetToBlob(values: Set<String>): ByteArray {

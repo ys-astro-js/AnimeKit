@@ -42,7 +42,6 @@ internal data class CharacterEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val normalizedName: String,
-    val managedAlbumRelativePath: String?,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
 )
@@ -146,44 +145,6 @@ internal data class DuplicateGroupEntity(
     val isRecommendedKeeper: Boolean,
 )
 
-internal enum class ManagedCopyState {
-    Pending,
-    Available,
-    Failed,
-}
-
-@Entity(
-    tableName = "managed_album_copies",
-    foreignKeys = [
-        ForeignKey(
-            entity = CharacterEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["characterId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-        ForeignKey(
-            entity = PhotoAssetEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["photoId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-    ],
-    indices = [
-        Index(value = ["characterId", "photoId"], unique = true),
-        Index(value = ["photoId"]),
-        Index(value = ["contentUri"], unique = true),
-    ],
-)
-internal data class ManagedAlbumCopyEntity(
-    @PrimaryKey val id: String,
-    val characterId: Long,
-    val photoId: String,
-    val contentUri: String,
-    val relativePath: String,
-    val state: ManagedCopyState,
-    val lastError: String?,
-)
-
 internal enum class AnalysisRunState {
     Queued,
     Running,
@@ -205,45 +166,4 @@ internal data class AnalysisRunEntity(
     val processedPhotos: Int,
     val failedPhotos: Int,
     val lastError: String?,
-)
-
-internal enum class GalleryOutboxOperation {
-    Copy,
-    Move,
-    Delete,
-}
-
-@Entity(
-    tableName = "gallery_sync_outbox",
-    foreignKeys = [
-        ForeignKey(
-            entity = PhotoAssetEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["photoId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-        ForeignKey(
-            entity = CharacterEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["characterId"],
-            onDelete = ForeignKey.SET_NULL,
-        ),
-    ],
-    indices = [
-        Index(value = ["dedupeKey"], unique = true),
-        Index(value = ["createdAtMillis"]),
-        Index(value = ["photoId"]),
-        Index(value = ["characterId"]),
-    ],
-)
-internal data class GallerySyncOutboxEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val dedupeKey: String,
-    val operation: GalleryOutboxOperation,
-    val photoId: String,
-    val characterId: Long?,
-    val targetRelativePath: String?,
-    val attempts: Int,
-    val lastError: String?,
-    val createdAtMillis: Long,
 )
