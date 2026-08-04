@@ -1,148 +1,88 @@
 package com.stratocanvas.animekit.core.database
 
-import androidx.room3.Entity
-import androidx.room3.ForeignKey
-import androidx.room3.Index
-import androidx.room3.PrimaryKey
-import com.stratocanvas.animekit.core.domain.PhotoAvailability
-import com.stratocanvas.animekit.core.domain.PhotoOrigin
-import com.stratocanvas.animekit.core.domain.PhotoProcessingState
+import io.objectbox.annotation.Entity
+import io.objectbox.annotation.HnswIndex
+import io.objectbox.annotation.Id
+import io.objectbox.annotation.Index
+import io.objectbox.annotation.Unique
+import io.objectbox.annotation.VectorDistanceType
 
-@Entity(
-    tableName = "photo_assets",
-    indices = [
-        Index(value = ["contentUri"], unique = true),
-        Index(value = ["mediaStoreVolume", "mediaStoreId"], unique = true),
-        Index(value = ["dateAddedMillis", "id"]),
-        Index(value = ["availability"]),
-    ],
-)
+@Entity
 internal data class PhotoAssetEntity(
-    @PrimaryKey val id: String,
-    val contentUri: String,
-    val origin: PhotoOrigin,
-    val mediaStoreVolume: String?,
-    val mediaStoreId: Long?,
-    val displayName: String?,
-    val mimeType: String?,
-    val width: Int?,
-    val height: Int?,
-    val sizeBytes: Long?,
-    val dateAddedMillis: Long,
-    val dateModifiedMillis: Long?,
-    val processingState: PhotoProcessingState,
-    val availability: PhotoAvailability,
+    @Id var objectBoxId: Long = 0,
+    @Unique var assetIdentifier: String = "",
+    @Unique var contentUri: String = "",
+    @Index var mediaStoreVolume: String? = null,
+    @Index var mediaStoreId: Long? = null,
+    var originRaw: String = "",
+    var displayName: String? = null,
+    var mimeType: String? = null,
+    var width: Int? = null,
+    var height: Int? = null,
+    var sizeBytes: Long? = null,
+    @Index var dateAddedMillis: Long = 0,
+    var dateModifiedMillis: Long? = null,
+    var processingStateRaw: String = "",
+    @Index var availabilityRaw: String = "",
 )
 
-@Entity(
-    tableName = "characters",
-    indices = [Index(value = ["normalizedName"], unique = true)],
-)
-internal data class CharacterEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String,
-    val normalizedName: String,
-    val createdAtMillis: Long,
-    val updatedAtMillis: Long,
-)
-
-@Entity(
-    tableName = "detected_heads",
-    foreignKeys = [
-        ForeignKey(
-            entity = PhotoAssetEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["photoId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-        ForeignKey(
-            entity = CharacterEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["characterId"],
-            onDelete = ForeignKey.SET_NULL,
-        ),
-    ],
-    indices = [Index("photoId"), Index("characterId")],
-)
+@Entity
 internal data class DetectedHeadEntity(
-    @PrimaryKey val id: String,
-    val photoId: String,
-    val characterId: Long?,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-    val confidence: Float,
-    val embedding: ByteArray,
-) {
-    override fun equals(other: Any?): Boolean =
-        other is DetectedHeadEntity &&
-            id == other.id &&
-            photoId == other.photoId &&
-            characterId == other.characterId &&
-            left == other.left &&
-            top == other.top &&
-            right == other.right &&
-            bottom == other.bottom &&
-            confidence == other.confidence &&
-            embedding.contentEquals(other.embedding)
+    @Id var objectBoxId: Long = 0,
+    @Unique var uuid: String = "",
+    @Index var assetIdentifier: String = "",
+    @Index var characterId: Long = 0,
+    var left: Float = 0f,
+    var top: Float = 0f,
+    var right: Float = 0f,
+    var bottom: Float = 0f,
+    var confidence: Float = 0f,
+    var embedding: FloatArray? = null,
+    var unresolvedGroupUuid: String? = null,
+)
 
-    override fun hashCode(): Int = 31 * id.hashCode() + embedding.contentHashCode()
-}
+@Entity
+internal data class CharacterEntity(
+    @Id var id: Long = 0,
+    var label: String = "",
+    @Unique var normalizedName: String = "",
+    var representativeAssetIdentifier: String = "",
+    var representativeHeadUuid: String = "",
+    var albumIdentifier: String? = null,
+    @HnswIndex(
+        dimensions = HNSW_EMBEDDING_DIMENSION,
+        neighborsPerNode = 30,
+        indexingSearchCount = 200,
+        distanceType = VectorDistanceType.COSINE,
+        vectorCacheHintSizeKB = 16_384,
+    )
+    var mergedEmbedding: FloatArray? = null,
+    var createdAtMillis: Long = 0,
+    var updatedAtMillis: Long = 0,
+)
 
-@Entity(tableName = "sync_cursor")
+@Entity
 internal data class SyncCursorEntity(
-    @PrimaryKey val singletonId: Int = SINGLETON_ID,
-    val timestampMillis: Long,
-    val processedIdsAtTimestamp: Set<String>,
-) {
-    companion object {
-        const val SINGLETON_ID = 1
-    }
-}
-
-@Entity(
-    tableName = "duplicate_hashes",
-    foreignKeys = [
-        ForeignKey(
-            entity = PhotoAssetEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["photoId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-    ],
+    @Id var objectBoxId: Long = 0,
+    var timestampMillis: Long = 0,
+    var processedIdentifiersAtTimestamp: String? = null,
 )
+
+@Entity
 internal data class DuplicateHashEntity(
-    @PrimaryKey val photoId: String,
-    val pdqHash: ByteArray,
-    val quality: Int,
-) {
-    override fun equals(other: Any?): Boolean =
-        other is DuplicateHashEntity &&
-            photoId == other.photoId &&
-            pdqHash.contentEquals(other.pdqHash) &&
-            quality == other.quality
-
-    override fun hashCode(): Int = 31 * photoId.hashCode() + pdqHash.contentHashCode()
-}
-
-@Entity(
-    tableName = "duplicate_groups",
-    primaryKeys = ["groupId", "photoId"],
-    foreignKeys = [
-        ForeignKey(
-            entity = PhotoAssetEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["photoId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-    ],
-    indices = [Index("photoId")],
+    @Id var objectBoxId: Long = 0,
+    @Unique var assetIdentifier: String = "",
+    var pdqHash: ByteArray? = null,
+    var quality: Int = 0,
 )
+
+@Entity
 internal data class DuplicateGroupEntity(
-    val groupId: String,
-    val photoId: String,
-    val isRecommendedKeeper: Boolean,
+    @Id var objectBoxId: Long = 0,
+    @Unique var membershipIdentifier: String = "",
+    @Index var groupIdentifier: String = "",
+    @Index var assetIdentifier: String = "",
+    var isRecommendedKeeper: Boolean = false,
 )
 
 internal enum class AnalysisRunState {
@@ -153,17 +93,18 @@ internal enum class AnalysisRunState {
     Cancelled,
 }
 
-@Entity(
-    tableName = "analysis_runs",
-    indices = [Index("state")],
-)
+@Entity
 internal data class AnalysisRunEntity(
-    @PrimaryKey val id: String,
-    val state: AnalysisRunState,
-    val startedAtMillis: Long?,
-    val finishedAtMillis: Long?,
-    val totalPhotos: Int,
-    val processedPhotos: Int,
-    val failedPhotos: Int,
-    val lastError: String?,
+    @Id var objectBoxId: Long = 0,
+    @Unique var runIdentifier: String = "",
+    @Index var stateRaw: String = "",
+    var startedAtMillis: Long? = null,
+    var finishedAtMillis: Long? = null,
+    var totalPhotos: Int = 0,
+    var processedPhotos: Int = 0,
+    var failedPhotos: Int = 0,
+    var lastError: String? = null,
 )
+
+internal const val EMBEDDING_DIMENSION = 768
+private const val HNSW_EMBEDDING_DIMENSION = 768L

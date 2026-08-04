@@ -1,7 +1,6 @@
 package com.stratocanvas.animekit.core.database
 
-import androidx.room3.Room
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -11,15 +10,23 @@ import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
+import io.objectbox.BoxStore
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,70 +36,105 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class AnimeKitDatabaseTest {
+class ObjectBoxAnimeKitRepositoryTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    private lateinit var database: AnimeKitDatabase
-    private lateinit var dao: AnimeKitDao
+    private lateinit var storeDirectory: File
+    private lateinit var store: BoxStore
+    private lateinit var repository: ObjectBoxAnimeKitRepository
 
     @Before
-    fun createDatabase() {
-        database = Room.inMemoryDatabaseBuilder<AnimeKitDatabase>()
-            .setDriver(BundledSQLiteDriver())
-            .build()
-        dao = database.animeKitDao()
+    fun createStore() {
+        storeDirectory = temporaryFolder.newFolder("active-store")
+        store = openStore(storeDirectory)
+        repository = ObjectBoxAnimeKitRepository(store)
     }
 
     @After
-    fun closeDatabase() {
-        database.close()
+    fun closeStore() {
+        store.close()
     }
 
     @Test
     fun photoFlowAndIdentityLookupsExposeUpserts() = runBlocking {
         val photo = photo(id = "media:external:1", mediaStoreId = 1)
 
-        dao.upsertPhotoEntities(listOf(photo))
+        repository.upsertPhotos(listOf(photo))
 
-        assertEquals(listOf(photo), dao.observePhotos().first())
-        assertEquals(photo, dao.findByMediaStoreIdentity("external", 1))
-        assertEquals(photo, dao.findByContentUri(photo.contentUri))
+        assertEquals(listOf(photo), repository.photos.first())
+        assertEquals(photo, repository.findByMediaStoreIdentity("external", 1))
+        assertEquals(photo, repository.findByContentUri(photo.contentUri))
     }
 
     @Test
-    fun repeatedPhotoAndCursorUpsertsUpdateExistingRows() = runBlocking {
+    fun photoFlowKeepsLatestStateWhileCollectorIsBusy() = runBlocking {
+        val initialObserved = CompletableDeferred<Unit>()
+        val resumeCollector = CompletableDeferred<Unit>()
+        val latestObserved = CompletableDeferred<PhotoAsset>()
+        val basePhoto = photo(id = "media:external:1", mediaStoreId = 1)
+        val latestPhoto = basePhoto.copy(displayName = "update-$FLOW_UPDATE_COUNT.jpg")
+        val collection = launch {
+            repository.photos.collect { photos ->
+                if (photos.isEmpty()) {
+                    initialObserved.complete(Unit)
+                    resumeCollector.await()
+                } else if (photos.single() == latestPhoto) {
+                    latestObserved.complete(photos.single())
+                }
+            }
+        }
+        initialObserved.await()
+
+        repeat(FLOW_UPDATE_COUNT) { index ->
+            val updateNumber = index + 1
+            repository.upsertPhotos(
+                listOf(basePhoto.copy(displayName = "update-$updateNumber.jpg")),
+            )
+            delay(FLOW_UPDATE_INTERVAL_MILLIS)
+        }
+        resumeCollector.complete(Unit)
+
+        assertEquals(latestPhoto, withTimeout(FLOW_RESULT_TIMEOUT_MILLIS) {
+            latestObserved.await()
+        })
+        collection.cancelAndJoin()
+    }
+
+    @Test
+    fun repeatedPhotoAndCursorUpsertsUpdateExistingObjects() = runBlocking {
         val original = photo(id = "media:external:1", mediaStoreId = 1)
-        dao.upsertPhotosAndAdvanceCursor(
+        repository.upsertPhotosAndAdvanceCursor(
             photos = listOf(original),
-            cursor = SyncCursorEntity(
-                timestampMillis = 1_000,
-                processedIdsAtTimestamp = setOf(original.id),
-            ),
+            cursor = SyncCursor(1_000, setOf(original.id)),
         )
         val updated = original.copy(
             origin = PhotoOrigin.PhotoPicker,
             contentUri = "content://media/picker/0/local/media/1",
         )
-        val updatedCursor = SyncCursorEntity(
-            timestampMillis = 2_000,
-            processedIdsAtTimestamp = setOf(updated.id),
-        )
+        val updatedCursor = SyncCursor(2_000, setOf(updated.id))
 
-        dao.upsertPhotosAndAdvanceCursor(listOf(updated), updatedCursor)
+        repository.upsertPhotosAndAdvanceCursor(listOf(updated), updatedCursor)
 
-        assertEquals(updated, dao.findByMediaStoreIdentity("external", 1))
-        assertEquals(updatedCursor, dao.syncCursor())
+        assertEquals(updated, repository.findByMediaStoreIdentity("external", 1))
+        assertEquals(updatedCursor, repository.snapshot().syncCursor)
     }
 
     @Test
-    fun photoAndCursorRollbackTogetherWhenUniqueConstraintFails() = runBlocking {
+    fun repeatedPhotoInSingleUpsertUsesLastValue() = runBlocking {
         val original = photo(id = "media:external:1", mediaStoreId = 1)
-        val originalCursor = SyncCursorEntity(
-            timestampMillis = 1_000,
-            processedIdsAtTimestamp = setOf(original.id),
-        )
-        dao.upsertPhotosAndAdvanceCursor(listOf(original), originalCursor)
+        val updated = original.copy(displayName = "updated.jpg")
+
+        repository.upsertPhotos(listOf(original, updated))
+
+        assertEquals(listOf(updated), repository.snapshot().photos)
+    }
+
+    @Test
+    fun photoAndCursorRollbackTogetherWhenUniqueIdentityFails() = runBlocking {
+        val original = photo(id = "media:external:1", mediaStoreId = 1)
+        val originalCursor = SyncCursor(1_000, setOf(original.id))
+        repository.upsertPhotosAndAdvanceCursor(listOf(original), originalCursor)
         val conflicting = photo(
             id = "media:external:2",
             mediaStoreId = 2,
@@ -100,26 +142,50 @@ class AnimeKitDatabaseTest {
         )
 
         val failure = runCatching {
-            dao.upsertPhotosAndAdvanceCursor(
+            repository.upsertPhotosAndAdvanceCursor(
                 photos = listOf(conflicting),
-                cursor = SyncCursorEntity(
-                    timestampMillis = 2_000,
-                    processedIdsAtTimestamp = setOf(conflicting.id),
-                ),
+                cursor = SyncCursor(2_000, setOf(conflicting.id)),
             )
         }.exceptionOrNull()
 
         assertNotNull(failure)
-        assertEquals(originalCursor, dao.syncCursor())
-        assertNull(dao.findByMediaStoreIdentity("external", 2))
+        assertEquals(originalCursor, repository.snapshot().syncCursor)
+        assertNull(repository.findByMediaStoreIdentity("external", 2))
     }
 
     @Test
-    fun analysisReplacementRollsBackDeletedHeadsAndState() = runBlocking {
+    fun photoBatchAndCursorRollbackTogetherWhenMediaStoreIdentityConflicts() = runBlocking {
+        val originalCursor = SyncCursor(1_000, emptySet())
+        repository.initializeSyncCursor(originalCursor)
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val conflicting = photo(
+            id = "picker:conflicting",
+            mediaStoreId = 1,
+            contentUri = "content://media/picker/0/local/media/1",
+        )
+
+        val failure = runCatching {
+            repository.upsertPhotosAndAdvanceCursor(
+                photos = listOf(first, conflicting),
+                cursor = SyncCursor(2_000, setOf(first.id, conflicting.id)),
+            )
+        }.exceptionOrNull()
+
+        assertNotNull(failure)
+        assertEquals(emptyList<PhotoAsset>(), repository.snapshot().photos)
+        assertEquals(originalCursor, repository.snapshot().syncCursor)
+    }
+
+    @Test
+    fun analysisReplacementRollsBackHeadsAndStateForUnknownCharacter() = runBlocking {
         val photo = photo(id = "media:external:1", mediaStoreId = 1)
         val originalHead = head(id = "head-1", photoId = photo.id)
-        dao.upsertPhotoEntities(listOf(photo))
-        dao.replacePhotoAnalysis(photo.id, PhotoProcessingState.Processed, listOf(originalHead))
+        repository.upsertPhotos(listOf(photo))
+        repository.replacePhotoAnalysis(
+            photo.id,
+            PhotoProcessingState.Processed,
+            listOf(originalHead),
+        )
         val invalidHead = head(
             id = "head-2",
             photoId = photo.id,
@@ -127,7 +193,7 @@ class AnimeKitDatabaseTest {
         )
 
         val failure = runCatching {
-            dao.replacePhotoAnalysis(
+            repository.replacePhotoAnalysis(
                 photo.id,
                 PhotoProcessingState.Failed,
                 listOf(invalidHead),
@@ -135,47 +201,64 @@ class AnimeKitDatabaseTest {
         }.exceptionOrNull()
 
         assertNotNull(failure)
-        assertEquals(listOf(originalHead), dao.headsForPhoto(photo.id))
+        assertEquals(listOf(originalHead), repository.headsForPhoto(photo.id))
         assertEquals(
             PhotoProcessingState.Processed,
-            dao.findByContentUri(photo.contentUri)?.processingState,
+            repository.findByContentUri(photo.contentUri)?.processingState,
         )
     }
 
     @Test
-    fun fileDatabaseRestoresPhotoAndCursorAfterReopen() = runBlocking {
-        val databaseFile = temporaryFolder.root.resolve("restore.db")
-        val firstDatabase = Room.databaseBuilder<AnimeKitDatabase>(databaseFile.absolutePath)
-            .setDriver(BundledSQLiteDriver())
-            .build()
+    fun objectBoxStoreRestoresPhotoAndCursorAfterReopen() = runBlocking {
+        val directory = temporaryFolder.newFolder("restore-store")
         val photo = photo(id = "media:external:9", mediaStoreId = 9)
-        val cursor = SyncCursorEntity(
-            timestampMillis = 9_000,
-            processedIdsAtTimestamp = setOf(photo.id),
-        )
-        firstDatabase.animeKitDao().upsertPhotosAndAdvanceCursor(listOf(photo), cursor)
-        firstDatabase.close()
+        val cursor = SyncCursor(9_000, setOf(photo.id))
+        val firstStore = openStore(directory)
+        val firstRepository = ObjectBoxAnimeKitRepository(firstStore)
+        firstRepository.upsertPhotosAndAdvanceCursor(listOf(photo), cursor)
+        firstStore.close()
 
-        val reopenedDatabase = Room.databaseBuilder<AnimeKitDatabase>(databaseFile.absolutePath)
-            .setDriver(BundledSQLiteDriver())
-            .build()
+        val reopenedStore = openStore(directory)
+        val reopenedRepository = ObjectBoxAnimeKitRepository(reopenedStore)
 
-        assertEquals(listOf(photo), reopenedDatabase.animeKitDao().allPhotos())
-        assertEquals(cursor, reopenedDatabase.animeKitDao().syncCursor())
-        reopenedDatabase.close()
+        assertEquals(listOf(photo), reopenedRepository.snapshot().photos)
+        assertEquals(cursor, reopenedRepository.snapshot().syncCursor)
+        reopenedStore.close()
     }
 
     @Test
-    fun fileDatabaseAndCoordinatorRestoreAllPhotoAccessStates() = runBlocking {
+    fun characterEmbeddingUsesIosCompatibleCosineHnswIndex() {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        characterBox.put(
+            listOf(
+                character("near", basisEmbedding(0)),
+                character("far", basisEmbedding(1)),
+            ),
+        )
+        val query = characterBox.query(
+            CharacterEntity_.mergedEmbedding.nearestNeighbors(basisEmbedding(0), 2),
+        ).build()
+
+        val results = try {
+            query.findWithScores()
+        } finally {
+            query.close()
+        }
+
+        assertEquals("near", results.first().get().label)
+    }
+
+    @Test
+    fun objectBoxStoreAndCoordinatorRestoreAllPhotoAccessStates() = runBlocking {
         verifyCoordinatorRestart(
             name = "full",
             source = RestartMediaSource(
                 access = PhotoLibraryAccess.Full,
                 media = listOf(domainPhoto("full", 11_000)),
             ),
-            prepare = { repository ->
+            prepare = { persistedRepository ->
                 val photo = domainPhoto("full", 11_000)
-                repository.upsertPhotosAndAdvanceCursor(
+                persistedRepository.upsertPhotosAndAdvanceCursor(
                     photos = listOf(photo),
                     cursor = SyncCursor(11_000, setOf(photo.id)),
                 )
@@ -195,8 +278,8 @@ class AnimeKitDatabaseTest {
         verifyCoordinatorRestart(
             name = "denied",
             source = RestartMediaSource(access = PhotoLibraryAccess.Denied),
-            prepare = { repository ->
-                repository.upsertPhotos(listOf(domainPhoto("denied", 1_000)))
+            prepare = { persistedRepository ->
+                persistedRepository.upsertPhotos(listOf(domainPhoto("denied", 1_000)))
             },
             expectedAvailability = PhotoAvailability.PermissionRevoked,
         )
@@ -214,15 +297,13 @@ class AnimeKitDatabaseTest {
     private suspend fun verifyCoordinatorRestart(
         name: String,
         source: RestartMediaSource,
-        prepare: suspend (RoomAnimeKitRepository) -> Unit = {},
+        prepare: suspend (ObjectBoxAnimeKitRepository) -> Unit = {},
         importPicker: Boolean = false,
         expectedAvailability: PhotoAvailability,
     ) {
-        val databaseFile = temporaryFolder.root.resolve("$name.db")
-        val firstDatabase = Room.databaseBuilder<AnimeKitDatabase>(databaseFile.absolutePath)
-            .setDriver(BundledSQLiteDriver())
-            .build()
-        val firstRepository = RoomAnimeKitRepository(firstDatabase.animeKitDao())
+        val directory = temporaryFolder.newFolder("$name-store")
+        val firstStore = openStore(directory)
+        val firstRepository = ObjectBoxAnimeKitRepository(firstStore)
         prepare(firstRepository)
         val firstCoordinator = MediaLibraryCoordinator(firstRepository, source, RESTART_CLOCK)
         if (importPicker) {
@@ -231,20 +312,22 @@ class AnimeKitDatabaseTest {
             runCatching { firstCoordinator.refresh() }
                 .getOrElse { error -> throw AssertionError("$name refresh failed", error) }
         }
-        firstDatabase.close()
+        firstStore.close()
 
-        val reopenedDatabase = Room.databaseBuilder<AnimeKitDatabase>(databaseFile.absolutePath)
-            .setDriver(BundledSQLiteDriver())
-            .build()
-        val restoredRepository = RoomAnimeKitRepository(reopenedDatabase.animeKitDao())
+        val reopenedStore = openStore(directory)
+        val restoredRepository = ObjectBoxAnimeKitRepository(reopenedStore)
         runCatching {
             MediaLibraryCoordinator(restoredRepository, source, RESTART_CLOCK).refresh()
         }.getOrElse { error -> throw AssertionError("$name restart refresh failed", error) }
 
         val restored = restoredRepository.snapshot().photos.single()
         assertEquals(expectedAvailability, restored.availability)
-        reopenedDatabase.close()
+        reopenedStore.close()
     }
+
+    private fun openStore(directory: File): BoxStore = MyObjectBox.builder()
+        .directory(directory)
+        .build()
 
     private fun domainPhoto(id: String, dateAddedMillis: Long) = PhotoAsset(
         id = id,
@@ -265,7 +348,7 @@ class AnimeKitDatabaseTest {
         id: String,
         mediaStoreId: Long,
         contentUri: String = "content://media/external/images/media/$mediaStoreId",
-    ) = PhotoAssetEntity(
+    ) = PhotoAsset(
         id = id,
         contentUri = contentUri,
         origin = PhotoOrigin.MediaStore,
@@ -278,15 +361,13 @@ class AnimeKitDatabaseTest {
         sizeBytes = 1_000,
         dateAddedMillis = 1_000,
         dateModifiedMillis = 1_000,
-        processingState = PhotoProcessingState.Pending,
-        availability = PhotoAvailability.Available,
     )
 
     private fun head(
         id: String,
         photoId: String,
         characterId: Long? = null,
-    ) = DetectedHeadEntity(
+    ) = DetectedHead(
         id = id,
         photoId = photoId,
         characterId = characterId,
@@ -295,10 +376,25 @@ class AnimeKitDatabaseTest {
         right = 0.9f,
         bottom = 0.9f,
         confidence = 0.8f,
-        embedding = DatabaseConverters.floatsToBlob(List(768) { 0.5f }),
+        embedding = List(EMBEDDING_DIMENSION) { 0.5f },
     )
 
+    private fun character(label: String, embedding: FloatArray) = CharacterEntity(
+        label = label,
+        normalizedName = label,
+        representativeAssetIdentifier = "photo-$label",
+        representativeHeadUuid = "head-$label",
+        mergedEmbedding = embedding,
+    )
+
+    private fun basisEmbedding(index: Int): FloatArray = FloatArray(EMBEDDING_DIMENSION).apply {
+        this[index] = 1f
+    }
+
     private companion object {
+        const val FLOW_UPDATE_COUNT = 70
+        const val FLOW_UPDATE_INTERVAL_MILLIS = 25L
+        const val FLOW_RESULT_TIMEOUT_MILLIS = 1_000L
         val RESTART_CLOCK: Clock = Clock.fixed(
             Instant.ofEpochMilli(10_000),
             ZoneOffset.UTC,

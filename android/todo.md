@@ -20,12 +20,12 @@
 
 ### Phase 2 — 데이터 및 사진 접근
 
-- [x] Room3 schema, DAO, repository, 트랜잭션, schema export와 migration 테스트를 구현한다.
+- [x] ObjectBox entity, repository, 트랜잭션, 생성 schema와 store 재시작 테스트를 구현한다.
 - [x] API 수준별 사진 권한, 선택 접근, Photo Picker, MediaStore cursor와 ContentObserver를 구현한다.
 - [x] Coil 기반 thumbnail 로딩과 원본 URI 유실·권한 취소 처리를 추가한다.
-- [x] 기존 Gallery 전용 Room 스키마와 MediaStore 경로 제외 필터를 제거한다.
-- [ ] [`phase2-follow-up.md`](phase2-follow-up.md)의 결함을 수정하고 회귀 테스트를 추가한다.
-- [ ] 종료 조건: 전체·부분·거부·Picker-only 상태에서 재시작 후 동일한 라이브러리 상태가 복원된다.
+- [x] 기존 Gallery 전용 저장 모델과 MediaStore 경로 제외 필터를 제거한다.
+- [x] [`phase2-follow-up.md`](phase2-follow-up.md)의 결함을 수정하고 회귀 테스트를 추가한다.
+- [x] 종료 조건: 전체·부분·거부·Picker-only 상태에서 재시작 후 동일한 라이브러리 상태가 복원된다.
 
 ### Phase 3 — ML 및 알고리즘 포팅
 
@@ -38,7 +38,7 @@
 
 - [ ] 사진 단위 트랜잭션, 분석 진행 상태, 실패 재시도, ContentObserver·앱 재개·주기 작업 enqueue를 구현한다.
 - [ ] 고유 long-running WorkManager 작업과 진행·취소 알림, process death 체크포인트 재개를 구현한다.
-- [ ] 분석 결과의 머리·사진·캐릭터 관계를 사진 단위 Room 트랜잭션으로 저장한다.
+- [ ] 분석 결과의 머리·사진·캐릭터 관계를 사진 단위 ObjectBox 트랜잭션으로 저장한다.
 - [ ] 종료 조건: 중단·재부팅·권한 변경 뒤에도 중복 분석 없이 재개되고 원본 파일은 변경되지 않는다.
 
 ### Phase 5 — Albums 및 상태 UI

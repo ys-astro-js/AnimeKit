@@ -26,7 +26,7 @@ iOS의 데이터·분석 동작과 화면 계층은 유지하되, Android 구현
 - `:app`, `:core:{domain,database,media,ml,analysis,designsystem,testing}`, `:feature:{albums,analysis,review,duplicates,viewer,settings}`로 분리한다.
 - 단일 Activity와 Navigation 3 안정 버전, 화면별 ViewModel, `StateFlow` 기반 단방향 데이터 흐름, `collectAsStateWithLifecycle`을 사용한다. [Android 권장 아키텍처](https://developer.android.com/topic/architecture/recommendations), [Navigation 3 릴리스](https://developer.android.com/jetpack/androidx/releases/navigation3)
 - 초기에는 Hilt 없이 `AppContainer`와 생성자 주입을 사용한다. 비동기 작업과 저장소 경계를 인터페이스로 분리해 테스트 대체가 가능하도록 한다.
-- 버전은 Phase 1에서 고정한다: Material3 `1.5.0-alpha24`, Navigation3 `1.1.4`, Lifecycle `2.11.0`, WorkManager `2.11.2`, Room3 `3.0.0`, Coil3 `3.5.0`, Telephoto `0.19.0`. Expressive API 외 실험 API 사용은 피하고 필요한 opt-in은 디자인 시스템 모듈에 격리한다. [Material3 릴리스](https://developer.android.com/jetpack/androidx/releases/compose-material3), [Room3 릴리스](https://developer.android.com/jetpack/androidx/releases/room3)
+- 버전은 Phase 1에서 고정한다: Material3 `1.5.0-alpha24`, Navigation3 `1.1.4`, Lifecycle `2.11.0`, WorkManager `2.11.2`, ObjectBox `5.4.0`, Coil3 `3.5.0`, Telephoto `0.19.0`. Expressive API 외 실험 API 사용은 피하고 필요한 opt-in은 디자인 시스템 모듈에 격리한다. [Material3 릴리스](https://developer.android.com/jetpack/androidx/releases/compose-material3), [ObjectBox Java API](https://objectbox.io/docfiles/java/current/)
 
 ### 주요 내부 인터페이스
 
@@ -36,16 +36,16 @@ iOS의 데이터·분석 동작과 화면 계층은 유지하되, Android 구현
 - `MediaSourceRepository`
   - 전체·부분·거부 접근 상태, MediaStore 검색, Photo Picker URI, 원본 스트림, 시스템 삭제 승인 요청을 캡슐화한다.
 - `AnimeKitRepository`
-  - 캐릭터·사진·머리·중복·분석 상태를 Room 트랜잭션과 Flow로 제공한다.
+  - 캐릭터·사진·머리·중복·분석 상태를 ObjectBox 트랜잭션과 Flow로 제공한다.
 - `AnalysisCoordinator`
   - 고유 분석 작업 enqueue/cancel, 체크포인트 재개와 진행률을 담당한다.
 - 오류는 권한, 모델, 추론 백엔드, 원본 접근, 사용자 승인 필요 상태로 구분한다.
 
 ### 데이터와 모델
 
-- Room3에 `PhotoAsset`, `DetectedHead`, `Character`, `SyncCursor`, `DuplicateHash`, `DuplicateGroup`, `AnalysisRun`을 저장한다.
+- ObjectBox에 `PhotoAsset`, `DetectedHead`, `Character`, `SyncCursor`, `DuplicateHash`, `DuplicateGroup`, `AnalysisRun`을 저장한다.
 - 캐릭터별 사진은 `DetectedHead.photoId`와 `DetectedHead.characterId` 관계로 계산한다. 한 사진의 여러 머리가 같은 캐릭터에 배정되더라도 repository와 UI에는 사진 ID 기준으로 한 번만 노출한다.
-- 768차원 임베딩은 BLOB으로 저장한다. 캐릭터 후보는 전체 임베딩의 정확한 cosine 거리로 상위 5개를 구한 뒤 metrics ONNX로 재정렬한다. 별도 벡터 인덱스는 실제 병목이 확인될 때만 추가한다.
+- iOS와 동일하게 `Character.mergedEmbedding`을 768차원 cosine HNSW 인덱스로 저장한다. `neighborsPerNode=30`, `indexingSearchCount=200`, `vectorCacheHintSizeKB=16384`를 사용하고 상위 5개 후보를 metrics ONNX로 재정렬한다. `DetectedHead.embedding`은 `FloatArray`로 저장한다.
 - iOS의 임계값, letterbox, 정규화, NMS, OPTICS Xi, medoid, mergeCCIP, PDQ 품질·해밍 기준을 그대로 포팅한다.
 - PDQ는 현재 고정된 Meta C++ 소스를 JNI/CMake로 재사용한다.
 - `.animecharacters` JSON의 type identifier, format version 1, embedding model version, merge/replace 의미를 그대로 유지한다.

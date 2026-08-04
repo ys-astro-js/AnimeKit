@@ -16,6 +16,8 @@ Meta PDQ 고정 소스는 BSD 조건으로 재배포할 수 있다. Android 배�
 
 ONNX Runtime은 MIT이지만 QAIRT SDK와 QNN runtime의 배포 권리는 Qualcomm 계약의 적용을 받는다. custom AAR을 외부 배포하기 전에 사용한 QAIRT SDK의 `LICENSE.pdf`와 재배포 가능 라이브러리 목록을 별도로 승인받아야 한다.
 
+ObjectBox 소스는 Apache 2.0이지만 Android 앱에 포함되는 사전 빌드 native library에는 [ObjectBox Binary License](https://objectbox.io/0209-ob-binary-license/)가 적용된다. iOS와 동일한 core database 용도로 사용하며, 공개 배포 전 확정 dependency의 고지와 바이너리 라이선스 조건을 함께 검토한다.
+
 ## 공개 배포 해제 조건
 
 다음 조건이 모두 충족되어야 이 판정을 변경할 수 있다.
@@ -24,5 +26,6 @@ ONNX Runtime은 MIT이지만 QAIRT SDK와 QNN runtime의 배포 권리는 Qualco
 2. CCIP 고정 리비전에 적용되는 완전한 OpenRAIL 원문 확보와 의무 검토
 3. QAIRT/QNN Android 바이너리 재배포 권리 확인
 4. PDQ BSD 및 확정된 모델·런타임 고지를 Android 앱 배포 자료에 포함
+5. ObjectBox Android binary license 조건과 필수 고지 확인
 
 조건 충족 전 CI/CD는 내부 빌드까지만 허용해야 한다.

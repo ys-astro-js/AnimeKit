@@ -1,7 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
+    alias(libs.plugins.kotlin.kapt)
+    alias(libs.plugins.objectbox)
 }
 
 android {
@@ -24,22 +24,12 @@ android {
     }
 }
 
-room3 {
-    schemaDirectory("$projectDir/schemas")
-}
-
 dependencies {
     implementation(project(":core:domain"))
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.room.runtime)
-    implementation(libs.sqlite.bundled)
-    ksp(libs.room.compiler)
 
     testImplementation(libs.junit4)
-    testImplementation(libs.room.testing)
-    testImplementation(libs.sqlite.bundled.jvm)
     testImplementation(project(":core:media"))
 
     androidTestImplementation(libs.androidx.test.junit)
-    androidTestImplementation(libs.room.testing)
 }

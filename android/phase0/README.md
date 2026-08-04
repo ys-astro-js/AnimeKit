@@ -10,6 +10,7 @@ Phase 0는 Android 기능 구현 전에 모델·런타임 빌드·내부 분류�
 | iOS 알고리즘 경계 계약 | 완료 | `golden/algorithm-contract.json` |
 | QNN 빌드 잠금 | 완료 | `qnn-build.lock`, `qnn-aar-build-settings.json` |
 | 내부 캐릭터 분류 계약 | 완료 | `ADR-0002-internal-character-classification.md` |
+| ObjectBox 영속성 계약 | 완료 | `ADR-0003-objectbox-persistence.md` |
 | 라이선스 검토 | 완료 | `LICENSE_DISTRIBUTION_DECISION.md`; 공개 배포 차단 |
 
 ## 모델 계약 검증
@@ -44,7 +45,7 @@ export ANDROID_HOME=/absolute/path/to/android-sdk
 
 1. `verify_model_contract.py --require-onnx`가 세 모델의 바이트와 graph 계약을 검증한다.
 2. ORT·QAIRT·NDK·ABI와 AAR 빌드 옵션이 잠금 파일에 고정된다.
-3. Android ML·내부 분류 구현이 따라야 할 알고리즘 허용 기준과 단일 원본 정책이 문서화된다.
+3. Android ML·내부 분류 구현이 따라야 할 알고리즘 허용 기준, 단일 원본 정책과 ObjectBox 영속성 계약이 문서화된다.
 4. 모델·PDQ·런타임의 배포 가능 여부가 판정된다.
 5. `assembleDebug`, `testDebugUnitTest`, `lintDebug`, `assembleDebugAndroidTest`가 통과한다.
 

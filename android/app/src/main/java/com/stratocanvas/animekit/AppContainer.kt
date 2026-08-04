@@ -1,7 +1,7 @@
 package com.stratocanvas.animekit
 
 import android.content.Context
-import com.stratocanvas.animekit.core.database.AnimeKitDatabaseFactory
+import com.stratocanvas.animekit.core.database.AnimeKitStoreFactory
 import com.stratocanvas.animekit.core.domain.AnimeKitRepository
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.media.AndroidMediaSourceRepository
@@ -19,7 +19,7 @@ interface AppContainer {
 class DefaultAppContainer(context: Context) : AppContainer {
     override val initialBackStack: List<AnimeKitRoute> = listOf(AlbumsRoute)
     override val repository: AnimeKitRepository =
-        AnimeKitDatabaseFactory.createRepository(context.applicationContext)
+        AnimeKitStoreFactory.createRepository(context.applicationContext)
     override val mediaSourceRepository: MediaSourceRepository =
         AndroidMediaSourceRepository(context.applicationContext)
     override val mediaLibraryCoordinator = MediaLibraryCoordinator(
