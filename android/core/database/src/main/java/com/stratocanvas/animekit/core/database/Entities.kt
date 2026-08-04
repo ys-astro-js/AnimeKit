@@ -24,6 +24,11 @@ internal data class PhotoAssetEntity(
     var dateModifiedMillis: Long? = null,
     var processingStateRaw: String = "",
     @Index var availabilityRaw: String = "",
+    var lastAnalysisRevision: String? = null,
+    var lastAnalysisSourceModifiedMillis: Long? = null,
+    @Index var analysisRunIdentifier: String? = null,
+    var analysisFailureKindRaw: String? = null,
+    var analysisFailureMessage: String? = null,
 )
 
 @Entity
@@ -85,25 +90,22 @@ internal data class DuplicateGroupEntity(
     var isRecommendedKeeper: Boolean = false,
 )
 
-internal enum class AnalysisRunState {
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Cancelled,
-}
-
 @Entity
 internal data class AnalysisRunEntity(
     @Id var objectBoxId: Long = 0,
     @Unique var runIdentifier: String = "",
     @Index var stateRaw: String = "",
+    var revision: String = "",
+    var createdAtMillis: Long = 0,
     var startedAtMillis: Long? = null,
     var finishedAtMillis: Long? = null,
     var totalPhotos: Int = 0,
     var processedPhotos: Int = 0,
     var failedPhotos: Int = 0,
+    var currentPhotoIdentifier: String? = null,
+    var lastFailureKindRaw: String? = null,
     var lastError: String? = null,
+    var affectedCharacterIdentifiers: String? = null,
 )
 
 internal const val EMBEDDING_DIMENSION = 768

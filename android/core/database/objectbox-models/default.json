@@ -5,7 +5,7 @@
   "entities": [
     {
       "id": "1:5715187349025915769",
-      "lastPropertyId": "9:2394971756831994294",
+      "lastPropertyId": "15:3983394886699571598",
       "name": "AnalysisRunEntity",
       "properties": [
         {
@@ -56,6 +56,31 @@
         {
           "id": "9:2394971756831994294",
           "name": "lastError",
+          "type": 9
+        },
+        {
+          "id": "10:668438070670554764",
+          "name": "revision",
+          "type": 9
+        },
+        {
+          "id": "11:1243980433352680342",
+          "name": "createdAtMillis",
+          "type": 6
+        },
+        {
+          "id": "13:7877155708574719888",
+          "name": "currentPhotoIdentifier",
+          "type": 9
+        },
+        {
+          "id": "14:8871435052443492177",
+          "name": "lastFailureKindRaw",
+          "type": 9
+        },
+        {
+          "id": "15:3983394886699571598",
+          "name": "affectedCharacterIdentifiers",
           "type": 9
         }
       ],
@@ -262,7 +287,7 @@
     },
     {
       "id": "6:5187907804019215292",
-      "lastPropertyId": "15:7600544641775150663",
+      "lastPropertyId": "20:2892907516464571530",
       "name": "PhotoAssetEntity",
       "properties": [
         {
@@ -352,6 +377,33 @@
           "indexId": "17:2588692747173246193",
           "type": 9,
           "flags": 2048
+        },
+        {
+          "id": "16:5911045556755566570",
+          "name": "lastAnalysisRevision",
+          "type": 9
+        },
+        {
+          "id": "17:4377616575094555796",
+          "name": "lastAnalysisSourceModifiedMillis",
+          "type": 6
+        },
+        {
+          "id": "18:441614708209030721",
+          "name": "analysisRunIdentifier",
+          "indexId": "18:2806348423530971215",
+          "type": 9,
+          "flags": 2048
+        },
+        {
+          "id": "19:3983560517731678880",
+          "name": "analysisFailureKindRaw",
+          "type": 9
+        },
+        {
+          "id": "20:2892907516464571530",
+          "name": "analysisFailureMessage",
+          "type": 9
         }
       ],
       "relations": []
@@ -382,7 +434,7 @@
     }
   ],
   "lastEntityId": "7:7633243427164996469",
-  "lastIndexId": "17:2588692747173246193",
+  "lastIndexId": "18:2806348423530971215",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,

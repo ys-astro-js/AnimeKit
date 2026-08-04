@@ -36,9 +36,10 @@
 
 ### Phase 4 — 분석 파이프라인과 내부 분류 저장
 
-- [ ] 사진 단위 트랜잭션, 분석 진행 상태, 실패 재시도, ContentObserver·앱 재개·주기 작업 enqueue를 구현한다.
-- [ ] 고유 long-running WorkManager 작업과 진행·취소 알림, process death 체크포인트 재개를 구현한다.
-- [ ] 분석 결과의 머리·사진·캐릭터 관계를 사진 단위 ObjectBox 트랜잭션으로 저장한다.
+- [x] 사진 단위 트랜잭션, 분석 진행 상태, 실패 재시도, ContentObserver·앱 재개·주기 작업 enqueue를 구현한다.
+- [x] 고유 long-running WorkManager 작업과 진행·취소 알림, process death 체크포인트 재개를 구현한다.
+- [x] 분석 결과의 머리·사진·캐릭터 관계를 사진 단위 ObjectBox 트랜잭션으로 저장한다.
+- [ ] processor 전체 경우의 수, WorkManager 직렬화·취소, 이미지 디코딩 fixture와 재시작 복구 테스트를 완료한다.
 - [ ] 종료 조건: 중단·재부팅·권한 변경 뒤에도 중복 분석 없이 재개되고 원본 파일은 변경되지 않는다.
 
 ### Phase 5 — Albums 및 상태 UI

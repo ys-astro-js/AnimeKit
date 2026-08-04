@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +99,31 @@ class InferenceBackendFallbackTest {
         assertEquals(InferenceBackendStatus.NotPrepared, engine.backendStatus.value)
         engine.prepare()
         assertTrue(engine.backendStatus.value is InferenceBackendStatus.Ready)
+    }
+
+    @Test
+    fun failedPreparationCanRetryOnTheNextWorkerAttempt() = runBlocking {
+        val files = InferenceModel.entries.associateWith { model ->
+            temporaryFolder.newFile("retry-${model.name}.onnx")
+        }
+        val attempts = AtomicInteger()
+        val engine = AndroidInferenceEngine(
+            modelAssetStore = object : ModelAssetStore {
+                override fun prepareModels(): Map<InferenceModel, File> {
+                    if (attempts.getAndIncrement() == 0) error("temporary model storage failure")
+                    return files
+                }
+            },
+            backendFactory = FakeBackendFactory(),
+        )
+
+        assertTrue(runCatching { engine.prepare() }.isFailure)
+        assertTrue(engine.backendStatus.value is InferenceBackendStatus.Failed)
+
+        engine.prepare()
+
+        assertTrue(engine.backendStatus.value is InferenceBackendStatus.Ready)
+        assertEquals(2, attempts.get())
     }
 
     private fun engine(factory: InferenceBackendFactory): AndroidInferenceEngine {

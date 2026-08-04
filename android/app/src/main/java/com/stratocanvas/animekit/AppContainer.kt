@@ -1,8 +1,14 @@
 package com.stratocanvas.animekit
 
 import android.content.Context
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import com.stratocanvas.animekit.core.analysis.AnalysisCoordinator
+import com.stratocanvas.animekit.core.analysis.AndroidAnalysisImageDecoder
+import com.stratocanvas.animekit.core.analysis.PhotoAnalysisProcessor
+import com.stratocanvas.animekit.core.analysis.WorkManagerAnalysisCoordinator
 import com.stratocanvas.animekit.core.database.AnimeKitStoreFactory
-import com.stratocanvas.animekit.core.domain.AnimeKitRepository
+import com.stratocanvas.animekit.core.domain.AnimeKitDataRepository
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.media.AndroidMediaSourceRepository
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
@@ -13,15 +19,17 @@ import com.stratocanvas.animekit.navigation.AnimeKitRoute
 
 interface AppContainer {
     val initialBackStack: List<AnimeKitRoute>
-    val repository: AnimeKitRepository
+    val repository: AnimeKitDataRepository
     val mediaSourceRepository: MediaSourceRepository
     val mediaLibraryCoordinator: MediaLibraryCoordinator
     val inferenceEngine: InferenceEngine
+    val analysisCoordinator: AnalysisCoordinator
+    val workerFactory: WorkerFactory
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
     override val initialBackStack: List<AnimeKitRoute> = listOf(AlbumsRoute)
-    override val repository: AnimeKitRepository =
+    override val repository: AnimeKitDataRepository =
         AnimeKitStoreFactory.createRepository(context.applicationContext)
     override val mediaSourceRepository: MediaSourceRepository =
         AndroidMediaSourceRepository(context.applicationContext)
@@ -32,4 +40,23 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val inferenceEngine: InferenceEngine by lazy {
         AndroidInferenceEngine(context.applicationContext)
     }
+    private val analysisProcessor: PhotoAnalysisProcessor by lazy {
+        PhotoAnalysisProcessor(
+            repository = repository,
+            inference = inferenceEngine,
+            imageDecoder = AndroidAnalysisImageDecoder(context.contentResolver),
+        )
+    }
+    override val analysisCoordinator: AnalysisCoordinator by lazy {
+        WorkManagerAnalysisCoordinator(
+            WorkManager.getInstance(context.applicationContext),
+            repository,
+        )
+    }
+    override val workerFactory: WorkerFactory = AnimeKitWorkerFactory(
+        repository = repository,
+        processor = { analysisProcessor },
+        mediaLibraryCoordinator = mediaLibraryCoordinator,
+        analysisCoordinator = { analysisCoordinator },
+    )
 }

@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,6 +45,8 @@ class MediaLibraryCoordinator(
     private val started = AtomicBoolean(false)
     private val operationMutex = Mutex()
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+    private val mutableSyncCompletions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val syncCompletions: Flow<Unit> = mutableSyncCompletions.asSharedFlow()
 
     fun start(scope: CoroutineScope) {
         if (!started.compareAndSet(false, true)) return
@@ -61,7 +66,7 @@ class MediaLibraryCoordinator(
         refreshRequests.trySend(Unit)
     }
 
-    suspend fun refresh() = withContext(ioDispatcher) {
+    suspend fun refresh(notifyCompletion: Boolean = true) = withContext(ioDispatcher) {
         operationMutex.withLock {
             val access = mediaSource.currentAccess()
             var cursor = repository.snapshot().syncCursor
@@ -97,11 +102,12 @@ class MediaLibraryCoordinator(
                 visibleIds = visiblePhotos.mapTo(mutableSetOf(), PhotoAsset::id),
             )
         }
+        if (notifyCompletion) mutableSyncCompletions.emit(Unit)
     }
 
     suspend fun importPickerUris(contentUris: List<String>): PickerImportResult =
         withContext(ioDispatcher) {
-            operationMutex.withLock {
+            val result = operationMutex.withLock {
                 if (contentUris.isEmpty()) return@withLock PickerImportResult(0, emptyList())
                 val imported = mutableListOf<PhotoAsset>()
                 val failures = mutableListOf<PickerImportFailure>()
@@ -122,6 +128,8 @@ class MediaLibraryCoordinator(
                 repository.upsertPhotos(imported)
                 PickerImportResult(imported.size, failures)
             }
+            mutableSyncCompletions.emit(Unit)
+            result
         }
 
     suspend fun openOriginal(photo: PhotoAsset): InputStream = withContext(ioDispatcher) {

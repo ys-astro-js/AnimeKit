@@ -1,6 +1,8 @@
 package com.stratocanvas.animekit.core.database
 
 import com.stratocanvas.animekit.core.domain.DetectedHead
+import com.stratocanvas.animekit.core.domain.AnalysisFailureKind
+import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -206,6 +208,165 @@ class ObjectBoxAnimeKitRepositoryTest {
             PhotoProcessingState.Processed,
             repository.findByContentUri(photo.contentUri)?.processingState,
         )
+    }
+
+    @Test
+    fun analysisRunCheckpointsPhotosOnceUntilRevisionOrSourceChanges() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(photo))
+
+        val firstRun = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        assertEquals(1, firstRun.totalPhotos)
+        assertNotNull(repository.claimNextPhoto("run-1", 1_100))
+        repository.checkpointSuccess("run-1", photo.id, emptyList())
+        repository.completeRun("run-1", 1_200)
+
+        val unchangedRun = repository.beginOrResumeRun("run-2", "revision-1", 2_000)
+        assertEquals(AnalysisRunState.Completed, unchangedRun.state)
+        assertEquals(0, unchangedRun.totalPhotos)
+
+        repository.upsertPhotos(listOf(photo.copy(dateModifiedMillis = 2_000)))
+        val modifiedRun = repository.beginOrResumeRun("run-3", "revision-1", 3_000)
+        assertEquals(1, modifiedRun.totalPhotos)
+
+        repository.checkpointFailure(
+            "run-3",
+            requireNotNull(repository.claimNextPhoto("run-3", 3_100)).photo.id,
+            AnalysisFailureKind.Decode,
+            "broken image",
+        )
+        repository.completeRun("run-3", 3_200)
+        val failedFingerprintRun = repository.beginOrResumeRun("run-4", "revision-1", 4_000)
+        assertEquals(0, failedFingerprintRun.totalPhotos)
+
+        val changedRevisionRun = repository.beginOrResumeRun("run-5", "revision-2", 5_000)
+        assertEquals(1, changedRevisionRun.totalPhotos)
+    }
+
+    @Test
+    fun photoFailurePreservesPreviousSuccessfulHeadsAndRunCounters() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        val previousHead = head(id = "head-1", photoId = photo.id)
+        repository.upsertPhotos(listOf(photo))
+        repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        repository.claimNextPhoto("run-1", 1_100)
+        repository.checkpointSuccess("run-1", photo.id, listOf(previousHead))
+        repository.completeRun("run-1", 1_200)
+
+        repository.beginOrResumeRun("run-2", "revision-2", 2_000)
+        repository.claimNextPhoto("run-2", 2_100)
+        repository.checkpointFailure(
+            "run-2",
+            photo.id,
+            AnalysisFailureKind.SourceAccess,
+            "permission revoked",
+        )
+        repository.completeRun("run-2", 2_200)
+
+        assertEquals(listOf(previousHead), repository.headsForPhoto(photo.id))
+        val run = requireNotNull(repository.run("run-2"))
+        assertEquals(0, run.succeededPhotos)
+        assertEquals(1, run.failedPhotos)
+        assertEquals(AnalysisFailureKind.SourceAccess, run.lastFailureKind)
+
+        val recoveredRun = repository.beginOrResumeRun("run-3", "revision-2", 3_000)
+        assertEquals(1, recoveredRun.totalPhotos)
+    }
+
+    @Test
+    fun analysisSuccessTransactionRollsBackHeadsPhotoAndRunCounterTogether() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        val previousHead = head(id = "head-1", photoId = photo.id)
+        repository.upsertPhotos(listOf(photo))
+        repository.replacePhotoAnalysis(
+            photo.id,
+            PhotoProcessingState.Processed,
+            listOf(previousHead),
+        )
+        repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        repository.claimNextPhoto("run-1", 1_100)
+        val invalidHead = head(
+            id = "head-2",
+            photoId = photo.id,
+            characterId = Long.MAX_VALUE,
+        )
+
+        val failure = runCatching {
+            repository.checkpointSuccess("run-1", photo.id, listOf(invalidHead))
+        }.exceptionOrNull()
+
+        assertNotNull(failure)
+        assertEquals(listOf(previousHead), repository.headsForPhoto(photo.id))
+        assertEquals(PhotoProcessingState.Processing, repository.snapshot().photos.single().processingState)
+        val run = requireNotNull(repository.run("run-1"))
+        assertEquals(0, run.succeededPhotos)
+        assertEquals(0, run.failedPhotos)
+        assertEquals(photo.id, run.currentPhotoId)
+    }
+
+    @Test
+    fun analysisSuccessClearsAffectedAggregatesUntilTheyAreRecomputed() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val previousCharacterId = characterBox.put(character("previous", basisEmbedding(0)))
+        val newCharacterId = characterBox.put(character("new", basisEmbedding(1)))
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        val previousHead = head("head-previous", photo.id, previousCharacterId)
+        val newHead = head("head-new", photo.id, newCharacterId)
+        repository.upsertPhotos(listOf(photo))
+        repository.replacePhotoAnalysis(
+            photo.id,
+            PhotoProcessingState.Processed,
+            listOf(previousHead),
+        )
+        repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        repository.claimNextPhoto("run-1", 1_100)
+
+        repository.checkpointSuccess("run-1", photo.id, listOf(newHead))
+
+        assertEquals(listOf(newHead), repository.headsForPhoto(photo.id))
+        assertEquals(
+            setOf(previousCharacterId, newCharacterId),
+            repository.run("run-1")?.affectedCharacterIds,
+        )
+        listOf(previousCharacterId, newCharacterId).forEach { characterId ->
+            val character = requireNotNull(characterBox.get(characterId))
+            assertNull(character.mergedEmbedding)
+            assertEquals("", character.representativeAssetIdentifier)
+            assertEquals("", character.representativeHeadUuid)
+        }
+        assertEquals(0, repository.nearestCharacters(basisEmbedding(0), 2).size)
+    }
+
+    @Test
+    fun clearingCharacterAggregatePreservesCharacter() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val characterId = characterBox.put(character("existing", basisEmbedding(0)))
+
+        repository.updateCharacterAggregate(characterId, null)
+
+        val preserved = requireNotNull(characterBox.get(characterId))
+        assertNull(preserved.mergedEmbedding)
+        assertEquals("", preserved.representativeAssetIdentifier)
+        assertEquals("", preserved.representativeHeadUuid)
+    }
+
+    @Test
+    fun failedRunClearsCurrentPhoto() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(photo))
+        repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        repository.claimNextPhoto("run-1", 1_100)
+
+        repository.failRun(
+            "run-1",
+            AnalysisFailureKind.Worker,
+            "attempts exhausted",
+            1_200,
+        )
+
+        val failed = requireNotNull(repository.run("run-1"))
+        assertEquals(AnalysisRunState.Failed, failed.state)
+        assertNull(failed.currentPhotoId)
     }
 
     @Test

@@ -32,7 +32,7 @@ class AndroidInferenceEngine internal constructor(
         prepareMutex.withLock {
             when (val status = mutableBackendStatus.value) {
                 is InferenceBackendStatus.Ready -> return
-                is InferenceBackendStatus.Failed -> throw status.error
+                is InferenceBackendStatus.Failed -> Unit
                 InferenceBackendStatus.NotPrepared,
                 InferenceBackendStatus.Preparing,
                 -> Unit

@@ -4,6 +4,15 @@ import android.graphics.Bitmap
 import kotlinx.coroutines.flow.StateFlow
 
 object MlContract {
+    val ANALYSIS_REVISION: String = listOf(
+        BuildConfig.ML_DETECTOR_SHA256,
+        BuildConfig.ML_FEATURE_SHA256,
+        BuildConfig.ML_METRICS_SHA256,
+        "preprocess-1",
+        "postprocess-1",
+        "classification-1",
+    ).joinToString(":")
+
     const val DETECTOR_SIZE = 640
     const val FEATURE_SIZE = 384
     const val EMBEDDING_DIMENSIONS = 768

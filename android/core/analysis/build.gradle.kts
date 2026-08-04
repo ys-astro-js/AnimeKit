@@ -21,4 +21,9 @@ android {
 
 dependencies {
     implementation(project(":core:domain"))
+    implementation(project(":core:ml"))
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.work.runtime)
+
+    testImplementation(libs.junit4)
 }

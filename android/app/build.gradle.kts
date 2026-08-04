@@ -42,6 +42,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:analysis"))
     implementation(project(":core:database"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:domain"))
@@ -63,6 +64,7 @@ dependencies {
     implementation(libs.navigation3.ui)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.work.runtime)
 
     constraints {
         implementation(libs.concurrent.futures) {
