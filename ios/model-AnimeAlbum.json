@@ -311,9 +311,69 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "8:7848344788211361792",
+      "lastPropertyId": "10:6020898525916843008",
+      "name": "UnresolvedClusterEntity",
+      "properties": [
+        {
+          "id": "1:2402547335432907264",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:5686513376735186432",
+          "name": "clusterID",
+          "type": 6
+        },
+        {
+          "id": "3:7494366795558905088",
+          "name": "position",
+          "type": 6
+        },
+        {
+          "id": "4:5049892538521611776",
+          "name": "label",
+          "type": 9
+        },
+        {
+          "id": "5:1894476532501477376",
+          "name": "headUUIDs",
+          "type": 9
+        },
+        {
+          "id": "6:6357246603675053568",
+          "name": "representativeHeadUUID",
+          "type": 9
+        },
+        {
+          "id": "7:4909826117593067008",
+          "name": "mergedEmbedding",
+          "type": 28
+        },
+        {
+          "id": "8:1923163086287054592",
+          "name": "matchedCharacterID",
+          "type": 6,
+          "flags": 8192
+        },
+        {
+          "id": "9:8402398851358666496",
+          "name": "matchPercentage",
+          "type": 6
+        },
+        {
+          "id": "10:6020898525916843008",
+          "name": "persistenceVersion",
+          "type": 9
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "7:5947552773603193088",
+  "lastEntityId": "8:7848344788211361792",
   "lastIndexId": "7:1967306110879287808",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",

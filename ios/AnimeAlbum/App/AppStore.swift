@@ -106,8 +106,11 @@ final class AppStore {
                 await self?.syncNewAssets()
             }
         }
-        await Task.yield()
-        await refreshUnresolvedClusters()
+        if unresolvedClusters.isEmpty,
+           !UnresolvedClustering.candidates(in: heads).isEmpty {
+            await Task.yield()
+            await refreshUnresolvedClusters()
+        }
         guard !Task.isCancelled else { return }
         await syncNewAssets(allowDuringInitialPreparation: true)
     }

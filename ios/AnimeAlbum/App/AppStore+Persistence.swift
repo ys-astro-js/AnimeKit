@@ -5,11 +5,14 @@ import UIKit
 extension AppStore {
     func reloadPersistedData() async {
         do {
-            let snapshot = try await repository.snapshot()
+            let snapshot = try await repository.snapshot(
+                unresolvedClusteringVersion: clustering.persistenceVersion
+            )
             characters = snapshot.characters
             heads = snapshot.heads
             photoRecords = snapshot.photos
             duplicateImageGroups = snapshot.duplicateImageGroups
+            unresolvedClusters = snapshot.unresolvedClusters
             rebuildDerivedIndexes()
         } catch { errorMessage = error.localizedDescription }
     }
@@ -19,6 +22,14 @@ extension AppStore {
         guard !candidates.isEmpty else {
             unresolvedClusters = []
             dataRevision &+= 1
+            do {
+                try await repository.replaceUnresolvedClusters(
+                    [],
+                    persistenceVersion: clustering.persistenceVersion
+                )
+            } catch {
+                errorMessage = "검토 필요 캐시 저장 실패: \(error.localizedDescription)"
+            }
             return
         }
 
@@ -28,6 +39,7 @@ extension AppStore {
             scheduleQueuedSyncIfNeeded()
         }
         do {
+            try Task.checkCancellation()
             let automaticCandidates = candidates.filter {
                 $0.unresolvedGroupID == nil
             }
@@ -36,10 +48,12 @@ extension AppStore {
                 let distances = try await inference.pairwiseDistances(
                     for: automaticCandidates.map(\.embedding)
                 )
+                try Task.checkCancellation()
                 clusters = try await clustering.cluster(
                     heads: automaticCandidates,
                     distances: distances
                 )
+                try Task.checkCancellation()
             }
 
             let manualGroups = Dictionary(
@@ -62,14 +76,29 @@ extension AppStore {
                 nextClusterID += 1
             }
             clusters = await clustersWithCharacterMatches(clusters)
+            try Task.checkCancellation()
             clusters = try await mergingClustersWithSameCharacterMatch(
                 clusters
             )
             clusters = await clustersWithCharacterMatches(clusters)
+            try Task.checkCancellation()
             clusters = await clustersOrderedForDisplay(clusters)
-            guard !Task.isCancelled else { return }
+            try Task.checkCancellation()
+            do {
+                try await repository.replaceUnresolvedClusters(
+                    clusters,
+                    persistenceVersion: clustering.persistenceVersion
+                )
+            } catch {
+                unresolvedClusters = clusters
+                dataRevision &+= 1
+                errorMessage = "검토 필요 캐시 저장 실패: \(error.localizedDescription)"
+                return
+            }
             unresolvedClusters = clusters
             dataRevision &+= 1
+        } catch is CancellationError {
+            return
         } catch {
             unresolvedClusters = []
             dataRevision &+= 1

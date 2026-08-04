@@ -92,6 +92,58 @@ enum ObjectBoxRecordMapper {
             }
     }
 
+    static func unresolvedClusters(
+        _ entities: [UnresolvedClusterEntity],
+        validHeadIDs: Set<UUID>,
+        validCharacterIDs: Set<UInt64>,
+        persistenceVersion: String
+    ) -> [ClusterResult] {
+        let currentEntities = entities.filter {
+            $0.persistenceVersion == persistenceVersion
+        }
+        guard currentEntities.count == entities.count else { return [] }
+
+        let clusters = currentEntities.sorted { $0.position < $1.position }
+            .compactMap { entity -> ClusterResult? in
+                let storedHeadIDs = entity.headUUIDs.split(separator: "\n")
+                let headIDs = storedHeadIDs
+                    .compactMap { UUID(uuidString: String($0)) }
+                guard !headIDs.isEmpty,
+                      headIDs.count == storedHeadIDs.count,
+                      headIDs.allSatisfy(validHeadIDs.contains),
+                      let representativeHeadID = UUID(
+                        uuidString: entity.representativeHeadUUID
+                      ),
+                      headIDs.contains(representativeHeadID),
+                      entity.mergedEmbedding?.count
+                        == AppConstants.embeddingDimensions else {
+                    return nil
+                }
+
+                let characterMatch: ClusterCharacterMatch?
+                if entity.matchedCharacterID == 0 {
+                    characterMatch = nil
+                } else {
+                    guard validCharacterIDs.contains(entity.matchedCharacterID)
+                    else { return nil }
+                    characterMatch = ClusterCharacterMatch(
+                        characterID: entity.matchedCharacterID,
+                        matchPercentage: entity.matchPercentage
+                    )
+                }
+                return ClusterResult(
+                    id: entity.clusterID,
+                    label: entity.label,
+                    headIDs: headIDs,
+                    representativeHeadID: representativeHeadID,
+                    mergedEmbedding: entity.mergedEmbedding ?? [],
+                    characterMatch: characterMatch
+                )
+            }
+        guard clusters.count == entities.count else { return [] }
+        return clusters
+    }
+
     static func entity(_ head: HeadDetection) -> DetectedHeadEntity {
         let entity = DetectedHeadEntity()
         entity.uuid = head.id.uuidString
@@ -104,6 +156,24 @@ enum ObjectBoxRecordMapper {
         entity.embedding = head.embedding
         entity.characterID = head.characterID ?? 0
         entity.unresolvedGroupUUID = head.unresolvedGroupID?.uuidString
+        return entity
+    }
+
+    static func entity(
+        _ cluster: ClusterResult,
+        position: Int,
+        persistenceVersion: String
+    ) -> UnresolvedClusterEntity {
+        let entity = UnresolvedClusterEntity()
+        entity.clusterID = cluster.id
+        entity.position = position
+        entity.label = cluster.label
+        entity.headUUIDs = cluster.headIDs.map(\.uuidString).joined(separator: "\n")
+        entity.representativeHeadUUID = cluster.representativeHeadID.uuidString
+        entity.mergedEmbedding = cluster.mergedEmbedding
+        entity.matchedCharacterID = cluster.characterMatch?.characterID ?? 0
+        entity.matchPercentage = cluster.characterMatch?.matchPercentage ?? 0
+        entity.persistenceVersion = persistenceVersion
         return entity
     }
 }

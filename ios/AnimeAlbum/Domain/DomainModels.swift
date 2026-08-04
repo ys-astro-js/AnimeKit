@@ -10,6 +10,7 @@ enum AppConstants {
     static let ccipThreshold: Float = 0.17847511429108218
     static let opticsMaxEpsilon: Float = 0.1836453739562513
     static let opticsMinimumSamples = 5
+    static let opticsXi: Float = 0.05
     static let nearestCandidateCount = 5
     static let detectorRevision = "06604feee81983792a57c21081e539c0ae229833"
     static let ccipRevision = "eb2acdd29af1703388d3d0c04221add322bc9110"
@@ -185,6 +186,7 @@ struct PersistenceSnapshot: Sendable {
     let heads: [HeadDetection]
     let photos: [PhotoAssetRecord]
     let duplicateImageGroups: [DuplicateImageGroup]
+    let unresolvedClusters: [ClusterResult]
 }
 
 struct PhotoAnalysisUpdate: Sendable {

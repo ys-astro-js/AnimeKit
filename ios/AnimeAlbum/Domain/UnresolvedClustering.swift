@@ -15,6 +15,26 @@ struct ClusterCharacterMatch: Hashable, Sendable {
 }
 
 enum UnresolvedClustering {
+    static let defaultPersistenceVersion = persistenceVersion(
+        clusteringConfiguration: [
+            "optics-xi",
+            String(AppConstants.opticsMaxEpsilon),
+            String(AppConstants.opticsMinimumSamples),
+            String(AppConstants.opticsXi),
+        ].joined(separator: ":")
+    )
+
+    static func persistenceVersion(
+        clusteringConfiguration: String
+    ) -> String {
+        [
+            "v1",
+            AppConstants.modelVersion,
+            String(AppConstants.ccipThreshold),
+            clusteringConfiguration,
+        ].joined(separator: ":")
+    }
+
     static func candidates(in heads: [HeadDetection]) -> [HeadDetection] {
         heads.filter {
             $0.characterID == nil

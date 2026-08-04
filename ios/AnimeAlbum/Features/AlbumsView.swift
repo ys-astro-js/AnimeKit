@@ -203,15 +203,16 @@ struct AlbumsView: View {
 
     private var reviewNavigationItems: [ReviewNavigationItem] {
         var items: [ReviewNavigationItem] = []
+        let unresolvedCount = store.unresolvedClusters.count
 
-        if !store.unresolvedClusters.isEmpty {
+        if unresolvedCount > 0 {
             items.append(
                 ReviewNavigationItem(
                     id: .unresolved,
                     title: "검토 필요",
                     systemImage:
                         "person.crop.circle.badge.questionmark",
-                    count: store.unresolvedClusters.count
+                    count: unresolvedCount
                 )
             )
         }

@@ -4,15 +4,24 @@ actor OPTICSClusteringService: ClusteringService {
     let maxEpsilon: Float
     let minimumSamples: Int
     let xi: Float
+    nonisolated let persistenceVersion: String
 
     init(
         maxEpsilon: Float = AppConstants.opticsMaxEpsilon,
         minimumSamples: Int = AppConstants.opticsMinimumSamples,
-        xi: Float = 0.05
+        xi: Float = AppConstants.opticsXi
     ) {
         self.maxEpsilon = maxEpsilon
         self.minimumSamples = minimumSamples
         self.xi = xi
+        persistenceVersion = UnresolvedClustering.persistenceVersion(
+            clusteringConfiguration: [
+                "optics-xi",
+                String(maxEpsilon),
+                String(minimumSamples),
+                String(xi),
+            ].joined(separator: ":")
+        )
     }
 
     func cluster(

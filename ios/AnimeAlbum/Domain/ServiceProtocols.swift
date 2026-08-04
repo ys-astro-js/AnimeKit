@@ -28,18 +28,33 @@ extension InferenceEngine {
 }
 
 protocol ClusteringService: Sendable {
+    var persistenceVersion: String { get }
     func cluster(
         heads: [HeadDetection],
         distances: DistanceMatrix
     ) async throws -> [ClusterResult]
 }
 
+extension ClusteringService {
+    var persistenceVersion: String {
+        UnresolvedClustering.persistenceVersion(
+            clusteringConfiguration: String(reflecting: Self.self)
+        )
+    }
+}
+
 protocol CharacterRepository: Sendable {
-    func snapshot() async throws -> PersistenceSnapshot
+    func snapshot(
+        unresolvedClusteringVersion: String
+    ) async throws -> PersistenceSnapshot
     func savePhoto(_ photo: PhotoAssetRecord) async throws
     func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) async throws
     func replaceDuplicateImageGroups(
         _ groups: [DuplicateImageGroup]
+    ) async throws
+    func replaceUnresolvedClusters(
+        _ clusters: [ClusterResult],
+        persistenceVersion: String
     ) async throws
     func duplicateImageHashes(
         for photos: [PhotoAssetRecord]

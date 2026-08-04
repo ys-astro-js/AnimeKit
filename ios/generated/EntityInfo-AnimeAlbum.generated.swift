@@ -13,6 +13,7 @@ extension DuplicateImageEntity: ObjectBox.Entity {}
 extension DuplicateImageHashEntity: ObjectBox.Entity {}
 extension PhotoAssetEntity: ObjectBox.Entity {}
 extension PhotoSyncCursorEntity: ObjectBox.Entity {}
+extension UnresolvedClusterEntity: ObjectBox.Entity {}
 
 extension CharacterEntity: ObjectBox.__EntityRelatable {
     internal typealias EntityType = CharacterEntity
@@ -1245,6 +1246,247 @@ internal final class PhotoSyncCursorEntityBinding: ObjectBox.EntityBinding, Send
 }
 
 
+
+extension UnresolvedClusterEntity: ObjectBox.__EntityRelatable {
+    internal typealias EntityType = UnresolvedClusterEntity
+
+    internal var _id: EntityId<UnresolvedClusterEntity> {
+        return EntityId<UnresolvedClusterEntity>(self.id.value)
+    }
+}
+
+extension UnresolvedClusterEntity: ObjectBox.EntityInspectable {
+    internal typealias EntityBindingType = UnresolvedClusterEntityBinding
+
+    /// Generated metadata used by ObjectBox to persist the entity.
+    internal static let entityInfo = ObjectBox.EntityInfo(name: "UnresolvedClusterEntity", id: 8)
+
+    internal static let entityBinding = EntityBindingType()
+
+    fileprivate static func buildEntity(modelBuilder: ObjectBox.ModelBuilder) throws {
+        let entityBuilder = try modelBuilder.entityBuilder(for: UnresolvedClusterEntity.self, id: 8, uid: 7848344788211361792)
+        try entityBuilder.addProperty(name: "id", type: PropertyType.long, flags: [.id], id: 1, uid: 2402547335432907264)
+        try entityBuilder.addProperty(name: "clusterID", type: PropertyType.long, id: 2, uid: 5686513376735186432)
+        try entityBuilder.addProperty(name: "position", type: PropertyType.long, id: 3, uid: 7494366795558905088)
+        try entityBuilder.addProperty(name: "label", type: PropertyType.string, id: 4, uid: 5049892538521611776)
+        try entityBuilder.addProperty(name: "headUUIDs", type: PropertyType.string, id: 5, uid: 1894476532501477376)
+        try entityBuilder.addProperty(name: "representativeHeadUUID", type: PropertyType.string, id: 6, uid: 6357246603675053568)
+        try entityBuilder.addProperty(name: "mergedEmbedding", type: PropertyType.floatVector, id: 7, uid: 4909826117593067008)
+        try entityBuilder.addProperty(name: "matchedCharacterID", type: PropertyType.long, flags: [.unsigned], id: 8, uid: 1923163086287054592)
+        try entityBuilder.addProperty(name: "matchPercentage", type: PropertyType.long, id: 9, uid: 8402398851358666496)
+        try entityBuilder.addProperty(name: "persistenceVersion", type: PropertyType.string, id: 10, uid: 6020898525916843008)
+
+        try entityBuilder.lastProperty(id: 10, uid: 6020898525916843008)
+    }
+}
+
+extension UnresolvedClusterEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.id == myId }
+    internal static var id: Property<UnresolvedClusterEntity, Id, Id> { return Property<UnresolvedClusterEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.clusterID > 1234 }
+    internal static var clusterID: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 2, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.position > 1234 }
+    internal static var position: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 3, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.label.startsWith("X") }
+    internal static var label: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 4, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.headUUIDs.startsWith("X") }
+    internal static var headUUIDs: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 5, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.representativeHeadUUID.startsWith("X") }
+    internal static var representativeHeadUUID: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 6, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.mergedEmbedding.isGreaterThan(value) }
+    internal static var mergedEmbedding: Property<UnresolvedClusterEntity, FloatArrayPropertyType, Void> { return Property<UnresolvedClusterEntity, FloatArrayPropertyType, Void>(propertyId: 7, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.matchedCharacterID > 1234 }
+    internal static var matchedCharacterID: Property<UnresolvedClusterEntity, UInt64, Void> { return Property<UnresolvedClusterEntity, UInt64, Void>(propertyId: 8, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.matchPercentage > 1234 }
+    internal static var matchPercentage: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 9, isPrimaryKey: false) }
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { UnresolvedClusterEntity.persistenceVersion.startsWith("X") }
+    internal static var persistenceVersion: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 10, isPrimaryKey: false) }
+
+    fileprivate func __setId(identifier: ObjectBox.Id) {
+        self.id = Id(identifier)
+    }
+}
+
+extension ObjectBox.Property where E == UnresolvedClusterEntity {
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .id == myId }
+
+    internal static var id: Property<UnresolvedClusterEntity, Id, Id> { return Property<UnresolvedClusterEntity, Id, Id>(propertyId: 1, isPrimaryKey: true) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .clusterID > 1234 }
+
+    internal static var clusterID: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 2, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .position > 1234 }
+
+    internal static var position: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 3, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .label.startsWith("X") }
+
+    internal static var label: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 4, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .headUUIDs.startsWith("X") }
+
+    internal static var headUUIDs: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 5, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .representativeHeadUUID.startsWith("X") }
+
+    internal static var representativeHeadUUID: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 6, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .mergedEmbedding.isNotNil() }
+
+    internal static var mergedEmbedding: Property<UnresolvedClusterEntity, FloatArrayPropertyType, Void> { return Property<UnresolvedClusterEntity, FloatArrayPropertyType, Void>(propertyId: 7, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .matchedCharacterID > 1234 }
+
+    internal static var matchedCharacterID: Property<UnresolvedClusterEntity, UInt64, Void> { return Property<UnresolvedClusterEntity, UInt64, Void>(propertyId: 8, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .matchPercentage > 1234 }
+
+    internal static var matchPercentage: Property<UnresolvedClusterEntity, Int, Void> { return Property<UnresolvedClusterEntity, Int, Void>(propertyId: 9, isPrimaryKey: false) }
+
+    /// Generated entity property information.
+    ///
+    /// You may want to use this in queries to specify fetch conditions, for example:
+    ///
+    ///     box.query { .persistenceVersion.startsWith("X") }
+
+    internal static var persistenceVersion: Property<UnresolvedClusterEntity, String, Void> { return Property<UnresolvedClusterEntity, String, Void>(propertyId: 10, isPrimaryKey: false) }
+
+}
+
+
+/// Generated service type to handle persisting and reading entity data. Exposed through `UnresolvedClusterEntity.EntityBindingType`.
+internal final class UnresolvedClusterEntityBinding: ObjectBox.EntityBinding, Sendable {
+    internal typealias EntityType = UnresolvedClusterEntity
+    internal typealias IdType = Id
+
+    internal required init() {}
+
+    internal func generatorBindingVersion() -> Int { 1 }
+
+    internal func setEntityIdUnlessStruct(of entity: EntityType, to entityId: ObjectBox.Id) {
+        entity.__setId(identifier: entityId)
+    }
+
+    internal func entityId(of entity: EntityType) -> ObjectBox.Id {
+        return entity.id.value
+    }
+
+    internal func collect(fromEntity entity: EntityType, id: ObjectBox.Id,
+                                  propertyCollector: ObjectBox.FlatBufferBuilder, store: ObjectBox.Store) throws {
+        let propertyOffset_label = propertyCollector.prepare(string: entity.label)
+        let propertyOffset_headUUIDs = propertyCollector.prepare(string: entity.headUUIDs)
+        let propertyOffset_representativeHeadUUID = propertyCollector.prepare(string: entity.representativeHeadUUID)
+        let propertyOffset_mergedEmbedding = propertyCollector.prepare(values: entity.mergedEmbedding)
+        let propertyOffset_persistenceVersion = propertyCollector.prepare(string: entity.persistenceVersion)
+
+        propertyCollector.collect(id, at: 2 + 2 * 1)
+        propertyCollector.collect(entity.clusterID, at: 2 + 2 * 2)
+        propertyCollector.collect(entity.position, at: 2 + 2 * 3)
+        propertyCollector.collect(entity.matchedCharacterID, at: 2 + 2 * 8)
+        propertyCollector.collect(entity.matchPercentage, at: 2 + 2 * 9)
+        propertyCollector.collect(dataOffset: propertyOffset_label, at: 2 + 2 * 4)
+        propertyCollector.collect(dataOffset: propertyOffset_headUUIDs, at: 2 + 2 * 5)
+        propertyCollector.collect(dataOffset: propertyOffset_representativeHeadUUID, at: 2 + 2 * 6)
+        propertyCollector.collect(dataOffset: propertyOffset_mergedEmbedding, at: 2 + 2 * 7)
+        propertyCollector.collect(dataOffset: propertyOffset_persistenceVersion, at: 2 + 2 * 10)
+    }
+
+    internal func createEntity(entityReader: ObjectBox.FlatBufferReader, store: ObjectBox.Store) -> EntityType {
+        let entity = UnresolvedClusterEntity()
+
+        entity.id = entityReader.read(at: 2 + 2 * 1)
+        entity.clusterID = entityReader.read(at: 2 + 2 * 2)
+        entity.position = entityReader.read(at: 2 + 2 * 3)
+        entity.label = entityReader.read(at: 2 + 2 * 4)
+        entity.headUUIDs = entityReader.read(at: 2 + 2 * 5)
+        entity.representativeHeadUUID = entityReader.read(at: 2 + 2 * 6)
+        entity.mergedEmbedding = entityReader.read(at: 2 + 2 * 7)
+        entity.matchedCharacterID = entityReader.read(at: 2 + 2 * 8)
+        entity.matchPercentage = entityReader.read(at: 2 + 2 * 9)
+        entity.persistenceVersion = entityReader.read(at: 2 + 2 * 10)
+
+        return entity
+    }
+}
+
+
 /// Helper function that allows calling Enum(rawValue: value) with a nil value, which will return nil.
 fileprivate func optConstruct<T: RawRepresentable>(_ type: T.Type, rawValue: T.RawValue?) -> T? {
     guard let rawValue = rawValue else { return nil }
@@ -1261,7 +1503,8 @@ fileprivate func cModel() throws -> OpaquePointer {
     try DuplicateImageHashEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoAssetEntity.buildEntity(modelBuilder: modelBuilder)
     try PhotoSyncCursorEntity.buildEntity(modelBuilder: modelBuilder)
-    modelBuilder.lastEntity(id: 7, uid: 5947552773603193088)
+    try UnresolvedClusterEntity.buildEntity(modelBuilder: modelBuilder)
+    modelBuilder.lastEntity(id: 8, uid: 7848344788211361792)
     modelBuilder.lastIndex(id: 7, uid: 1967306110879287808)
     return modelBuilder.finish()
 }

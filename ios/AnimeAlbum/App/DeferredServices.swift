@@ -78,9 +78,13 @@ struct DeferredCharacterRepository: CharacterRepository {
         dependency = DeferredDependency(factory: factory)
     }
 
-    func snapshot() async throws -> PersistenceSnapshot {
+    func snapshot(
+        unresolvedClusteringVersion: String
+    ) async throws -> PersistenceSnapshot {
         let repository = try await dependency.resolve()
-        return try await repository.snapshot()
+        return try await repository.snapshot(
+            unresolvedClusteringVersion: unresolvedClusteringVersion
+        )
     }
 
     func savePhoto(_ photo: PhotoAssetRecord) async throws {
@@ -98,6 +102,17 @@ struct DeferredCharacterRepository: CharacterRepository {
     ) async throws {
         let repository = try await dependency.resolve()
         try await repository.replaceDuplicateImageGroups(groups)
+    }
+
+    func replaceUnresolvedClusters(
+        _ clusters: [ClusterResult],
+        persistenceVersion: String
+    ) async throws {
+        let repository = try await dependency.resolve()
+        try await repository.replaceUnresolvedClusters(
+            clusters,
+            persistenceVersion: persistenceVersion
+        )
     }
 
     func duplicateImageHashes(

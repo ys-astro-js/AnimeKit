@@ -9,6 +9,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     private let syncCursorBox: Box<PhotoSyncCursorEntity>
     private let duplicateImageBox: Box<DuplicateImageEntity>
     private let duplicateImageHashBox: Box<DuplicateImageHashEntity>
+    private let unresolvedClusterBox: Box<UnresolvedClusterEntity>
 
     init(directory: URL? = nil) throws {
         let resolvedDirectory: URL
@@ -33,11 +34,17 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         duplicateImageHashBox = createdStore.box(
             for: DuplicateImageHashEntity.self
         )
+        unresolvedClusterBox = createdStore.box(
+            for: UnresolvedClusterEntity.self
+        )
     }
 
     // MARK: - Snapshot and photo analysis transactions
 
-    func snapshot() throws -> PersistenceSnapshot {
+    func snapshot(
+        unresolvedClusteringVersion: String = UnresolvedClustering
+            .defaultPersistenceVersion
+    ) throws -> PersistenceSnapshot {
         let headEntities = try headBox.all()
         let heads = headEntities.compactMap(ObjectBoxRecordMapper.head)
         let headsByCharacterID = Dictionary(
@@ -58,6 +65,14 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             photos: try photoBox.all().map(ObjectBoxRecordMapper.photo),
             duplicateImageGroups: try ObjectBoxRecordMapper.duplicateImageGroups(
                 duplicateImageBox.all()
+            ),
+            unresolvedClusters: try ObjectBoxRecordMapper.unresolvedClusters(
+                unresolvedClusterBox.all(),
+                validHeadIDs: Set(
+                    heads.lazy.filter { $0.characterID == nil }.map(\.id)
+                ),
+                validCharacterIDs: Set(characters.map(\.id)),
+                persistenceVersion: unresolvedClusteringVersion
             )
         )
     }
@@ -78,7 +93,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     }
 
     func replaceAnalyses(_ updates: [PhotoAnalysisUpdate]) throws {
+        guard !updates.isEmpty else { return }
         try store.runInTransaction {
+            try invalidateUnresolvedClusterCache()
             try removeDuplicateGroups(
                 containing: Set(updates.map(\.photo.id))
             )
@@ -118,6 +135,44 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                         DuplicateImageDetector.persistenceVersion
                     try duplicateImageBox.put(entity)
                 }
+            }
+        }
+    }
+
+    func replaceUnresolvedClusters(
+        _ clusters: [ClusterResult],
+        persistenceVersion: String = UnresolvedClustering
+            .defaultPersistenceVersion
+    ) throws {
+        let validHeadIDs = Set(
+            try headBox.all()
+                .filter { $0.characterID == 0 }
+                .compactMap { UUID(uuidString: $0.uuid) }
+        )
+        let validCharacterIDs = Set(try characterBox.all().map(\.id))
+        guard clusters.allSatisfy({ cluster in
+            !cluster.headIDs.isEmpty
+                && cluster.headIDs.allSatisfy(validHeadIDs.contains)
+                && cluster.headIDs.contains(cluster.representativeHeadID)
+                && cluster.mergedEmbedding.count
+                    == AppConstants.embeddingDimensions
+                && cluster.characterMatch.map {
+                    validCharacterIDs.contains($0.characterID)
+                } ?? true
+        }) else {
+            throw AnalysisError.invalidModelOutput("검토 필요 클러스터 캐시")
+        }
+
+        try store.runInTransaction {
+            _ = try unresolvedClusterBox.removeAll()
+            for (position, cluster) in clusters.enumerated() {
+                try unresolvedClusterBox.put(
+                    ObjectBoxRecordMapper.entity(
+                        cluster,
+                        position: position,
+                        persistenceVersion: persistenceVersion
+                    )
+                )
             }
         }
     }
@@ -200,7 +255,17 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
 
     func saveCharacters(_ characters: [CharacterRecord]) throws -> [CharacterRecord] {
         try store.runInTransaction {
-            try characters.map(saveCharacter)
+            let changesClusterMatching = try characters.contains { character in
+                guard character.id != 0,
+                      let stored = try characterBox.get(character.id) else {
+                    return true
+                }
+                return stored.mergedEmbedding != character.mergedEmbedding
+            }
+            if changesClusterMatching {
+                try invalidateUnresolvedClusterCache()
+            }
+            return try characters.map(saveCharacter)
         }
     }
 
@@ -210,6 +275,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
     ) throws {
         let importedCharacters = try archive.characterRecords()
         try store.runInTransaction {
+            try invalidateUnresolvedClusterCache()
             switch mode {
             case .merge:
                 var storedLabels = try characterBox.all().map(\.label)
@@ -276,6 +342,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         guard !identifiers.isEmpty else { return [] }
         let identifiers = Array(identifiers)
         return try store.runInTransaction {
+            try invalidateUnresolvedClusterCache()
             try removeDuplicateGroups(containing: Set(identifiers))
             var affectedCharacterIDs = Set<UInt64>()
             let headQuery = try headBox.query {
@@ -309,6 +376,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                     && DetectedHeadEntity.characterID == 0
             }.build()
             let heads = try query.find()
+            if !heads.isEmpty {
+                try invalidateUnresolvedClusterCache()
+            }
             try removeDuplicateGroups(
                 containing: Set(heads.map(\.assetIdentifier))
             )
@@ -324,6 +394,9 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
         )
 
         try store.runInTransaction {
+            if !unassignedHeads.isEmpty {
+                try invalidateUnresolvedClusterCache()
+            }
             try removeDuplicateGroups(
                 containing: Set(unassignedHeads.map(\.assetIdentifier))
             )
@@ -349,6 +422,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
 
     func deleteCharacter(_ id: UInt64) throws {
         try store.runInTransaction {
+            try invalidateUnresolvedClusterCache()
             let query = try headBox.query {
                 DetectedHeadEntity.characterID == id
             }.build()
@@ -390,7 +464,11 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             let query = try headBox.query {
                 DetectedHeadEntity.uuid.isIn(Array(assignmentsByUUID.keys))
             }.build()
-            for entity in try query.find() {
+            let entities = try query.find()
+            if !entities.isEmpty {
+                try invalidateUnresolvedClusterCache()
+            }
+            for entity in entities {
                 guard let characterID = assignmentsByUUID[entity.uuid] else {
                     continue
                 }
@@ -415,7 +493,11 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
                 DetectedHeadEntity.uuid.isIn(Array(assignmentsByUUID.keys))
                     && DetectedHeadEntity.characterID == 0
             }.build()
-            for entity in try query.find() {
+            let entities = try query.find()
+            if !entities.isEmpty {
+                try invalidateUnresolvedClusterCache()
+            }
+            for entity in entities {
                 entity.unresolvedGroupUUID = assignmentsByUUID[entity.uuid] ?? nil
                 try headBox.put(entity)
             }
@@ -453,6 +535,7 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             _ = try syncCursorBox.removeAll()
             _ = try duplicateImageBox.removeAll()
             _ = try duplicateImageHashBox.removeAll()
+            _ = try unresolvedClusterBox.removeAll()
 
             let entity = PhotoSyncCursorEntity()
             entity.creationTimestamp = cursor.creationDate.timeIntervalSince1970
@@ -480,6 +563,10 @@ actor ObjectBoxCharacterRepository: CharacterRepository {
             )
         }.build().find()
         _ = try duplicateImageBox.remove(groups)
+    }
+
+    private func invalidateUnresolvedClusterCache() throws {
+        _ = try unresolvedClusterBox.removeAll()
     }
 
     private static func modificationDate(

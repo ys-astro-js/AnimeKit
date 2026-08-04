@@ -91,3 +91,19 @@ final class DuplicateImageHashEntity {
 
     required init() {}
 }
+
+// objectbox: entity
+final class UnresolvedClusterEntity {
+    var id: Id = 0
+    var clusterID: Int = 0
+    var position: Int = 0
+    var label: String = ""
+    var headUUIDs: String = ""
+    var representativeHeadUUID: String = ""
+    var mergedEmbedding: [Float]?
+    var matchedCharacterID: UInt64 = 0
+    var matchPercentage: Int = 0
+    var persistenceVersion: String = ""
+
+    required init() {}
+}

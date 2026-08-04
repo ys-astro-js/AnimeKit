@@ -168,6 +168,7 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.ccipThreshold, 0.1784751, accuracy: 0.000001)
         XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.1836454, accuracy: 0.000001)
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
+        XCTAssertEqual(AppConstants.opticsXi, 0.05)
     }
 
     func testDuplicateCharacterRegistrationAssignsHeadsToExistingCharacter() async throws {

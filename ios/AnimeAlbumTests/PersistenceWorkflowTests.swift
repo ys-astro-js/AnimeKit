@@ -114,6 +114,221 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(store.duplicateImageGroups, [group])
     }
 
+    func testRepositoryPersistsUnresolvedClustersAcrossReopen() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let head = makeHead(
+            assetIdentifier: "unresolved",
+            embedding: basisEmbedding(at: 0)
+        )
+        let cluster = ClusterResult(
+            id: 7,
+            label: "",
+            headIDs: [head.id],
+            representativeHeadID: head.id,
+            mergedEmbedding: head.embedding
+        )
+
+        var repository: ObjectBoxCharacterRepository? =
+            try ObjectBoxCharacterRepository(directory: directory)
+        try await repository?.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        try await repository?.replaceUnresolvedClusters([cluster])
+        repository = nil
+
+        let reopened = try ObjectBoxCharacterRepository(directory: directory)
+        let snapshot = try await reopened.snapshot()
+
+        XCTAssertEqual(snapshot.unresolvedClusters, [cluster])
+    }
+
+    func testAnalysisChangeInvalidatesUnresolvedClusterCache() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let head = makeHead(
+            assetIdentifier: "unresolved",
+            embedding: basisEmbedding(at: 0)
+        )
+        let photo = PhotoAssetRecord(
+            id: head.assetIdentifier,
+            modificationDate: nil,
+            state: .processed
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(photo: photo, heads: [head]),
+        ])
+        try await repository.replaceUnresolvedClusters([
+            ClusterResult(
+                id: 0,
+                label: "",
+                headIDs: [head.id],
+                representativeHeadID: head.id,
+                mergedEmbedding: head.embedding
+            ),
+        ])
+
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(photo: photo, heads: []),
+        ])
+
+        let snapshot = try await repository.snapshot()
+        XCTAssertTrue(snapshot.unresolvedClusters.isEmpty)
+    }
+
+    func testAppStartRestoresCachedClustersWithoutRecalculation() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let head = makeHead(
+            assetIdentifier: "unresolved",
+            embedding: basisEmbedding(at: 0)
+        )
+        let cluster = ClusterResult(
+            id: 0,
+            label: "",
+            headIDs: [head.id],
+            representativeHeadID: head.id,
+            mergedEmbedding: head.embedding
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        let clustering = DeletedAssetTestClusteringService()
+        try await repository.replaceUnresolvedClusters(
+            [cluster],
+            persistenceVersion: clustering.persistenceVersion
+        )
+        try await repository.saveSyncCursor(
+            PhotoSyncCursor(
+                creationDate: Date(timeIntervalSince1970: 100),
+                processedIdentifiersAtDate: []
+            )
+        )
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: clustering,
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [head.assetIdentifier]
+            )
+        )
+
+        await store.start()
+
+        XCTAssertEqual(store.unresolvedClusters, [cluster])
+        XCTAssertNil(store.errorMessage)
+        XCTAssertFalse(store.isPreparingInitialContent)
+    }
+
+    func testAppStartCalculatesClustersWhenCacheIsMissing()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let head = makeHead(
+            assetIdentifier: "uncached",
+            embedding: basisEmbedding(at: 0)
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        try await repository.saveSyncCursor(
+            PhotoSyncCursor(
+                creationDate: Date(timeIntervalSince1970: 100),
+                processedIdentifiersAtDate: []
+            )
+        )
+        let clustering = OPTICSClusteringService()
+        let store = AppStore(
+            inference: UnresolvedCacheTestInferenceEngine(),
+            clustering: clustering,
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [head.assetIdentifier]
+            )
+        )
+
+        await store.start()
+
+        XCTAssertEqual(store.unresolvedClusters.count, 1)
+        XCTAssertEqual(store.unresolvedClusters[0].headIDs, [head.id])
+        XCTAssertEqual(store.unresolvedHeads.map(\.id), [head.id])
+        XCTAssertNil(store.errorMessage)
+
+        let snapshot = try await repository.snapshot(
+            unresolvedClusteringVersion: clustering.persistenceVersion
+        )
+        XCTAssertEqual(snapshot.unresolvedClusters, store.unresolvedClusters)
+    }
+
+    func testRepositoryRejectsClustersFromDifferentClusteringVersion()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let head = makeHead(
+            assetIdentifier: "versioned",
+            embedding: basisEmbedding(at: 0)
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: head.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [head]
+            ),
+        ])
+        let storedClustering = OPTICSClusteringService()
+        let changedClustering = OPTICSClusteringService(
+            maxEpsilon: AppConstants.opticsMaxEpsilon + 0.001
+        )
+        try await repository.replaceUnresolvedClusters([
+            ClusterResult(
+                id: 0,
+                label: "",
+                headIDs: [head.id],
+                representativeHeadID: head.id,
+                mergedEmbedding: head.embedding
+            ),
+        ], persistenceVersion: storedClustering.persistenceVersion)
+
+        let snapshot = try await repository.snapshot(
+            unresolvedClusteringVersion: changedClustering.persistenceVersion
+        )
+
+        XCTAssertTrue(snapshot.unresolvedClusters.isEmpty)
+    }
+
     func testDuplicateMergeTreatsPhotoDeletionCancellationAsNonError()
         async throws {
         let directory = FileManager.default.temporaryDirectory
@@ -997,6 +1212,38 @@ struct DeletedAssetTestInferenceEngine: InferenceEngine {
         candidates: [[Float]]
     ) async throws -> [Float] {
         throw AnalysisError.imageUnavailable
+    }
+}
+
+private struct UnresolvedCacheTestInferenceEngine: InferenceEngine {
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        []
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        detection.embedding
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(
+            dimension: embeddings.count,
+            values: [Float](
+                repeating: 0,
+                count: embeddings.count * embeddings.count
+            )
+        )
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        [Float](repeating: 0, count: candidates.count)
     }
 }
 
