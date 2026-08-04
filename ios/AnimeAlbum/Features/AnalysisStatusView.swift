@@ -331,11 +331,15 @@ struct AnalysisStatusView: View {
         HStack(alignment: .center, spacing: 12) {
             AnalysisSheetCircularProgressView(
                 progress: store.syncProgress,
-                isComplete: store.analysisPhase.isComplete
+                isComplete: store.analysisPhase.isComplete,
+                hasNewReviewItems:
+                    store.analysisLifecycleEvent.hasNewReviewItems
             )
 
             AnalysisPhaseLabel(
                 phase: store.analysisPhase,
+                hasNewReviewItems:
+                    store.analysisLifecycleEvent.hasNewReviewItems,
                 font: .title2.bold()
             )
 

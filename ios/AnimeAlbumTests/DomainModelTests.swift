@@ -5,6 +5,21 @@ import XCTest
 
 @MainActor
 final class DomainModelTests: XCTestCase {
+    func testAnalysisStatusTitleUsesCurrentAnalysisReviewResult() {
+        XCTAssertEqual(
+            AnalysisPhase.completed.statusTitle(hasNewReviewItems: true),
+            "검토 필요"
+        )
+        XCTAssertEqual(
+            AnalysisPhase.completed.statusTitle(hasNewReviewItems: false),
+            "정리 완료"
+        )
+        XCTAssertEqual(
+            AnalysisPhase.organizing.statusTitle(hasNewReviewItems: true),
+            "정리 중"
+        )
+    }
+
     func testReassignHeadsDistinguishesChangeFromNoOp() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")

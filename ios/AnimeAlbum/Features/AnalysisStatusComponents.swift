@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AnalysisPhaseLabel: View {
     let phase: AnalysisPhase
+    let hasNewReviewItems: Bool
     let font: Font
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -17,24 +18,29 @@ struct AnalysisPhaseLabel: View {
         }
         .animation(
             reduceMotion ? nil : .smooth(duration: 0.3),
-            value: phase
+            value: statusTitle
         )
     }
 
+    private var statusTitle: String {
+        phase.statusTitle(hasNewReviewItems: hasNewReviewItems)
+    }
+
     private var phaseText: some View {
-        Text(phase.statusTitle)
+        Text(statusTitle)
             .font(font)
             .lineLimit(1)
-            .id(phase)
+            .id(statusTitle)
     }
 }
 
 extension AnalysisPhase {
-    var statusTitle: String {
+    func statusTitle(hasNewReviewItems: Bool) -> String {
         switch self {
         case .preparing: "준비 중"
         case .organizing: "정리 중"
-        case .completed: "정리 완료"
+        case .completed:
+            hasNewReviewItems ? "검토 필요" : "정리 완료"
         }
     }
 }
@@ -42,6 +48,7 @@ extension AnalysisPhase {
 struct AnalysisSheetCircularProgressView: View {
     let progress: AnalysisProgress
     let isComplete: Bool
+    let hasNewReviewItems: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var fraction: Double {
@@ -51,12 +58,20 @@ struct AnalysisSheetCircularProgressView: View {
     var body: some View {
         Group {
             if isComplete {
-                ZStack {
-                    Circle()
-                        .fill(.primary)
-                    Image(systemName: "checkmark")
-                        .font(.caption.bold())
-                        .foregroundStyle(.background)
+                Group {
+                    if hasNewReviewItems {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.orange)
+                    } else {
+                        ZStack {
+                            Circle()
+                                .fill(.primary)
+                            Image(systemName: "checkmark")
+                                .font(.caption.bold())
+                                .foregroundStyle(.background)
+                        }
+                    }
                 }
                 .transition(
                     reduceMotion
@@ -90,6 +105,10 @@ struct AnalysisSheetCircularProgressView: View {
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.2),
             value: isComplete
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: hasNewReviewItems
         )
         .accessibilityHidden(true)
     }

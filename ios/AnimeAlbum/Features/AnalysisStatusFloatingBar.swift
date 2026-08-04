@@ -45,7 +45,14 @@ private struct AnalysisStatusAccessoryButton: View {
         }
         .accessibilityLabel("사진 정리 현황")
         .accessibilityValue(
-            "\(store.analysisPhase.statusTitle), \(AnalysisStatusAccessoryLabel.progressText(for: store))"
+            "\(statusTitle), \(AnalysisStatusAccessoryLabel.progressText(for: store))"
+        )
+    }
+
+    private var statusTitle: String {
+        store.analysisPhase.statusTitle(
+            hasNewReviewItems:
+                store.analysisLifecycleEvent.hasNewReviewItems
         )
     }
 }
@@ -57,11 +64,15 @@ private struct AnalysisStatusAccessoryLabel: View {
         HStack(spacing: 10) {
             CircularAnalysisProgressView(
                 progress: store.syncProgress,
-                isComplete: store.analysisPhase.isComplete
+                isComplete: store.analysisPhase.isComplete,
+                hasNewReviewItems:
+                    store.analysisLifecycleEvent.hasNewReviewItems
             )
 
             AnalysisPhaseLabel(
                 phase: store.analysisPhase,
+                hasNewReviewItems:
+                    store.analysisLifecycleEvent.hasNewReviewItems,
                 font: .headline
             )
 
@@ -86,6 +97,7 @@ private struct AnalysisStatusAccessoryLabel: View {
 private struct CircularAnalysisProgressView: View {
     let progress: AnalysisProgress
     let isComplete: Bool
+    let hasNewReviewItems: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var fraction: Double {
@@ -95,8 +107,16 @@ private struct CircularAnalysisProgressView: View {
     var body: some View {
         Group {
             if isComplete {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title2)
+                Group {
+                    if hasNewReviewItems {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.orange)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title2)
+                    }
+                }
                 .transition(
                     reduceMotion
                         ? .opacity
@@ -129,6 +149,10 @@ private struct CircularAnalysisProgressView: View {
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.2),
             value: isComplete
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.2),
+            value: hasNewReviewItems
         )
         .accessibilityHidden(true)
     }
