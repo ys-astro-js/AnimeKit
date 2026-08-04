@@ -17,16 +17,11 @@ class AnimeKitAppTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun albumsTitleIsDisplayed() {
+    fun appStartsOnAlbumsWithAddPhotosAction() {
         val title = composeRule.activity.getString(AlbumsR.string.albums_title)
-
-        composeRule.onNodeWithText(title).assertIsDisplayed()
-    }
-
-    @Test
-    fun addPhotosActionIsEnabled() {
         val description = composeRule.activity.getString(AlbumsR.string.add_photos)
 
+        composeRule.onNodeWithText(title).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(description)
             .assertIsDisplayed()
             .assertHasClickAction()

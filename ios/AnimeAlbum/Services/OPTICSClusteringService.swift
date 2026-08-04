@@ -53,17 +53,6 @@ actor OPTICSClusteringService: ClusteringService {
         }
     }
 
-    func cluster(
-        heads: [HeadDetection],
-        distances: [[Float]]
-    ) throws -> [ClusterResult] {
-        try cluster(heads: heads, distances: DistanceMatrix(distances))
-    }
-
-    func opticsLabels(distances: [[Float]]) -> [Int] {
-        opticsLabels(distances: DistanceMatrix(distances))
-    }
-
     func opticsLabels(distances: DistanceMatrix) -> [Int] {
         let count = distances.dimension
         guard count >= minimumSamples else { return [Int](repeating: -1, count: count) }

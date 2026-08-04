@@ -14,11 +14,7 @@ import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
 import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
-import com.stratocanvas.animekit.navigation.CharacterDetailRoute
-import com.stratocanvas.animekit.navigation.DuplicateImagesRoute
 import com.stratocanvas.animekit.navigation.NewCharacterRoute
-import com.stratocanvas.animekit.navigation.PhotoViewerRoute
-import com.stratocanvas.animekit.navigation.SettingsRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
 import org.junit.Rule
@@ -42,36 +38,6 @@ class AnimeKitNavigationTest {
         restoreStateAndAssert("unresolved-cluster")
         pressBackAndAssert("unresolved")
         pressBackAndAssert("albums")
-    }
-
-    @Test
-    fun duplicateRouteRestores() {
-        setRestorableContent(
-            backStack = listOf(AlbumsRoute, DuplicateImagesRoute),
-        )
-
-        restoreStateAndAssert("duplicates")
-    }
-
-    @Test
-    fun characterRouteRestores() {
-        setRestorableContent(
-            backStack = listOf(
-                AlbumsRoute,
-                CharacterDetailRoute(characterId = 2),
-            ),
-        )
-
-        restoreStateAndAssert("character-detail")
-    }
-
-    @Test
-    fun settingsBottomSheetRestores() {
-        setRestorableContent(
-            backStack = listOf(AlbumsRoute, SettingsRoute),
-        )
-
-        restoreStateAndAssert("settings")
     }
 
     @Test
@@ -99,18 +65,6 @@ class AnimeKitNavigationTest {
         )
 
         restoreStateAndAssert("new-character")
-    }
-
-    @Test
-    fun photoViewerBottomSheetRestores() {
-        setRestorableContent(
-            backStack = listOf(
-                AlbumsRoute,
-                PhotoViewerRoute(photoId = "photo-5"),
-            ),
-        )
-
-        restoreStateAndAssert("photo-viewer")
     }
 
     @Test

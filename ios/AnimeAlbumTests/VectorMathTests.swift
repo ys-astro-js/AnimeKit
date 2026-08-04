@@ -21,7 +21,7 @@ final class VectorMathTests: XCTestCase {
     }
 
     func testMedoidUsesMinimumTotalDistance() {
-        let distances: [[Float]] = [[0, 1, 4], [1, 0, 2], [4, 2, 0]]
+        let distances = DistanceMatrix([[0, 1, 4], [1, 0, 2], [4, 2, 0]])
         XCTAssertEqual(VectorMath.medoidIndex(in: [0, 1, 2], distances: distances), 1)
     }
 }

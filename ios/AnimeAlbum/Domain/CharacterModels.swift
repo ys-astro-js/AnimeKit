@@ -279,18 +279,6 @@ enum CharacterListSorter {
         }
     }
 
-    static func sorted(
-        _ characters: [CharacterRecord],
-        by order: CharacterListSortOrder,
-        referenceEmbedding: [Float]
-    ) -> [CharacterRecord] {
-        rankings(
-            characters,
-            by: order,
-            referenceEmbedding: referenceEmbedding
-        ).map(\.character)
-    }
-
     static func referenceEmbedding(for heads: [HeadDetection]) -> [Float] {
         let embeddings = heads
             .map(\.embedding)
@@ -310,17 +298,6 @@ enum CharacterListSorter {
                 referenceEmbedding: referenceEmbedding(for: referenceHeads)
             )
         }.value
-    }
-
-    static func matchPercentage(
-        referenceEmbedding: [Float],
-        candidateEmbedding: [Float]
-    ) -> Int? {
-        guard let distance = distance(
-            from: referenceEmbedding,
-            to: candidateEmbedding
-        ) else { return nil }
-        return VectorMath.ccipMatchPercentage(for: distance)
     }
 
     private static func distance(

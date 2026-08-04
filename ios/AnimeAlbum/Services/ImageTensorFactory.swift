@@ -13,14 +13,6 @@ struct LetterboxTransform: Sendable {
 }
 
 enum ImageTensorFactory {
-    static func yoloTensor(image: UIImage, size: Int) throws -> (tensor: [Float], transform: LetterboxTransform) {
-        var tensor = [Float](repeating: 0, count: 3 * size * size)
-        let transform = try tensor.withUnsafeMutableBufferPointer { destination in
-            try yoloTensor(image: image, size: size, into: destination.baseAddress!)
-        }
-        return (tensor, transform)
-    }
-
     static func yoloTensor(
         image: UIImage,
         size: Int,
@@ -53,11 +45,6 @@ enum ImageTensorFactory {
         )
     }
 
-    static func ccipTensor(image: UIImage, normalizedBox: NormalizedBox, size: Int) throws -> [Float] {
-        let crop = try croppedImage(image: image, normalizedBox: normalizedBox)
-        return try ccipTensor(croppedImage: crop, size: size)
-    }
-
     static func ccipTensor(
         image: UIImage,
         normalizedBox: NormalizedBox,
@@ -76,18 +63,6 @@ enum ImageTensorFactory {
         ).integral.intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
         guard !rect.isEmpty, let crop = source.cropping(to: rect) else { throw AnalysisError.imageUnavailable }
         return UIImage(cgImage: crop, scale: 1, orientation: .up)
-    }
-
-    static func ccipTensor(croppedImage: UIImage, size: Int) throws -> [Float] {
-        var tensor = [Float](repeating: 0, count: 3 * size * size)
-        try tensor.withUnsafeMutableBufferPointer { destination in
-            try ccipTensor(
-                croppedImage: croppedImage,
-                size: size,
-                into: destination.baseAddress!
-            )
-        }
-        return tensor
     }
 
     static func ccipTensor(
@@ -141,59 +116,6 @@ enum ImageTensorFactory {
         // the saved/displayed bounding box remains in the original coordinate space.
         draw(context)
         return pixels
-    }
-
-    static func yoloNCHW(rgba: [UInt8], width: Int, height: Int) throws -> [Float] {
-        try normalizedPlanarRGB(
-            rgba: rgba,
-            width: width,
-            height: height,
-            maximum: [1, 1, 1, 1],
-            minimum: [0, 0, 0, 0]
-        )
-    }
-
-    static func ccipNCHW(rgba: [UInt8], width: Int, height: Int) throws -> [Float] {
-        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
-        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
-        let minimum = zip(mean, standardDeviation).map { -$0 / $1 }
-        let maximum = zip(mean, standardDeviation).map { (1 - $0) / $1 }
-        return try normalizedPlanarRGB(
-            rgba: rgba,
-            width: width,
-            height: height,
-            maximum: maximum + [1],
-            minimum: minimum + [0]
-        )
-    }
-
-    private static func normalizedPlanarRGB(
-        rgba: [UInt8],
-        width: Int,
-        height: Int,
-        maximum: [Float],
-        minimum: [Float]
-    ) throws -> [Float] {
-        guard width > 0,
-              height > 0,
-              rgba.count == width * height * 4,
-              maximum.count == 4,
-              minimum.count == 4 else {
-            throw AnalysisError.imageUnavailable
-        }
-        let plane = width * height
-        var result = [Float](repeating: 0, count: plane * 3)
-        try result.withUnsafeMutableBufferPointer { destination in
-            try normalizedPlanarRGB(
-                rgba: rgba,
-                width: width,
-                height: height,
-                maximum: maximum,
-                minimum: minimum,
-                into: destination.baseAddress!
-            )
-        }
-        return result
     }
 
     private static func normalizedPlanarRGB(
@@ -266,4 +188,3 @@ enum ImageTensorFactory {
         guard error == kvImageNoError else { throw AnalysisError.imageUnavailable }
     }
 }
-

@@ -349,44 +349,35 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), [4, 0, 2, 1, 3])
     }
 
-    func testCharacterListSorterSortsAlphabetically() {
+    func testCharacterListRankingsSortAlphabetically() {
         let characters = [
             makeCharacter(id: 1, label: "Charlie", embeddingIndex: 0),
             makeCharacter(id: 2, label: "Alpha", embeddingIndex: 1),
             makeCharacter(id: 3, label: "Bravo", embeddingIndex: 2),
         ]
 
-        let sorted = CharacterListSorter.sorted(
+        let rankings = CharacterListSorter.rankings(
             characters,
             by: .alphabetical,
             referenceEmbedding: []
         )
 
-        XCTAssertEqual(sorted.map(\.id), [2, 3, 1])
+        XCTAssertEqual(rankings.map(\.id), [2, 3, 1])
+        XCTAssertTrue(rankings.allSatisfy { $0.matchPercentage == nil })
     }
 
-    func testCharacterListSorterSortsBySimilarityThenAlphabetically() {
-        let characters = [
-            makeCharacter(id: 1, label: "Far", embeddingIndex: 1),
-            makeCharacter(id: 2, label: "Zulu", embeddingIndex: 0),
-            makeCharacter(id: 3, label: "Alpha", embeddingIndex: 0),
-        ]
-        let referenceEmbedding = basisEmbedding(at: 0)
-
-        let sorted = CharacterListSorter.sorted(
-            characters,
-            by: .similarity,
-            referenceEmbedding: referenceEmbedding
+    func testCharacterListRankingsSortBySimilarityAndExposePercentages() {
+        var invalid = makeCharacter(
+            id: 4,
+            label: "Invalid",
+            embeddingIndex: 3
         )
-
-        XCTAssertEqual(sorted.map(\.id), [3, 2, 1])
-    }
-
-    func testCharacterListRankingsReuseSimilarityForDisplay() {
+        invalid.mergedEmbedding = []
         let characters = [
             makeCharacter(id: 1, label: "Far", embeddingIndex: 1),
             makeCharacter(id: 2, label: "Zulu", embeddingIndex: 0),
             makeCharacter(id: 3, label: "Alpha", embeddingIndex: 0),
+            invalid,
         ]
 
         let rankings = CharacterListSorter.rankings(
@@ -395,51 +386,27 @@ final class DomainModelTests: XCTestCase {
             referenceEmbedding: basisEmbedding(at: 0)
         )
 
-        XCTAssertEqual(rankings.map(\.id), [3, 2, 1])
-        XCTAssertEqual(rankings.map(\.matchPercentage), [100, 100, 50])
+        XCTAssertEqual(rankings.map(\.id), [3, 2, 1, 4])
+        XCTAssertEqual(
+            rankings.map(\.matchPercentage),
+            [100, 100, 50, nil]
+        )
     }
 
-    func testCharacterListSorterFallsBackToAlphabeticalWithoutReferenceEmbedding() {
+    func testCharacterListRankingsFallBackToAlphabeticalWithoutReferenceEmbedding() {
         let characters = [
             makeCharacter(id: 1, label: "Zulu", embeddingIndex: 0),
             makeCharacter(id: 2, label: "Alpha", embeddingIndex: 1),
         ]
 
-        let sorted = CharacterListSorter.sorted(
+        let rankings = CharacterListSorter.rankings(
             characters,
             by: .similarity,
             referenceEmbedding: []
         )
 
-        XCTAssertEqual(sorted.map(\.id), [2, 1])
-    }
-
-    func testCharacterMatchPercentageUsesCCIPSimilarityScale() {
-        let reference = basisEmbedding(at: 0)
-
-        XCTAssertEqual(
-            CharacterListSorter.matchPercentage(
-                referenceEmbedding: reference,
-                candidateEmbedding: reference
-            ),
-            100
-        )
-        XCTAssertEqual(
-            CharacterListSorter.matchPercentage(
-                referenceEmbedding: reference,
-                candidateEmbedding: basisEmbedding(at: 1)
-            ),
-            50
-        )
-    }
-
-    func testCharacterMatchPercentageRejectsInvalidEmbedding() {
-        XCTAssertNil(
-            CharacterListSorter.matchPercentage(
-                referenceEmbedding: [],
-                candidateEmbedding: basisEmbedding(at: 0)
-            )
-        )
+        XCTAssertEqual(rankings.map(\.id), [2, 1])
+        XCTAssertTrue(rankings.allSatisfy { $0.matchPercentage == nil })
     }
 
     func testCharacterDataArchiveContainsOnlyNamesAndMergedEmbeddings() throws {

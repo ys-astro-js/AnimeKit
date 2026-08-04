@@ -32,8 +32,7 @@ fun PhotoThumbnail(
     )
 }
 
-internal fun thumbnailFailureAvailability(error: Throwable?): PhotoAvailability? = when {
-    error == null -> null
+internal fun thumbnailFailureAvailability(error: Throwable): PhotoAvailability? = when {
     error.hasCause<SecurityException>() -> PhotoAvailability.PermissionRevoked
     error.hasCause<FileNotFoundException>() -> PhotoAvailability.Missing
     else -> null

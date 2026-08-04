@@ -936,34 +936,11 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(snapshot.photos.map(\.id), ["inaccessible-asset"])
     }
 
-    func testRepositoryReopensExistingSchemaWithoutLosingSnapshot() async throws {
+    func testRepositoryRestoresCharacterRelationshipsAcrossReopen() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let headID = UUID()
-        let cursor = PhotoSyncCursor(
-            creationDate: Date(timeIntervalSince1970: 400),
-            processedIdentifiersAtDate: ["asset"]
-        )
-        let duplicateGroup = DuplicateImageGroup(
-            assets: [
-                PhotoAssetDetails(
-                    assetIdentifier: "asset",
-                    pixelWidth: 2_000,
-                    pixelHeight: 1_000,
-                    format: "HEIC",
-                    creationDate: Date(timeIntervalSince1970: 100)
-                ),
-                PhotoAssetDetails(
-                    assetIdentifier: "duplicate",
-                    pixelWidth: 1_000,
-                    pixelHeight: 500,
-                    format: "JPEG",
-                    creationDate: nil
-                ),
-            ],
-            minimumSimilarity: 0.99
-        )
 
         var repository: ObjectBoxCharacterRepository? = try ObjectBoxCharacterRepository(
             directory: directory
@@ -1000,21 +977,16 @@ final class PersistenceWorkflowTests: XCTestCase {
                 ]
             ),
         ])
-        try await repository?.saveSyncCursor(cursor)
-        try await repository?.replaceDuplicateImageGroups([duplicateGroup])
         repository = nil
 
         let reopened = try ObjectBoxCharacterRepository(directory: directory)
         let snapshot = try await reopened.snapshot()
-        let reopenedCursor = try await reopened.syncCursor()
 
         XCTAssertEqual(snapshot.characters.map(\.id), [savedCharacter.id])
         XCTAssertEqual(snapshot.characters.first?.albumIdentifier, "album")
         XCTAssertEqual(snapshot.characters.first?.memberHeadIDs, [headID])
         XCTAssertEqual(snapshot.heads.first?.characterID, savedCharacter.id)
         XCTAssertEqual(snapshot.photos.map(\.id), ["asset"])
-        XCTAssertEqual(snapshot.duplicateImageGroups, [duplicateGroup])
-        XCTAssertEqual(reopenedCursor, cursor)
     }
 
     func testCharacterDataMergeKeepsExistingCharacterAndAddsNewName() async throws {

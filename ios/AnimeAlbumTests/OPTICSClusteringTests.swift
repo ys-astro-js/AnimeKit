@@ -12,7 +12,9 @@ final class OPTICSClusteringTests: XCTestCase {
             [0.9, 0.9, 0.1, 0, 0.9],
             [0.9, 0.9, 0.9, 0.9, 0]
         ]
-        let labels = await service.opticsLabels(distances: distances)
+        let labels = await service.opticsLabels(
+            distances: DistanceMatrix(distances)
+        )
         XCTAssertEqual(labels[0], labels[1])
         XCTAssertEqual(labels[2], labels[3])
         XCTAssertNotEqual(labels[0], labels[2])
@@ -30,7 +32,7 @@ final class OPTICSClusteringTests: XCTestCase {
         }
         let result = try await service.cluster(
             heads: heads,
-            distances: [[0, 1], [1, 0]]
+            distances: DistanceMatrix([[0, 1], [1, 0]])
         )
         XCTAssertEqual(result.count, 2)
         XCTAssertTrue(result.allSatisfy { $0.headIDs.count == 1 })

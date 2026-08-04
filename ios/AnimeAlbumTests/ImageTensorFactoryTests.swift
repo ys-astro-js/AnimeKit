@@ -66,30 +66,21 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(rendered, [114, 114, 114, 255])
     }
 
-    func testStagedEmbeddingInputMatchesCombinedPreprocessing() throws {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
-        let image = renderer.image { context in
-            UIColor.red.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 4, height: 8))
-            UIColor.blue.setFill()
-            context.fill(CGRect(x: 4, y: 0, width: 4, height: 8))
-        }
-        let box = NormalizedBox(minX: 0.25, minY: 0, maxX: 0.75, maxY: 1)
-
-        let combined = try ImageTensorFactory.ccipTensor(image: image, normalizedBox: box, size: 4)
-        let crop = try ImageTensorFactory.croppedImage(image: image, normalizedBox: box)
-        let staged = try ImageTensorFactory.ccipTensor(croppedImage: crop, size: 4)
-
-        XCTAssertEqual(staged, combined)
-    }
-
-    func testYOLOTensorConversionKeepsRGBAChannelOrder() throws {
+    func testYOLOProductionTensorKeepsRGBAChannelOrderAndTransform() throws {
         let rgba: [UInt8] = [
             255, 128, 0, 255,
             0, 64, 255, 255,
         ]
+        let image = makeRGBAImage(width: 2, height: 1, pixels: rgba)
+        var tensor = [Float](repeating: 0, count: 6)
 
-        let tensor = try ImageTensorFactory.yoloNCHW(rgba: rgba, width: 2, height: 1)
+        let transform = try tensor.withUnsafeMutableBufferPointer { buffer in
+            try ImageTensorFactory.yoloTensor(
+                image: image,
+                size: 2,
+                into: buffer.baseAddress!
+            )
+        }
 
         XCTAssertEqual(tensor[0], 1, accuracy: 0.000_001)
         XCTAssertEqual(tensor[1], 0, accuracy: 0.000_001)
@@ -97,58 +88,57 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(tensor[3], 64.0 / 255.0, accuracy: 0.000_001)
         XCTAssertEqual(tensor[4], 0, accuracy: 0.000_001)
         XCTAssertEqual(tensor[5], 1, accuracy: 0.000_001)
+        XCTAssertEqual(transform.scale, 1)
+        XCTAssertEqual(transform.padX, 0)
+        XCTAssertEqual(transform.padY, 0)
+        XCTAssertEqual(transform.originalWidth, 2)
+        XCTAssertEqual(transform.originalHeight, 1)
     }
 
-    func testCCIPTensorConversionMatchesChannelNormalization() throws {
+    func testCCIPProductionTensorMatchesChannelNormalization() throws {
         let rgba: [UInt8] = [255, 128, 0, 255]
         let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
         let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+        let image = makeRGBAImage(width: 1, height: 1, pixels: rgba)
+        let box = NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1)
+        var tensor = [Float](repeating: 0, count: 3)
 
-        let tensor = try ImageTensorFactory.ccipNCHW(rgba: rgba, width: 1, height: 1)
+        try tensor.withUnsafeMutableBufferPointer { buffer in
+            try ImageTensorFactory.ccipTensor(
+                image: image,
+                normalizedBox: box,
+                size: 1,
+                into: buffer.baseAddress!
+            )
+        }
 
         XCTAssertEqual(tensor[0], (1 - mean[0]) / standardDeviation[0], accuracy: 0.000_001)
         XCTAssertEqual(tensor[1], (128.0 / 255.0 - mean[1]) / standardDeviation[1], accuracy: 0.000_001)
         XCTAssertEqual(tensor[2], -mean[2] / standardDeviation[2], accuracy: 0.000_001)
     }
+}
 
-    func testDirectTensorWritesMatchArrayPreprocessing() throws {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 6, height: 4))
-        let image = renderer.image { context in
-            UIColor.orange.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 3, height: 4))
-            UIColor.cyan.setFill()
-            context.fill(CGRect(x: 3, y: 0, width: 3, height: 4))
-        }
-
-        let expectedYOLO = try ImageTensorFactory.yoloTensor(image: image, size: 8)
-        var directYOLO = [Float](repeating: 0, count: 3 * 8 * 8)
-        let directTransform = try directYOLO.withUnsafeMutableBufferPointer { buffer in
-            try ImageTensorFactory.yoloTensor(
-                image: image,
-                size: 8,
-                into: buffer.baseAddress!
-            )
-        }
-        XCTAssertEqual(directYOLO, expectedYOLO.tensor)
-        XCTAssertEqual(directTransform.scale, expectedYOLO.transform.scale)
-        XCTAssertEqual(directTransform.padX, expectedYOLO.transform.padX)
-        XCTAssertEqual(directTransform.padY, expectedYOLO.transform.padY)
-
-        let box = NormalizedBox(minX: 0.2, minY: 0, maxX: 0.8, maxY: 1)
-        let expectedCCIP = try ImageTensorFactory.ccipTensor(
-            image: image,
-            normalizedBox: box,
-            size: 4
-        )
-        var directCCIP = [Float](repeating: 0, count: 3 * 4 * 4)
-        try directCCIP.withUnsafeMutableBufferPointer { buffer in
-            try ImageTensorFactory.ccipTensor(
-                image: image,
-                normalizedBox: box,
-                size: 4,
-                into: buffer.baseAddress!
-            )
-        }
-        XCTAssertEqual(directCCIP, expectedCCIP)
-    }
+private func makeRGBAImage(
+    width: Int,
+    height: Int,
+    pixels: [UInt8]
+) -> UIImage {
+    precondition(pixels.count == width * height * 4)
+    let provider = CGDataProvider(data: Data(pixels) as CFData)!
+    let image = CGImage(
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bitsPerPixel: 32,
+        bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(
+            rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
+        ),
+        provider: provider,
+        decode: nil,
+        shouldInterpolate: false,
+        intent: .defaultIntent
+    )!
+    return UIImage(cgImage: image)
 }

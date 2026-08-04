@@ -125,11 +125,4 @@ enum VectorMath {
                 < distanceSums[$1, default: .infinity]
         }!
     }
-
-    static func medoidIndex(
-        in indices: [Int],
-        distances: [[Float]]
-    ) -> Int {
-        medoidIndex(in: indices, distances: DistanceMatrix(distances))
-    }
 }
