@@ -41,6 +41,19 @@ class ImagePreprocessorTest {
     }
 
     @Test
+    fun bilinearUpscaleClampsSamplingCoordinatesAtImageEdges() {
+        val result = ImagePreprocessor.detectorTensor(
+            PixelImage(2, 1, intArrayOf(0xff000000.toInt(), 0xffffffff.toInt())),
+            size = 4,
+        )
+
+        assertEquals(0f, result.values[4], 0.000_001f)
+        assertEquals(0.25f, result.values[5], 0.000_001f)
+        assertEquals(0.75f, result.values[6], 0.000_001f)
+        assertEquals(1f, result.values[7], 0.000_001f)
+    }
+
+    @Test
     fun featureTensorUsesInclusiveIntegralCropAndCcipNormalization() {
         val image = PixelImage(
             2,

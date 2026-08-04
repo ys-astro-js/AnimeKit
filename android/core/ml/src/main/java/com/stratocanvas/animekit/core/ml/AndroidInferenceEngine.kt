@@ -2,6 +2,7 @@ package com.stratocanvas.animekit.core.ml
 
 import android.content.Context
 import android.graphics.Bitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,11 @@ class AndroidInferenceEngine internal constructor(
                     models = statuses,
                     diagnosticMessages = statuses.values.mapNotNull { it.fallbackReason?.diagnostic },
                 )
+            } catch (cancellation: CancellationException) {
+                preparedRunners.values.forEach(ModelRunner::close)
+                runners = null
+                mutableBackendStatus.value = InferenceBackendStatus.NotPrepared
+                throw cancellation
             } catch (error: Exception) {
                 preparedRunners.values.forEach(ModelRunner::close)
                 runners = null
@@ -69,12 +75,13 @@ class AndroidInferenceEngine internal constructor(
     }
 
     override suspend fun detectHeads(image: Bitmap): List<HeadDetectionResult> {
+        val spec = modelSpec(InferenceModel.Detector)
         val transformAndTensor = ImagePreprocessor.detectorTensor(image)
         val output = runner(InferenceModel.Detector).run(
             transformAndTensor.values,
-            longArrayOf(1, 3, MlContract.DETECTOR_SIZE.toLong(), MlContract.DETECTOR_SIZE.toLong()),
-            "images",
-            "output0",
+            spec.warmupShape,
+            spec.inputName,
+            spec.outputName,
         )
         return YoloPostprocessor.nonMaximumSuppression(
             YoloPostprocessor.decode(output.values, output.shape, transformAndTensor.transform),
@@ -92,11 +99,12 @@ class AndroidInferenceEngine internal constructor(
     }
 
     override suspend fun extractEmbedding(image: Bitmap, box: NormalizedBox): FloatArray {
+        val spec = modelSpec(InferenceModel.Feature)
         val output = runner(InferenceModel.Feature).run(
             ImagePreprocessor.featureTensor(image, box),
-            longArrayOf(1, 3, MlContract.FEATURE_SIZE.toLong(), MlContract.FEATURE_SIZE.toLong()),
-            "input",
-            "output",
+            spec.warmupShape,
+            spec.inputName,
+            spec.outputName,
         )
         if (output.values.size != MlContract.EMBEDDING_DIMENSIONS) {
             throw InvalidEmbeddingDimensionException(output.values.size)
@@ -117,11 +125,12 @@ class AndroidInferenceEngine internal constructor(
                 throw InvalidModelOutputException("Embedding contains a non-finite value")
             }
         }
+        val spec = modelSpec(InferenceModel.Metrics)
         val output = runner(InferenceModel.Metrics).run(
             embeddings.flatMap { it.asIterable() }.toFloatArray(),
             longArrayOf(embeddings.size.toLong(), MlContract.EMBEDDING_DIMENSIONS.toLong()),
-            "input",
-            "output",
+            spec.inputName,
+            spec.outputName,
         )
         if (output.values.size != embeddings.size * embeddings.size) {
             throw InvalidModelOutputException("Unexpected CCIP distance matrix size")
@@ -143,6 +152,9 @@ class AndroidInferenceEngine internal constructor(
             )
             try {
                 warmup(spec, cpuRunner)
+            } catch (cancellation: CancellationException) {
+                cpuRunner.close()
+                throw cancellation
             } catch (error: Exception) {
                 cpuRunner.close()
                 throw BackendPreparationException("${spec.model.name} CPU warmup failed", error)
@@ -158,6 +170,9 @@ class AndroidInferenceEngine internal constructor(
             try {
                 warmup(spec, runner)
                 return PreparedRunner(runner, InferenceBackend.QnnGpu, null)
+            } catch (cancellation: CancellationException) {
+                runner.close()
+                throw cancellation
             } catch (error: Exception) {
                 runner.close()
                 BackendFallbackReason.WarmupFailed(
@@ -175,6 +190,9 @@ class AndroidInferenceEngine internal constructor(
         val cpuRunner = ModelRunner(cpuSession)
         try {
             warmup(spec, cpuRunner)
+        } catch (cancellation: CancellationException) {
+            cpuRunner.close()
+            throw cancellation
         } catch (error: Exception) {
             cpuRunner.close()
             throw BackendPreparationException("${spec.model.name} CPU warmup failed", error)

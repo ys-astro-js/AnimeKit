@@ -10,6 +10,7 @@
   "modelRoot": "ios/AnimeAlbum/Resources/Models",
   "models": [
     {
+      "runtimeName": "DETECTOR",
       "file": "head_detect_v2.0_n.onnx",
       "sha256": "01c63f47d6dec4fb3880a8fe63344585a6ad6d2839a6733033507077a3e0be45",
       "sizeBytes": 6128894,
@@ -42,6 +43,7 @@
       }
     },
     {
+      "runtimeName": "FEATURE",
       "file": "ccip_caformer_24_feat.onnx",
       "sha256": "8d553d789d1e4e9213fb2d63eef1d437b1a7d06f90dcdade8bc457ef010010a3",
       "sizeBytes": 75352207,
@@ -71,6 +73,7 @@
       }
     },
     {
+      "runtimeName": "METRICS",
       "file": "ccip_caformer_24_metrics.onnx",
       "sha256": "7e4646fdfbe369ad485b227ec47ac4092c98b8deef3af44e19fdbd8ba7bc25c1",
       "sizeBytes": 1649,

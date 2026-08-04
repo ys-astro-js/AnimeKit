@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.security.MessageDigest
 
 plugins {
@@ -5,29 +6,57 @@ plugins {
 }
 
 data class ModelContract(
+    val runtimeName: String,
     val fileName: String,
     val sha256: String,
     val sizeBytes: Long,
+    val inputName: String,
+    val outputName: String,
+    val warmupShape: List<Long>,
 )
 
-val modelRoot = rootProject.layout.projectDirectory.dir("../ios/AnimeAlbum/Resources/Models")
-val modelContracts = listOf(
+fun Map<*, *>.requiredString(key: String): String = this[key] as? String
+    ?: error("model-contract.json is missing string '$key'")
+
+fun Map<*, *>.requiredList(key: String): List<*> = this[key] as? List<*>
+    ?: error("model-contract.json is missing list '$key'")
+
+fun Any?.requiredObject(description: String): Map<*, *> = this as? Map<*, *>
+    ?: error("model-contract.json contains an invalid $description")
+
+fun String.asBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+val modelContractFile = rootProject.layout.projectDirectory.file("phase0/model-contract.json")
+val rootContract = JsonSlurper().parse(modelContractFile.asFile).requiredObject("root object")
+val modelRoot = rootProject.layout.projectDirectory.dir("../${rootContract.requiredString("modelRoot")}")
+val modelContracts = rootContract.requiredList("models").map { rawModel ->
+    val model = rawModel.requiredObject("model entry")
+    val input = model.requiredList("inputs").single().requiredObject("model input")
+    val output = model.requiredList("outputs").single().requiredObject("model output")
     ModelContract(
-        "head_detect_v2.0_n.onnx",
-        "01c63f47d6dec4fb3880a8fe63344585a6ad6d2839a6733033507077a3e0be45",
-        6_128_894,
-    ),
-    ModelContract(
-        "ccip_caformer_24_feat.onnx",
-        "8d553d789d1e4e9213fb2d63eef1d437b1a7d06f90dcdade8bc457ef010010a3",
-        75_352_207,
-    ),
-    ModelContract(
-        "ccip_caformer_24_metrics.onnx",
-        "7e4646fdfbe369ad485b227ec47ac4092c98b8deef3af44e19fdbd8ba7bc25c1",
-        1_649,
-    ),
-)
+        runtimeName = model.requiredString("runtimeName"),
+        fileName = model.requiredString("file"),
+        sha256 = model.requiredString("sha256"),
+        sizeBytes = (model["sizeBytes"] as? Number)?.toLong()
+            ?: error("model-contract.json is missing numeric 'sizeBytes'"),
+        inputName = input.requiredString("name"),
+        outputName = output.requiredString("name"),
+        warmupShape = input.requiredList("shape").map { dimension ->
+            when (dimension) {
+                is Number -> dimension.toLong()
+                "batch" -> 1L
+                is String -> error("model-contract.json contains unsupported input dimension '$dimension'")
+                else -> error("model-contract.json contains an invalid input dimension")
+            }
+        },
+    )
+}
+check(
+    modelContracts.size == 3 &&
+        modelContracts.map(ModelContract::runtimeName).toSet() == setOf("DETECTOR", "FEATURE", "METRICS"),
+) {
+    "model-contract.json must define DETECTOR, FEATURE, and METRICS runtime models"
+}
 
 val verifyMlModels by tasks.registering {
     inputs.files(modelContracts.map { modelRoot.file(it.fileName) })
@@ -61,6 +90,18 @@ android {
 
     defaultConfig {
         minSdk = 28
+        modelContracts.forEach { contract ->
+            val prefix = "ML_${contract.runtimeName}"
+            buildConfigField("String", "${prefix}_FILE_NAME", contract.fileName.asBuildConfigString())
+            buildConfigField("String", "${prefix}_SHA256", contract.sha256.asBuildConfigString())
+            buildConfigField("String", "${prefix}_INPUT_NAME", contract.inputName.asBuildConfigString())
+            buildConfigField("String", "${prefix}_OUTPUT_NAME", contract.outputName.asBuildConfigString())
+            buildConfigField(
+                "String",
+                "${prefix}_WARMUP_SHAPE",
+                contract.warmupShape.joinToString(",").asBuildConfigString(),
+            )
+        }
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -72,6 +113,10 @@ android {
     }
 
     ndkVersion = "29.0.14206865"
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     sourceSets {
         getByName("main") {

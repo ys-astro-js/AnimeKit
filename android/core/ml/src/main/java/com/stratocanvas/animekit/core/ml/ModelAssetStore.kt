@@ -15,32 +15,38 @@ internal data class ModelSpec(
     val warmupShape: LongArray,
 )
 
+private fun buildConfigShape(value: String): LongArray = value.split(',').map(String::toLong).toLongArray()
+
 internal val modelSpecs = listOf(
     ModelSpec(
         InferenceModel.Detector,
-        "head_detect_v2.0_n.onnx",
-        "01c63f47d6dec4fb3880a8fe63344585a6ad6d2839a6733033507077a3e0be45",
-        "images",
-        "output0",
-        longArrayOf(1, 3, MlContract.DETECTOR_SIZE.toLong(), MlContract.DETECTOR_SIZE.toLong()),
+        BuildConfig.ML_DETECTOR_FILE_NAME,
+        BuildConfig.ML_DETECTOR_SHA256,
+        BuildConfig.ML_DETECTOR_INPUT_NAME,
+        BuildConfig.ML_DETECTOR_OUTPUT_NAME,
+        buildConfigShape(BuildConfig.ML_DETECTOR_WARMUP_SHAPE),
     ),
     ModelSpec(
         InferenceModel.Feature,
-        "ccip_caformer_24_feat.onnx",
-        "8d553d789d1e4e9213fb2d63eef1d437b1a7d06f90dcdade8bc457ef010010a3",
-        "input",
-        "output",
-        longArrayOf(1, 3, MlContract.FEATURE_SIZE.toLong(), MlContract.FEATURE_SIZE.toLong()),
+        BuildConfig.ML_FEATURE_FILE_NAME,
+        BuildConfig.ML_FEATURE_SHA256,
+        BuildConfig.ML_FEATURE_INPUT_NAME,
+        BuildConfig.ML_FEATURE_OUTPUT_NAME,
+        buildConfigShape(BuildConfig.ML_FEATURE_WARMUP_SHAPE),
     ),
     ModelSpec(
         InferenceModel.Metrics,
-        "ccip_caformer_24_metrics.onnx",
-        "7e4646fdfbe369ad485b227ec47ac4092c98b8deef3af44e19fdbd8ba7bc25c1",
-        "input",
-        "output",
-        longArrayOf(1, MlContract.EMBEDDING_DIMENSIONS.toLong()),
+        BuildConfig.ML_METRICS_FILE_NAME,
+        BuildConfig.ML_METRICS_SHA256,
+        BuildConfig.ML_METRICS_INPUT_NAME,
+        BuildConfig.ML_METRICS_OUTPUT_NAME,
+        buildConfigShape(BuildConfig.ML_METRICS_WARMUP_SHAPE),
     ),
 )
+
+private val modelSpecsByModel = modelSpecs.associateBy(ModelSpec::model)
+
+internal fun modelSpec(model: InferenceModel): ModelSpec = modelSpecsByModel.getValue(model)
 
 internal interface ModelAssetStore {
     fun prepareModels(): Map<InferenceModel, File>

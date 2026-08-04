@@ -2,9 +2,15 @@ package com.stratocanvas.animekit.core.ml
 
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,7 +79,28 @@ class InferenceBackendFallbackTest {
         assertEquals(InferenceBackend.QnnGpu, models.getValue(InferenceModel.Feature).backend)
     }
 
-    private fun engine(factory: FakeBackendFactory): AndroidInferenceEngine {
+    @Test
+    fun cancelledPrepareReturnsToNotPreparedAndCanRetry() = runBlocking {
+        val factory = CancellationBackendFactory()
+        val engine = engine(factory)
+        val preparation = launch { engine.prepare() }
+
+        assertTrue(
+            withContext(Dispatchers.IO) {
+                factory.warmupStarted.await(5, TimeUnit.SECONDS)
+            },
+        )
+        preparation.cancel()
+        factory.releaseWarmup.countDown()
+        preparation.join()
+
+        assertTrue(preparation.isCancelled)
+        assertEquals(InferenceBackendStatus.NotPrepared, engine.backendStatus.value)
+        engine.prepare()
+        assertTrue(engine.backendStatus.value is InferenceBackendStatus.Ready)
+    }
+
+    private fun engine(factory: InferenceBackendFactory): AndroidInferenceEngine {
         val files = InferenceModel.entries.associateWith { model ->
             temporaryFolder.newFile("${model.name}-${System.nanoTime()}.onnx")
         }
@@ -112,6 +139,7 @@ private class FakeBackendFactory(
 private class FakeModelSession(
     private val model: InferenceModel,
     private val fails: Boolean,
+    private val beforeRun: () -> Unit = {},
 ) : InferenceModelSession {
     override fun run(
         values: FloatArray,
@@ -121,6 +149,7 @@ private class FakeModelSession(
     ): TensorOutput {
         check(values.isNotEmpty())
         check(inputName.isNotEmpty() && outputName.isNotEmpty())
+        beforeRun()
         if (fails) error("warmup")
         return when (model) {
             InferenceModel.Detector -> TensorOutput(FloatArray(5), longArrayOf(1, 5, 1))
@@ -136,4 +165,24 @@ private class FakeModelSession(
     }
 
     override fun close() = Unit
+}
+
+private class CancellationBackendFactory : InferenceBackendFactory {
+    val warmupStarted = CountDownLatch(1)
+    val releaseWarmup = CountDownLatch(1)
+    private val blockNextWarmup = AtomicBoolean(true)
+
+    override fun create(
+        model: InferenceModel,
+        file: File,
+        backend: InferenceBackend,
+    ): InferenceModelSession {
+        check(file.isFile)
+        return FakeModelSession(model, fails = false) {
+            if (blockNextWarmup.compareAndSet(true, false)) {
+                warmupStarted.countDown()
+                check(releaseWarmup.await(5, TimeUnit.SECONDS))
+            }
+        }
+    }
 }

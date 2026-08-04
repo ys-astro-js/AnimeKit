@@ -135,7 +135,12 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     root = arguments.repository_root.resolve()
-    model_root = root / "ios/AnimeAlbum/Resources/Models"
+    contract = json.loads((root / "android/phase0/model-contract.json").read_text(encoding="utf-8"))
+    models = {model["runtimeName"]: model for model in contract["models"]}
+    detector = models["DETECTOR"]
+    feature = models["FEATURE"]
+    metrics = models["METRICS"]
+    model_root = root / contract["modelRoot"]
     fixture = root / "android/core/ml/src/androidTest/assets/fixtures/anime_three_heads.png"
     image = Image.open(fixture).convert("RGB")
 
@@ -144,32 +149,41 @@ def main() -> None:
     # an invalid SimplifiedLayerNorm fusion to the pinned FP16 feature graph.
     session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
     detector_session = ort.InferenceSession(
-        str(model_root / "head_detect_v2.0_n.onnx"),
+        str(model_root / detector["file"]),
         sess_options=session_options,
         providers=["CPUExecutionProvider"],
     )
     feature_session = ort.InferenceSession(
-        str(model_root / "ccip_caformer_24_feat.onnx"),
+        str(model_root / feature["file"]),
         sess_options=session_options,
         providers=["CPUExecutionProvider"],
     )
     metrics_session = ort.InferenceSession(
-        str(model_root / "ccip_caformer_24_metrics.onnx"),
+        str(model_root / metrics["file"]),
         sess_options=session_options,
         providers=["CPUExecutionProvider"],
     )
 
     detector_input, transform = detector_tensor(image)
-    detector_output = detector_session.run(["output0"], {"images": detector_input})[0]
+    detector_output = detector_session.run(
+        [detector["outputs"][0]["name"]],
+        {detector["inputs"][0]["name"]: detector_input},
+    )[0]
     detections = decode_detections(detector_output, transform)
     if len(detections) < 2:
         raise RuntimeError(f"Fixture must detect at least two heads, found {len(detections)}")
     embeddings = [
-        feature_session.run(["output"], {"input": feature_tensor(image, detection)})[0][0]
+        feature_session.run(
+            [feature["outputs"][0]["name"]],
+            {feature["inputs"][0]["name"]: feature_tensor(image, detection)},
+        )[0][0]
         for detection in detections
     ]
     embedding_batch = np.stack(embeddings).astype(np.float32)
-    distances = metrics_session.run(["output"], {"input": embedding_batch})[0]
+    distances = metrics_session.run(
+        [metrics["outputs"][0]["name"]],
+        {metrics["inputs"][0]["name"]: embedding_batch},
+    )[0]
 
     payload = {
         "schemaVersion": 1,
@@ -184,8 +198,8 @@ def main() -> None:
             "sha256": sha256(fixture),
         },
         "models": {
-            path.name: sha256(path)
-            for path in sorted(model_root.glob("*.onnx"))
+            model["file"]: sha256(model_root / model["file"])
+            for model in contract["models"]
         },
         "detections": [
             {

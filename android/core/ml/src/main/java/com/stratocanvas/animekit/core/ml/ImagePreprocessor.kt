@@ -117,15 +117,19 @@ internal object ImagePreprocessor {
     ) {
         val plane = destinationSize * destinationSize
         for (outputY in 0 until outputHeight) {
-            val sourceY = sourceTop + ((outputY + 0.5f) * sourceHeight / outputHeight - 0.5f)
-            val y0 = floor(sourceY).toInt().coerceIn(sourceTop, sourceTop + sourceHeight - 1)
+            val sourceY = (
+                sourceTop + ((outputY + 0.5f) * sourceHeight / outputHeight - 0.5f)
+            ).coerceIn(sourceTop.toFloat(), (sourceTop + sourceHeight - 1).toFloat())
+            val y0 = floor(sourceY).toInt()
             val y1 = (y0 + 1).coerceAtMost(sourceTop + sourceHeight - 1)
-            val yWeight = (sourceY - floor(sourceY)).coerceIn(0f, 1f)
+            val yWeight = sourceY - y0
             for (outputX in 0 until outputWidth) {
-                val sourceX = sourceLeft + ((outputX + 0.5f) * sourceWidth / outputWidth - 0.5f)
-                val x0 = floor(sourceX).toInt().coerceIn(sourceLeft, sourceLeft + sourceWidth - 1)
+                val sourceX = (
+                    sourceLeft + ((outputX + 0.5f) * sourceWidth / outputWidth - 0.5f)
+                ).coerceIn(sourceLeft.toFloat(), (sourceLeft + sourceWidth - 1).toFloat())
+                val x0 = floor(sourceX).toInt()
                 val x1 = (x0 + 1).coerceAtMost(sourceLeft + sourceWidth - 1)
-                val xWeight = (sourceX - floor(sourceX)).coerceIn(0f, 1f)
+                val xWeight = sourceX - x0
                 val topLeft = image.argb[y0 * image.width + x0]
                 val topRight = image.argb[y0 * image.width + x1]
                 val bottomLeft = image.argb[y1 * image.width + x0]
