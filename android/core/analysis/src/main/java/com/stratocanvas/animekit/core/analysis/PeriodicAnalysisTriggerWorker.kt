@@ -26,7 +26,7 @@ internal enum class PeriodicAnalysisOutcome {
 
 internal suspend fun performPeriodicAnalysis(
     refreshMedia: suspend () -> Unit,
-    requestAnalysis: () -> Unit,
+    requestAnalysis: suspend () -> Unit,
 ): PeriodicAnalysisOutcome = try {
     refreshMedia()
     requestAnalysis()

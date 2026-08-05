@@ -14,7 +14,6 @@ import android.provider.MediaStore
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
-import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import java.io.FileNotFoundException
@@ -99,17 +98,6 @@ class AndroidMediaSourceRepository(
         true
     } catch (_: SecurityException) {
         false
-    }
-
-    override suspend fun availability(photo: PhotoAsset): PhotoAvailability = try {
-        val descriptor = resolver.openAssetFileDescriptor(Uri.parse(photo.contentUri), "r")
-            ?: return PhotoAvailability.Missing
-        descriptor.close()
-        PhotoAvailability.Available
-    } catch (_: SecurityException) {
-        PhotoAvailability.PermissionRevoked
-    } catch (_: FileNotFoundException) {
-        PhotoAvailability.Missing
     }
 
     override fun openOriginal(contentUri: String): InputStream =

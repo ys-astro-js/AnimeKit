@@ -16,7 +16,7 @@ data object AlbumsRoute : MainRoute
 data object UnresolvedRoute : MainRoute
 
 @Serializable
-data class UnresolvedClusterRoute(val clusterId: Long) : MainRoute
+data class UnresolvedClusterRoute(val clusterId: String) : MainRoute
 
 @Serializable
 data object DuplicateImagesRoute : MainRoute
@@ -34,7 +34,7 @@ data object SettingsRoute : ModalRoute
 data object AnalysisStatusRoute : ModalRoute
 
 @Serializable
-data class AnalysisUnresolvedClusterRoute(val clusterId: Long) : ModalRoute
+data class AnalysisUnresolvedClusterRoute(val clusterId: String) : ModalRoute
 
 @Serializable
 data class CharacterAssignmentRoute(val selectionId: String) : ModalRoute

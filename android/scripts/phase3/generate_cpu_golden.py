@@ -23,6 +23,7 @@ FEATURE_MEAN = np.asarray([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
 FEATURE_STD = np.asarray([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
 CCIP_THRESHOLD = 0.17847511429108218
 OPTICS_MINIMUM_SAMPLES = 5
+BILINEAR_CONTRACT = "animekit-half-pixel-bilinear-v1"
 
 
 def sha256(path: Path) -> str:
@@ -33,19 +34,81 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def detector_tensor(image: Image.Image) -> tuple[np.ndarray, dict[str, float | int]]:
-    width, height = image.size
-    scale = min(DETECTOR_SIZE / width, DETECTOR_SIZE / height)
-    scaled_width = round(width * scale)
-    scaled_height = round(height * scale)
+def round_positive_half_up(value: float) -> int:
+    """Match Kotlin Float.roundToInt() for the positive image dimensions used here."""
+    if value < 0:
+        raise ValueError("Image dimensions must not be negative")
+    return math.floor(value + 0.5)
+
+
+def resize_bilinear(
+    image: np.ndarray,
+    source: tuple[int, int, int, int],
+    output_size: tuple[int, int],
+) -> np.ndarray:
+    """Match ImagePreprocessor's float, half-pixel bilinear sampling without quantization."""
+    left, top, right, bottom = source
+    output_width, output_height = output_size
+    source_width = right - left
+    source_height = bottom - top
+    if source_width <= 0 or source_height <= 0 or output_width <= 0 or output_height <= 0:
+        raise ValueError("Bilinear resize dimensions must be positive")
+
+    output_x = np.arange(output_width, dtype=np.float32)
+    output_y = np.arange(output_height, dtype=np.float32)
+    source_x = left + ((output_x + np.float32(0.5)) * source_width / output_width - np.float32(0.5))
+    source_y = top + ((output_y + np.float32(0.5)) * source_height / output_height - np.float32(0.5))
+    source_x = np.clip(source_x, left, right - 1)
+    source_y = np.clip(source_y, top, bottom - 1)
+    x0 = np.floor(source_x).astype(np.int32)
+    y0 = np.floor(source_y).astype(np.int32)
+    x1 = np.minimum(x0 + 1, right - 1)
+    y1 = np.minimum(y0 + 1, bottom - 1)
+    x_weight = (source_x - x0).astype(np.float32)[None, :, None]
+    y_weight = (source_y - y0).astype(np.float32)[:, None, None]
+
+    top_values = (
+        image[y0[:, None], x0[None, :]].astype(np.float32) * (np.float32(1.0) - x_weight)
+        + image[y0[:, None], x1[None, :]].astype(np.float32) * x_weight
+    )
+    bottom_values = (
+        image[y1[:, None], x0[None, :]].astype(np.float32) * (np.float32(1.0) - x_weight)
+        + image[y1[:, None], x1[None, :]].astype(np.float32) * x_weight
+    )
+    return top_values * (np.float32(1.0) - y_weight) + bottom_values * y_weight
+
+
+def verify_bilinear_contract() -> None:
+    source = np.asarray([[[0, 0, 0], [255, 255, 255]]], dtype=np.uint8)
+    resized = resize_bilinear(source, (0, 0, 2, 1), (4, 1))[0, :, 0] / np.float32(255.0)
+    np.testing.assert_array_equal(
+        resized,
+        np.asarray([0.0, 0.25, 0.75, 1.0], dtype=np.float32),
+    )
+    # 1280x721 letterboxed to 640 produces a 360.5px height. Kotlin rounds it to 361,
+    # unlike Python's built-in ties-to-even round(), which would silently produce 360.
+    assert round_positive_half_up(721 * (640 / 1280)) == 361
+
+
+def detector_tensor(image: np.ndarray) -> tuple[np.ndarray, dict[str, float | int]]:
+    height, width, _ = image.shape
+    scale = min(
+        np.float32(DETECTOR_SIZE) / np.float32(width),
+        np.float32(DETECTOR_SIZE) / np.float32(height),
+    )
+    scaled_width = round_positive_half_up(float(np.float32(width) * scale))
+    scaled_height = round_positive_half_up(float(np.float32(height) * scale))
     pad_x = (DETECTOR_SIZE - scaled_width) // 2
     pad_y = (DETECTOR_SIZE - scaled_height) // 2
-    canvas = Image.new("RGB", (DETECTOR_SIZE, DETECTOR_SIZE), (114, 114, 114))
-    resized = image.resize((scaled_width, scaled_height), Image.Resampling.BILINEAR)
-    canvas.paste(resized, (pad_x, pad_y))
-    tensor = np.asarray(canvas, dtype=np.float32).transpose(2, 0, 1)[None, ...] / 255.0
+    canvas = np.full((DETECTOR_SIZE, DETECTOR_SIZE, 3), 114, dtype=np.float32)
+    canvas[pad_y:pad_y + scaled_height, pad_x:pad_x + scaled_width] = resize_bilinear(
+        image,
+        (0, 0, width, height),
+        (scaled_width, scaled_height),
+    )
+    tensor = canvas.transpose(2, 0, 1)[None, ...] / np.float32(255.0)
     return tensor, {
-        "scale": scale,
+        "scale": float(scale),
         "padX": pad_x,
         "padY": pad_y,
         "originalWidth": width,
@@ -112,24 +175,26 @@ def decode_detections(output: np.ndarray, transform: dict[str, float | int]) -> 
     return normalized
 
 
-def feature_tensor(image: Image.Image, detection: dict[str, float]) -> np.ndarray:
-    width, height = image.size
+def feature_tensor(image: np.ndarray, detection: dict[str, float]) -> np.ndarray:
+    height, width, _ = image.shape
     left = max(0, min(width, math.floor(detection["minX"] * width)))
     top = max(0, min(height, math.floor(detection["minY"] * height)))
     right = max(0, min(width, math.ceil(detection["maxX"] * width)))
     bottom = max(0, min(height, math.ceil(detection["maxY"] * height)))
     if right <= left or bottom <= top:
         raise ValueError("Detection produced an empty crop")
-    crop = image.crop((left, top, right, bottom)).resize(
+    values = resize_bilinear(
+        image,
+        (left, top, right, bottom),
         (FEATURE_SIZE, FEATURE_SIZE),
-        Image.Resampling.BILINEAR,
     )
-    values = np.asarray(crop, dtype=np.float32) / 255.0
+    values /= np.float32(255.0)
     values = (values - FEATURE_MEAN) / FEATURE_STD
     return values.transpose(2, 0, 1)[None, ...]
 
 
 def main() -> None:
+    verify_bilinear_contract()
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -142,7 +207,7 @@ def main() -> None:
     metrics = models["METRICS"]
     model_root = root / contract["modelRoot"]
     fixture = root / "android/core/ml/src/androidTest/assets/fixtures/anime_three_heads.png"
-    image = Image.open(fixture).convert("RGB")
+    image = np.asarray(Image.open(fixture).convert("RGB"), dtype=np.uint8)
 
     session_options = ort.SessionOptions()
     # Keep the reference aligned with Android. ORT 1.26 ALL optimization applies
@@ -192,6 +257,7 @@ def main() -> None:
             "numpy": np.__version__,
             "pillow": PIL.__version__,
             "provider": "CPUExecutionProvider",
+            "bilinearContract": BILINEAR_CONTRACT,
         },
         "fixture": {
             "file": str(fixture.relative_to(root)),

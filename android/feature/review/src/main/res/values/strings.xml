@@ -5,4 +5,7 @@
     <string name="add_character">새로운 캐릭터</string>
     <string name="new_character_title">새로운 캐릭터</string>
     <string name="select_photos">선택</string>
+    <string name="assign_character">캐릭터 선택</string>
+    <string name="character_name">이름</string>
+    <string name="create_character">만들기</string>
 </resources>

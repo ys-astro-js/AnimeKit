@@ -13,6 +13,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -40,8 +42,10 @@ fun AnimeKitScreen(
     topAppBarSize: AnimeKitTopAppBarSize = AnimeKitTopAppBarSize.Inline,
     navigationAction: AnimeKitNavigationAction = AnimeKitNavigationAction.None,
     onNavigateBack: () -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit = { padding ->
         Box(
             modifier = Modifier
@@ -57,7 +61,8 @@ fun AnimeKitScreen(
                 AnimeKitTopAppBarSize.Large -> LargeFlexibleTopAppBar(
                     title = { Text(title) },
                     navigationIcon = {
-                        NavigationIcon(navigationAction, onNavigateBack)
+                        navigationIcon?.invoke()
+                            ?: NavigationIcon(navigationAction, onNavigateBack)
                     },
                     actions = actions,
                 )
@@ -65,13 +70,17 @@ fun AnimeKitScreen(
                 AnimeKitTopAppBarSize.Inline -> TopAppBar(
                     title = { Text(title) },
                     navigationIcon = {
-                        NavigationIcon(navigationAction, onNavigateBack)
+                        navigationIcon?.invoke()
+                            ?: NavigationIcon(navigationAction, onNavigateBack)
                     },
                     actions = actions,
                 )
             }
         },
         floatingActionButton = floatingActionButton,
+        snackbarHost = {
+            if (snackbarHostState != null) SnackbarHost(snackbarHostState)
+        },
         content = content,
     )
 }

@@ -9,6 +9,9 @@ import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
 import com.stratocanvas.animekit.core.domain.CharacterCandidate
 import com.stratocanvas.animekit.core.domain.DetectedHead
+import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
+import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
+import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.ml.DistanceMatrix
@@ -84,6 +87,80 @@ class PhotoAnalysisProcessorTest {
     }
 
     @Test
+    fun completionClustersAndPersistsUnresolvedHeads() = runBlocking {
+        val repository = FakeAnalysisRepository(run())
+        repository.unresolved += listOf(
+            head(characterId = null, id = "unresolved-b"),
+            head(characterId = null, id = "unresolved-a"),
+        )
+
+        val outcome = processor(repository, FakeInferenceEngine()) {
+            error("Decoder must not run")
+        }.process(RUN_ID)
+
+        assertTrue(outcome is AnalysisProcessorOutcome.Completed)
+        assertEquals(setOf("unresolved-a", "unresolved-b"), repository.groupAssignments.keys)
+        assertTrue(repository.groupAssignments.values.all(String::isNotBlank))
+    }
+
+    @Test
+    fun characterRegistrationBuildsAggregateAndCreatesCharacterFromPersistedGroup() = runBlocking {
+        val repository = FakeAnalysisRepository(run())
+        repository.unresolved += head(characterId = null, id = "unresolved").copy(
+            unresolvedGroupId = "group",
+        )
+        val service = CharacterAssignmentService(
+            repository = repository,
+            inference = FakeInferenceEngine(),
+            clock = Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC),
+        )
+
+        val characterId = service.createCharacter("group", "Hero")
+
+        assertEquals(NEW_CHARACTER_ID, characterId)
+        assertEquals("Hero", repository.createdCharacterLabel)
+        assertEquals(setOf("unresolved"), repository.createdCharacterHeadIds)
+        assertEquals(PHOTO_ID, repository.createdCharacterAggregate?.representativePhotoId)
+    }
+
+    @Test
+    fun characterRegistrationAssignsToExistingNormalizedLabel() = runBlocking {
+        val repository = FakeAnalysisRepository(run()).apply {
+            matchingCharacterId = 7L
+            unresolved += head(characterId = null, id = "unresolved").copy(
+                unresolvedGroupId = "group",
+            )
+            headsByCharacter[7L] = listOf(head(characterId = 7L, id = "existing"))
+        }
+        val service = CharacterAssignmentService(repository, FakeInferenceEngine())
+
+        val characterId = service.createCharacter("group", "  hEro  ")
+
+        assertEquals(7L, characterId)
+        assertEquals(7L, repository.assignedCharacterId)
+        assertEquals(setOf("unresolved"), repository.assignedHeadIds)
+        assertEquals(null, repository.createdCharacterLabel)
+    }
+
+    @Test
+    fun duplicatePlannerBuildsGroupsAndSelectsHighestResolutionKeeper() {
+        val fingerprint = DuplicateFingerprint(0L, 0L, 0L, 0L)
+        val smaller = candidate("smaller").photo.copy(width = 100, height = 100)
+        val larger = candidate("larger").photo.copy(width = 200, height = 100)
+
+        val groups = DuplicateGroupPlanner.plan(
+            listOf(
+                DuplicatePhotoHash(smaller, fingerprint, quality = 100),
+                DuplicatePhotoHash(larger, fingerprint, quality = 100),
+            ),
+        )
+
+        assertEquals(1, groups.size)
+        assertEquals(listOf("larger", "smaller"), groups.single().photoIds)
+        assertEquals("larger", groups.single().recommendedKeeperId)
+    }
+
+    @Test
     fun cancellationWhileProcessingPhotoIsPropagated() {
         val repository = FakeAnalysisRepository(run(totalPhotos = 1))
         repository.candidates += candidate(PHOTO_ID)
@@ -153,8 +230,8 @@ class PhotoAnalysisProcessorTest {
         sourceModifiedMillis = NOW,
     )
 
-    private fun head(characterId: Long) = DetectedHead(
-        id = "head",
+    private fun head(characterId: Long?, id: String = "head") = DetectedHead(
+        id = id,
         photoId = PHOTO_ID,
         characterId = characterId,
         left = 0f,
@@ -170,6 +247,7 @@ class PhotoAnalysisProcessorTest {
         const val PHOTO_ID = "photo"
         const val NOW = 1_000L
         const val EMBEDDING_SIZE = 768
+        const val NEW_CHARACTER_ID = 42L
     }
 }
 
@@ -202,9 +280,25 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
     val aggregates = mutableMapOf<Long, CharacterAggregate?>()
     val failures = mutableListOf<PhotoFailure>()
     val events = mutableListOf<String>()
+    val unresolved = mutableListOf<DetectedHead>()
+    val duplicateHashes = mutableListOf<DuplicatePhotoHash>()
+    var groupAssignments: Map<String, String> = emptyMap()
+    var duplicateGroupReplacements: List<DuplicateGroupReplacement> = emptyList()
+    var createdCharacterLabel: String? = null
+    var createdCharacterHeadIds: Set<String> = emptySet()
+    var createdCharacterAggregate: CharacterAggregate? = null
+    var matchingCharacterId: Long? = null
+    var assignedCharacterId: Long? = null
+    var assignedHeadIds: Set<String> = emptySet()
     var claimCount = 0
 
     override suspend fun beginOrResumeRun(
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): AnalysisRun = currentRun
+
+    override suspend fun requestAnalysisRun(
         runId: String,
         revision: String,
         createdAtMillis: Long,
@@ -227,6 +321,8 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
+        duplicateFingerprint: DuplicateFingerprint,
+        duplicateHashQuality: Int,
     ) {
         currentRun = currentRun.copy(
             succeededPhotos = currentRun.succeededPhotos + 1,
@@ -275,6 +371,8 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
         count: Int,
     ): List<CharacterCandidate> = emptyList()
 
+    override suspend fun characterIdMatchingLabel(label: String): Long? = matchingCharacterId
+
     override suspend fun headsForCharacter(characterId: Long): List<DetectedHead> =
         headsByCharacter[characterId].orEmpty()
 
@@ -284,6 +382,42 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
     ) {
         events += "aggregate:$characterId"
         aggregates[characterId] = aggregate
+    }
+
+    override suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash> = duplicateHashes
+
+    override suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>) {
+        duplicateGroupReplacements = groups
+    }
+
+    override suspend fun unresolvedHeads(): List<DetectedHead> = unresolved
+
+    override suspend fun replaceUnresolvedGroups(assignments: Map<String, String>) {
+        groupAssignments = assignments
+    }
+
+    override suspend fun assignUnresolvedGroup(
+        groupId: String,
+        characterId: Long,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        updatedAtMillis: Long,
+    ) {
+        assignedCharacterId = characterId
+        assignedHeadIds = expectedHeadIds
+    }
+
+    override suspend fun createCharacterFromUnresolvedGroup(
+        groupId: String,
+        label: String,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        createdAtMillis: Long,
+    ): Long {
+        createdCharacterLabel = label
+        createdCharacterHeadIds = expectedHeadIds
+        createdCharacterAggregate = aggregate
+        return 42L
     }
 }
 

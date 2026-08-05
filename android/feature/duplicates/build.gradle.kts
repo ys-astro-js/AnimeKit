@@ -20,4 +20,8 @@ android {
 
 dependencies {
     implementation(project(":core:designsystem"))
+    implementation(project(":core:domain"))
+    implementation(project(":core:media"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
 }

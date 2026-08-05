@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="duplicates_title">중복됨</string>
+    <string name="duplicate_count">%1$d장</string>
+    <string name="recommended_keeper">추천</string>
+    <string name="merge_duplicates">병합</string>
 </resources>

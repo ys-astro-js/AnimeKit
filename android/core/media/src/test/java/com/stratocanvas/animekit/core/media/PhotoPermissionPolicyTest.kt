@@ -1,10 +1,36 @@
 package com.stratocanvas.animekit.core.media
 
+import com.stratocanvas.animekit.core.domain.PhotoAccessRequestState
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PhotoPermissionPolicyTest {
+    @Test
+    fun requestHistoryAndRationaleDistinguishFirstTemporaryAndPermanentDenials() {
+        assertEquals(
+            PhotoAccessRequestState.NotRequested,
+            photoAccessRequestState(
+                wasRequested = false,
+                shouldShowRationale = false,
+            ),
+        )
+        assertEquals(
+            PhotoAccessRequestState.DeniedCanAskAgain,
+            photoAccessRequestState(
+                wasRequested = true,
+                shouldShowRationale = true,
+            ),
+        )
+        assertEquals(
+            PhotoAccessRequestState.DeniedPermanently,
+            photoAccessRequestState(
+                wasRequested = true,
+                shouldShowRationale = false,
+            ),
+        )
+    }
+
     @Test
     fun api28Through32UsesLegacyPermission() {
         listOf(28, 29, 32).forEach { sdk ->

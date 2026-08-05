@@ -3,6 +3,9 @@ package com.stratocanvas.animekit.core.database
 import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.AnalysisFailureKind
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
+import com.stratocanvas.animekit.core.domain.CharacterAggregate
+import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
+import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -10,6 +13,7 @@ import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
+import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
 import io.objectbox.BoxStore
@@ -20,6 +24,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +38,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -219,6 +225,10 @@ class ObjectBoxAnimeKitRepositoryTest {
         assertEquals(1, firstRun.totalPhotos)
         assertNotNull(repository.claimNextPhoto("run-1", 1_100))
         repository.checkpointSuccess("run-1", photo.id, emptyList())
+        assertEquals(
+            "run-1",
+            repository.findByContentUri(photo.contentUri)?.analysisRunId,
+        )
         repository.completeRun("run-1", 1_200)
 
         val unchangedRun = repository.beginOrResumeRun("run-2", "revision-1", 2_000)
@@ -241,6 +251,120 @@ class ObjectBoxAnimeKitRepositoryTest {
 
         val changedRevisionRun = repository.beginOrResumeRun("run-5", "revision-2", 5_000)
         assertEquals(1, changedRevisionRun.totalPhotos)
+    }
+
+    @Test
+    fun analysisRequestDuringActiveRunAppendsNewPhotoToOwnedRun() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(first))
+        val active = repository.requestAnalysisRun("run-1", "revision-1", 1_000)
+        assertEquals(first.id, repository.claimNextPhoto(active.id, 1_100)?.photo?.id)
+
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        repository.upsertPhotos(listOf(second))
+        val requestedWhileRunning = repository.requestAnalysisRun("run-2", "revision-1", 1_200)
+        repository.checkpointSuccess(active.id, first.id, emptyList())
+
+        assertEquals(active.id, requestedWhileRunning.id)
+        assertEquals(2, requestedWhileRunning.totalPhotos)
+        assertEquals(second.id, repository.claimNextPhoto(active.id, 1_300)?.photo?.id)
+        repository.checkpointSuccess(active.id, second.id, emptyList())
+        repository.completeRun(active.id, 1_400)
+        assertEquals(AnalysisRunState.Completed, repository.run(active.id)?.state)
+        assertNull(repository.run("run-2"))
+    }
+
+    @Test
+    fun processedPhotoWithoutDuplicateHashIsScheduledForRepair() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(photo))
+        repository.replacePhotoAnalysis(photo.id, PhotoProcessingState.Processed, emptyList())
+
+        val run = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+
+        assertEquals(AnalysisRunState.Queued, run.state)
+        assertEquals(1, run.totalPhotos)
+        assertEquals(photo.id, repository.claimNextPhoto(run.id, 1_100)?.photo?.id)
+    }
+
+    @Test
+    fun missingPhotoRejectsSuccessCheckpointWithoutRestoringRelationships() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(photo))
+        repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        repository.claimNextPhoto("run-1", 1_100)
+        repository.updateAvailability(mapOf(photo.id to PhotoAvailability.Missing))
+
+        val failure = runCatching {
+            repository.checkpointSuccess(
+                "run-1",
+                photo.id,
+                listOf(head("head", photo.id)),
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is PhotoUnavailableDuringAnalysisException)
+        assertEquals(emptyList<DetectedHead>(), repository.headsForPhoto(photo.id))
+        assertEquals(emptyList<Any>(), repository.availableDuplicatePhotoHashes())
+    }
+
+    @Test
+    fun duplicateHashCheckpointAndGroupReplacementAreIdempotent() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        repository.upsertPhotos(listOf(first, second))
+        val run = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        listOf(first, second).forEachIndexed { index, photo ->
+            assertEquals(photo.id, repository.claimNextPhoto(run.id, 1_100L + index)?.photo?.id)
+            repository.checkpointSuccess(run.id, photo.id, emptyList())
+        }
+        val replacement = DuplicateGroupReplacement(
+            id = "group",
+            photoIds = listOf(first.id, second.id),
+            recommendedKeeperId = second.id,
+        )
+
+        repository.replaceDuplicateGroups(listOf(replacement))
+        repository.replaceDuplicateGroups(listOf(replacement))
+
+        assertEquals(setOf(first.id, second.id), repository.availableDuplicatePhotoHashes()
+            .map { it.photo.id }.toSet())
+        assertEquals(listOf(first.id, second.id), repository.duplicateGroups.first().single()
+            .photos.map { it.id }.sorted())
+        assertEquals(second.id, repository.duplicateGroups.first().single()
+            .recommendedKeeper?.id)
+    }
+
+    @Test
+    fun aggregateInvalidatedDuringRunningAnalysisCreatesRepairFollowUpRun() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val survivor = photo(id = "media:external:2", mediaStoreId = 2)
+        repository.upsertPhotos(listOf(first, survivor))
+        val characterId = characterBox.put(character("Hero", basisEmbedding(0)))
+        val initial = repository.beginOrResumeRun("initial", "revision-1", 1_000)
+        listOf(first, survivor).forEachIndexed { index, photo ->
+            repository.claimNextPhoto(initial.id, 1_100L + index)
+            repository.checkpointSuccess(
+                initial.id,
+                photo.id,
+                listOf(head("head-$index", photo.id, characterId)),
+            )
+        }
+        repository.completeRun(initial.id, 1_200)
+        val activePhoto = photo(id = "media:external:3", mediaStoreId = 3)
+        repository.upsertPhotos(listOf(activePhoto))
+        val active = repository.beginOrResumeRun("active", "revision-1", 1_300)
+        repository.claimNextPhoto(active.id, 1_400)
+        repository.updateAvailability(mapOf(first.id to PhotoAvailability.Missing))
+
+        val followUp = repository.requestAnalysisRun("repair", "revision-1", 1_500)
+
+        assertEquals("repair", followUp.id)
+        assertEquals(AnalysisRunState.Queued, followUp.state)
+        assertEquals(0, followUp.totalPhotos)
+        assertEquals(setOf(characterId), followUp.affectedCharacterIds)
+        assertEquals(AnalysisRunState.Running, repository.run(active.id)?.state)
     }
 
     @Test
@@ -410,6 +534,234 @@ class ObjectBoxAnimeKitRepositoryTest {
     }
 
     @Test
+    fun characterLabelLookupIsCaseAndDiacriticInsensitive() = runBlocking {
+        val characterId = store.boxFor(CharacterEntity::class.java).put(
+            CharacterEntity(
+                label = "Éclair",
+                normalizedName = "eclair",
+                mergedEmbedding = basisEmbedding(0),
+            ),
+        )
+
+        assertEquals(characterId, repository.characterIdMatchingLabel("  ÉCLAIR  "))
+        assertNull(repository.characterIdMatchingLabel("   "))
+    }
+
+    @Test
+    fun albumsOverviewObservesRelatedBoxesAndBuildsGroupedSummaries() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val duplicateBox = store.boxFor(DuplicateGroupEntity::class.java)
+        val characterB = characterBox.put(character("B", basisEmbedding(1)))
+        val characterA = characterBox.put(character("A", basisEmbedding(0)))
+        val photoA = photo("photo-A", 1)
+        val photoB = photo("photo-B", 2).copy(availability = PhotoAvailability.Missing)
+        val unresolvedPhoto = photo("photo-unresolved", 3)
+        repository.upsertPhotos(listOf(photoA, photoB, unresolvedPhoto))
+        repository.replacePhotoAnalysis(
+            photoA.id,
+            PhotoProcessingState.Processed,
+            listOf(
+                head("head-A", photoA.id, characterA),
+                head("head-A-duplicate-photo", photoA.id, characterA),
+            ),
+        )
+        repository.replacePhotoAnalysis(
+            photoB.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-B", photoB.id, characterB)),
+        )
+        repository.replacePhotoAnalysis(
+            unresolvedPhoto.id,
+            PhotoProcessingState.Processed,
+            listOf(
+                head("unresolved-1", unresolvedPhoto.id, unresolvedGroupId = "group-1"),
+                head("unresolved-2", unresolvedPhoto.id, unresolvedGroupId = "group-1"),
+            ),
+        )
+        duplicateBox.put(
+            listOf(
+                DuplicateGroupEntity(
+                    membershipIdentifier = "group-1-photo-a",
+                    groupIdentifier = "duplicate-1",
+                    assetIdentifier = photoA.id,
+                ),
+                DuplicateGroupEntity(
+                    membershipIdentifier = "group-1-photo-b",
+                    groupIdentifier = "duplicate-1",
+                    assetIdentifier = photoB.id,
+                ),
+                DuplicateGroupEntity(
+                    membershipIdentifier = "group-2-photo-a",
+                    groupIdentifier = "duplicate-2",
+                    assetIdentifier = photoA.id,
+                ),
+            ),
+        )
+
+        val overview = withTimeout(5_000) {
+            repository.albumsOverview.first {
+                it.characters.size == 2
+            }
+        }
+
+        assertEquals(listOf("A", "B"), overview.characters.map { it.name })
+        assertEquals(1, overview.characters.first().photos.size)
+        assertEquals(
+            photoA.copy(processingState = PhotoProcessingState.Processed),
+            overview.characters.first().representativePhoto,
+        )
+        assertEquals(0.1f, overview.characters.first().representativeHeadBounds?.left)
+        assertNull(overview.characters.last().representativePhoto)
+        assertEquals(1, overview.unresolvedGroupCount)
+        assertEquals(0, overview.duplicateGroupCount)
+
+        val unavailableOverview = async {
+            repository.albumsOverview.first { emitted ->
+                emitted.characters.firstOrNull()?.representativePhoto == null
+            }
+        }
+        repository.updateAvailability(mapOf(photoA.id to PhotoAvailability.PermissionRevoked))
+
+        assertNull(withTimeout(5_000) { unavailableOverview.await() }
+            .characters.first().representativePhoto)
+    }
+
+    @Test
+    fun reviewFlowsExposePersistedGroupMembersAndRepresentatives() = runBlocking {
+        val duplicateBox = store.boxFor(DuplicateGroupEntity::class.java)
+        val first = photo("photo-1", 1)
+        val second = photo("photo-2", 2)
+        repository.upsertPhotos(listOf(first, second))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id)),
+        )
+        repository.replacePhotoAnalysis(
+            second.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-2", second.id)),
+        )
+        repository.replaceUnresolvedGroups(
+            mapOf("head-1" to "head-2", "head-2" to "head-2"),
+        )
+        duplicateBox.put(
+            listOf(
+                DuplicateGroupEntity(
+                    membershipIdentifier = "duplicate-photo-1",
+                    groupIdentifier = "duplicate",
+                    assetIdentifier = first.id,
+                ),
+                DuplicateGroupEntity(
+                    membershipIdentifier = "duplicate-photo-2",
+                    groupIdentifier = "duplicate",
+                    assetIdentifier = second.id,
+                    isRecommendedKeeper = true,
+                ),
+            ),
+        )
+
+        val unresolved = withTimeout(5_000) { repository.unresolvedGroups.first { it.isNotEmpty() } }
+        val duplicates = withTimeout(5_000) { repository.duplicateGroups.first { it.isNotEmpty() } }
+
+        assertEquals("head-2", unresolved.single().id)
+        assertEquals("head-2", unresolved.single().representative.id)
+        assertEquals(listOf("head-1", "head-2"), unresolved.single().members.map { it.id })
+        assertEquals(listOf(second.id, first.id), duplicates.single().photos.map { it.id })
+        assertEquals(second.id, duplicates.single().recommendedKeeper?.id)
+
+        repository.updateAvailability(mapOf(first.id to PhotoAvailability.Missing))
+
+        assertEquals(emptyList<DetectedHead>(), repository.headsForPhoto(first.id))
+        assertEquals(emptyList<Any>(), repository.duplicateGroups.first())
+        assertEquals(listOf(second.id), repository.unresolvedGroups.first().single().members.map {
+            it.photo.id
+        })
+        assertEquals(listOf(second.id), duplicateBox.all.map { it.assetIdentifier })
+        assertEquals(0, repository.albumsOverview.first().duplicateGroupCount)
+    }
+
+    @Test
+    fun missingRepresentativeSchedulesAggregateRefreshWithoutNewPhotos() = runBlocking {
+        val first = photo("photo-1", 1)
+        val second = photo("photo-2", 2)
+        repository.upsertPhotos(listOf(first, second))
+        val initialRun = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        listOf(first, second).forEachIndexed { index, photo ->
+            assertEquals(
+                photo.id,
+                repository.claimNextPhoto(initialRun.id, 1_100L + index)?.photo?.id,
+            )
+            repository.checkpointSuccess(
+                initialRun.id,
+                photo.id,
+                listOf(head("head-${index + 1}", photo.id)),
+            )
+        }
+        repository.completeRun(initialRun.id, 1_200)
+        val memberIds = setOf("head-1", "head-2")
+        repository.replaceUnresolvedGroups(memberIds.associateWith { "head-1" })
+        val characterId = repository.createCharacterFromUnresolvedGroup(
+            groupId = "head-1",
+            label = "Hero",
+            expectedHeadIds = memberIds,
+            aggregate = CharacterAggregate(
+                mergedEmbedding = basisEmbedding(0),
+                representativePhotoId = first.id,
+                representativeHeadId = "head-1",
+            ),
+            createdAtMillis = 1_300,
+        )
+
+        repository.updateAvailability(mapOf(first.id to PhotoAvailability.Missing))
+        val repairRun = repository.requestAnalysisRun("run-2", "revision-1", 1_400)
+
+        assertEquals(AnalysisRunState.Queued, repairRun.state)
+        assertEquals(0, repairRun.totalPhotos)
+        assertEquals(setOf(characterId), repairRun.affectedCharacterIds)
+    }
+
+    @Test
+    fun unresolvedGroupRegistrationCreatesCharacterAndAssignsMembersAtomically() = runBlocking {
+        val first = photo("photo-1", 1)
+        val second = photo("photo-2", 2)
+        repository.upsertPhotos(listOf(first, second))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id)),
+        )
+        repository.replacePhotoAnalysis(
+            second.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-2", second.id)),
+        )
+        val memberIds = setOf("head-1", "head-2")
+        repository.replaceUnresolvedGroups(memberIds.associateWith { "head-1" })
+
+        val characterId = repository.createCharacterFromUnresolvedGroup(
+            groupId = "head-1",
+            label = "  Hero  ",
+            expectedHeadIds = memberIds,
+            aggregate = CharacterAggregate(
+                mergedEmbedding = basisEmbedding(0),
+                representativePhotoId = first.id,
+                representativeHeadId = "head-1",
+            ),
+            createdAtMillis = 5_000,
+        )
+
+        val overview = withTimeout(5_000) {
+            repository.albumsOverview.first { it.characters.singleOrNull()?.id == characterId }
+        }
+        assertEquals("Hero", overview.characters.single().name)
+        assertEquals(setOf(first.id, second.id), overview.characters.single().photos.map { it.id }.toSet())
+        assertEquals(0, overview.unresolvedGroupCount)
+        assertEquals(emptyList<Any>(), repository.unresolvedGroups.first())
+        assertEquals(memberIds, repository.headsForCharacter(characterId).map { it.id }.toSet())
+    }
+
+    @Test
     fun objectBoxStoreAndCoordinatorRestoreAllPhotoAccessStates() = runBlocking {
         verifyCoordinatorRestart(
             name = "full",
@@ -528,6 +880,7 @@ class ObjectBoxAnimeKitRepositoryTest {
         id: String,
         photoId: String,
         characterId: Long? = null,
+        unresolvedGroupId: String? = null,
     ) = DetectedHead(
         id = id,
         photoId = photoId,
@@ -538,6 +891,7 @@ class ObjectBoxAnimeKitRepositoryTest {
         bottom = 0.9f,
         confidence = 0.8f,
         embedding = List(EMBEDDING_DIMENSION) { 0.5f },
+        unresolvedGroupId = unresolvedGroupId,
     )
 
     private fun character(label: String, embedding: FloatArray) = CharacterEntity(
@@ -562,6 +916,20 @@ class ObjectBoxAnimeKitRepositoryTest {
         )
     }
 }
+
+private suspend fun ObjectBoxAnimeKitRepository.checkpointSuccess(
+    runId: String,
+    photoId: String,
+    heads: List<DetectedHead>,
+) = checkpointSuccess(
+    runId = runId,
+    photoId = photoId,
+    heads = heads,
+    duplicateFingerprint = TEST_DUPLICATE_FINGERPRINT,
+    duplicateHashQuality = 100,
+)
+
+private val TEST_DUPLICATE_FINGERPRINT = DuplicateFingerprint(0L, 0L, 0L, 0L)
 
 private class RestartMediaSource(
     private val access: PhotoLibraryAccess,
@@ -602,9 +970,6 @@ private class RestartMediaSource(
     )
 
     override fun persistPickerUriPermission(contentUri: String): Boolean = true
-
-    override suspend fun availability(photo: PhotoAsset): PhotoAvailability =
-        PhotoAvailability.Available
 
     override fun openOriginal(contentUri: String): InputStream =
         ByteArrayInputStream(contentUri.toByteArray())

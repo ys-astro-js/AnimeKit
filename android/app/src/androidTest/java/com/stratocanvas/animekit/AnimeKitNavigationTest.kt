@@ -1,14 +1,30 @@
 package com.stratocanvas.animekit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
+import com.stratocanvas.animekit.core.domain.AlbumsOverview
+import com.stratocanvas.animekit.core.domain.AlbumHeadSummary
+import com.stratocanvas.animekit.core.domain.AnalysisRun
+import com.stratocanvas.animekit.core.domain.AnalysisRunState
+import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
+import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
+import com.stratocanvas.animekit.core.domain.HeadBounds
+import com.stratocanvas.animekit.core.domain.PhotoAsset
+import com.stratocanvas.animekit.core.domain.PhotoAvailability
+import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
+import com.stratocanvas.animekit.core.domain.PhotoOrigin
+import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
+import com.stratocanvas.animekit.core.media.MediaLibraryStatus
 import com.stratocanvas.animekit.feature.albums.R as AlbumsR
+import com.stratocanvas.animekit.feature.albums.AlbumsUiState
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
@@ -31,7 +47,7 @@ class AnimeKitNavigationTest {
             backStack = listOf(
                 AlbumsRoute,
                 UnresolvedRoute,
-                UnresolvedClusterRoute(clusterId = 1),
+                UnresolvedClusterRoute(clusterId = "group-1"),
             ),
         )
 
@@ -46,7 +62,7 @@ class AnimeKitNavigationTest {
             backStack = listOf(
                 AlbumsRoute,
                 AnalysisStatusRoute,
-                AnalysisUnresolvedClusterRoute(clusterId = 3),
+                AnalysisUnresolvedClusterRoute(clusterId = "group-3"),
             ),
         )
 
@@ -68,6 +84,42 @@ class AnimeKitNavigationTest {
     }
 
     @Test
+    fun characterAssignmentStaysOpenUntilMutationSucceeds() {
+        var assignmentRequested = false
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        CharacterAssignmentRoute(selectionId = "selection-4"),
+                    ),
+                    albumsUiState = AlbumsUiState(
+                        overview = AlbumsOverview(
+                            characters = listOf(
+                                CharacterAlbumSummary(
+                                    id = 9,
+                                    name = "아냐",
+                                    photos = emptyList(),
+                                    representativePhoto = null,
+                                    representativeHeadBounds = null,
+                                ),
+                            ),
+                            unresolvedGroupCount = 0,
+                            duplicateGroupCount = 0,
+                        ),
+                    ),
+                    onAssignUnresolvedGroup = { _, _, _ -> assignmentRequested = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("assign-character-9").performClick()
+
+        composeRule.runOnIdle { assertTrue(assignmentRequested) }
+        composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
+    }
+
+    @Test
     fun addPhotosActionInvokesInjectedCallback() {
         var invoked = false
         composeRule.setContent {
@@ -84,6 +136,234 @@ class AnimeKitNavigationTest {
 
         composeRule.runOnIdle { assertTrue(invoked) }
     }
+
+    @Test
+    fun permissionReviewAndCharacterActionsOpenTheirRoutes() {
+        var permissionInvoked = false
+        var assignment: Pair<String, Long>? = null
+        var mergedGroupId: String? = null
+        val photo = photo("photo-1")
+        val duplicatePhoto = photo("photo-2")
+        val unresolved = UnresolvedGroupSummary(
+            id = "group-1",
+            representative = AlbumHeadSummary("head-1", photo, HeadBounds(0f, 0f, 1f, 1f)),
+            members = listOf(
+                AlbumHeadSummary("head-1", photo, HeadBounds(0f, 0f, 1f, 1f)),
+            ),
+        )
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = AlbumsUiState(
+                        overview = AlbumsOverview(
+                            characters = listOf(
+                                CharacterAlbumSummary(
+                                    id = 9,
+                                    name = "아냐",
+                                    photos = emptyList(),
+                                    representativePhoto = null,
+                                    representativeHeadBounds = null,
+                                ),
+                            ),
+                            unresolvedGroupCount = 1,
+                            duplicateGroupCount = 1,
+                        ),
+                        mediaStatus = MediaLibraryStatus.Ready,
+                        permission = PhotoLibraryAccess.Denied,
+                        unresolvedGroups = listOf(unresolved),
+                        duplicateGroups = listOf(
+                            DuplicateGroupSummary(
+                                id = "duplicate-1",
+                                photos = listOf(photo, duplicatePhoto),
+                                recommendedKeeper = photo,
+                            ),
+                        ),
+                    ),
+                    onRequestPhotoAccess = { permissionInvoked = true },
+                    onAssignUnresolvedGroup = { groupId, characterId, onSuccess ->
+                        assignment = groupId to characterId
+                        onSuccess()
+                    },
+                    onMergeDuplicateGroup = { groupId -> mergedGroupId = groupId },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(composeRule.activity.getString(AlbumsR.string.allow_photo_access))
+            .performClick()
+        composeRule.runOnIdle { assertTrue(permissionInvoked) }
+
+        composeRule.onNodeWithTag("unresolved-review-row").performClick()
+        composeRule.onNodeWithTag("unresolved").assertIsDisplayed()
+        composeRule.onNodeWithTag("unresolved-group-group-1").performClick()
+        composeRule.onNodeWithTag("unresolved-cluster").assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(
+            com.stratocanvas.animekit.feature.review.R.string.assign_character,
+        )).performClick()
+        composeRule.onNodeWithTag("assign-character-9").performClick()
+        composeRule.runOnIdle { assertTrue(assignment == ("group-1" to 9L)) }
+        composeRule.onNodeWithTag("unresolved").assertIsDisplayed()
+        pressBackAndAssert("albums")
+
+        composeRule.onNodeWithTag("duplicate-review-row").performClick()
+        composeRule.onNodeWithTag("duplicates").assertIsDisplayed()
+        composeRule.onNodeWithTag("duplicate-group-duplicate-1").assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(
+            com.stratocanvas.animekit.feature.duplicates.R.string.merge_duplicates,
+        )).performClick()
+        composeRule.runOnIdle { assertTrue(mergedGroupId == "duplicate-1") }
+        pressBackAndAssert("albums")
+
+        composeRule.onNodeWithTag("character-card-9").performClick()
+        composeRule.onNodeWithTag("character-detail").assertIsDisplayed()
+    }
+
+    @Test
+    fun cachedCharactersStayVisibleDuringInitialSync() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = AlbumsUiState(
+                        overview = AlbumsOverview(
+                            characters = listOf(
+                                CharacterAlbumSummary(
+                                    id = 9,
+                                    name = "아냐",
+                                    photos = emptyList(),
+                                    representativePhoto = null,
+                                    representativeHeadBounds = null,
+                                ),
+                            ),
+                            unresolvedGroupCount = 0,
+                            duplicateGroupCount = 0,
+                        ),
+                        mediaStatus = MediaLibraryStatus.InitialSyncing,
+                        permission = PhotoLibraryAccess.Full,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("character-card-9").assertIsDisplayed()
+    }
+
+    @Test
+    fun albumsRouteReflectsStateUpdates() {
+        val albumsState = mutableStateOf(AlbumsUiState())
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = albumsState.value,
+                )
+            }
+        }
+
+        composeRule.runOnIdle {
+            albumsState.value = AlbumsUiState(
+                mediaStatus = MediaLibraryStatus.Ready,
+                permission = PhotoLibraryAccess.Full,
+            )
+        }
+
+        composeRule.onNodeWithTag("albums-empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun analysisToolbarOpensStatusSheet() {
+        var cancellationCount = 0
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = AlbumsUiState(
+                        mediaStatus = MediaLibraryStatus.Ready,
+                        permission = PhotoLibraryAccess.Full,
+                        analysisRun = analysisRun(),
+                        isAnalysisToolbarVisible = true,
+                    ),
+                    onCancelAnalysis = { cancellationCount += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("analysis-toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("analysis-cancel").performClick()
+        composeRule.runOnIdle { assertTrue(cancellationCount == 1) }
+        composeRule.onNodeWithText(composeRule.activity.getString(AlbumsR.string.analysis_running))
+            .performClick()
+
+        composeRule.onNodeWithTag("analysis-status").assertIsDisplayed()
+        composeRule.onNodeWithTag("analysis-status-cancel").performClick()
+        composeRule.runOnIdle { assertTrue(cancellationCount == 2) }
+    }
+
+    @Test
+    fun completedAnalysisShowsRegisteredCharacterResults() {
+        val analysisPhoto = photo("analysis-photo").copy(analysisRunId = "run-1")
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, AnalysisStatusRoute),
+                    albumsUiState = AlbumsUiState(
+                        analysisRun = analysisRun().copy(state = AnalysisRunState.Completed),
+                        analysisCharacters = listOf(
+                            CharacterAlbumSummary(
+                                id = 9,
+                                name = "아냐",
+                                photos = listOf(analysisPhoto),
+                                representativePhoto = analysisPhoto,
+                                representativeHeadBounds = HeadBounds(0f, 0f, 1f, 1f),
+                                heads = listOf(
+                                    AlbumHeadSummary(
+                                        id = "analysis-head",
+                                        photo = analysisPhoto,
+                                        bounds = HeadBounds(0f, 0f, 1f, 1f),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("analysis-character-9").assertIsDisplayed()
+    }
+
+    private fun analysisRun() = AnalysisRun(
+        id = "run-1",
+        revision = "revision",
+        state = AnalysisRunState.Running,
+        createdAtMillis = 1,
+        startedAtMillis = 2,
+        finishedAtMillis = null,
+        totalPhotos = 4,
+        succeededPhotos = 2,
+        failedPhotos = 1,
+        currentPhotoId = null,
+        lastFailureKind = null,
+        lastError = null,
+        affectedCharacterIds = emptySet(),
+    )
+
+    private fun photo(id: String) = PhotoAsset(
+        id = id,
+        contentUri = "content://animekit/$id",
+        origin = PhotoOrigin.PhotoPicker,
+        mediaStoreVolume = null,
+        mediaStoreId = null,
+        displayName = null,
+        mimeType = "image/jpeg",
+        width = 100,
+        height = 100,
+        sizeBytes = null,
+        dateAddedMillis = 1,
+        dateModifiedMillis = null,
+        availability = PhotoAvailability.Available,
+    )
 
     private lateinit var restorationTester: StateRestorationTester
 

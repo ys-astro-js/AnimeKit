@@ -4,24 +4,42 @@ import com.stratocanvas.animekit.core.domain.AnalysisCandidate
 import com.stratocanvas.animekit.core.domain.AnalysisFailureKind
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
+import com.stratocanvas.animekit.core.domain.AlbumHeadSummary
+import com.stratocanvas.animekit.core.domain.AlbumsOverview
 import com.stratocanvas.animekit.core.domain.AnimeKitDataRepository
+import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
 import com.stratocanvas.animekit.core.domain.CharacterCandidate
 import com.stratocanvas.animekit.core.domain.DetectedHead
+import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
+import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
+import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
+import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
+import com.stratocanvas.animekit.core.domain.HeadBounds
 import com.stratocanvas.animekit.core.domain.LibrarySnapshot
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
+import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.SyncCursor
+import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import io.objectbox.Box
 import io.objectbox.BoxStore
 import io.objectbox.query.Query
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.text.Collator
+import java.text.Normalizer
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 internal class ObjectBoxAnimeKitRepository(
@@ -32,6 +50,9 @@ internal class ObjectBoxAnimeKitRepository(
     private val characterBox: Box<CharacterEntity> = store.boxFor(CharacterEntity::class.java)
     private val cursorBox: Box<SyncCursorEntity> = store.boxFor(SyncCursorEntity::class.java)
     private val runBox: Box<AnalysisRunEntity> = store.boxFor(AnalysisRunEntity::class.java)
+    private val duplicateHashBox: Box<DuplicateHashEntity> = store.boxFor(DuplicateHashEntity::class.java)
+    private val duplicateGroupBox: Box<DuplicateGroupEntity> =
+        store.boxFor(DuplicateGroupEntity::class.java)
     private val photoQuery = photoBox.query()
         .order(PhotoAssetEntity_.dateAddedMillis)
         .order(PhotoAssetEntity_.assetIdentifier)
@@ -49,6 +70,68 @@ internal class ObjectBoxAnimeKitRepository(
     }
         .buffer(Channel.CONFLATED)
         .map { entities -> entities.map(PhotoAssetEntity::toDomain) }
+
+    override val albumsOverview: Flow<AlbumsOverview> = callbackFlow {
+        fun notifyChanged() {
+            val result = trySend(Unit)
+            check(result.isSuccess || result.isClosed) {
+                "Albums overview flow rejected the latest change"
+            }
+        }
+
+        val subscriptions = listOf(
+            characterBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            headBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            photoBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            duplicateGroupBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+        )
+        notifyChanged()
+        awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
+    }
+        .buffer(Channel.CONFLATED)
+        .map { readAlbumsOverview() }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
+
+    override val unresolvedGroups: Flow<List<UnresolvedGroupSummary>> = callbackFlow {
+        fun notifyChanged() {
+            val result = trySend(Unit)
+            check(result.isSuccess || result.isClosed) {
+                "Unresolved groups flow rejected the latest change"
+            }
+        }
+
+        val subscriptions = listOf(
+            headBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            photoBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+        )
+        notifyChanged()
+        awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
+    }
+        .buffer(Channel.CONFLATED)
+        .map { readUnresolvedGroups() }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
+
+    override val duplicateGroups: Flow<List<DuplicateGroupSummary>> = callbackFlow {
+        fun notifyChanged() {
+            val result = trySend(Unit)
+            check(result.isSuccess || result.isClosed) {
+                "Duplicate groups flow rejected the latest change"
+            }
+        }
+
+        val subscriptions = listOf(
+            duplicateGroupBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            photoBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+        )
+        notifyChanged()
+        awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
+    }
+        .buffer(Channel.CONFLATED)
+        .map { readDuplicateGroups() }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
 
     override val latestAnalysisRun: Flow<AnalysisRun?> = callbackFlow {
         val subscription = runBox.query().build().subscribe().observer { entities ->
@@ -137,6 +220,52 @@ internal class ObjectBoxAnimeKitRepository(
             ?: createRun(runId, revision, createdAtMillis).toDomain()
     }
 
+    override suspend fun requestAnalysisRun(
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): AnalysisRun = store.callInTx {
+        val activeRun = runBox.all
+            .maxByOrNull(AnalysisRunEntity::objectBoxId)
+            ?.takeIf { it.stateRaw in CLAIMABLE_RUN_STATES }
+        if (activeRun == null) {
+            return@callInTx createRun(runId, revision, createdAtMillis).toDomain()
+        }
+
+        val charactersRequiringRepair = charactersRequiringAggregateRefresh()
+        if (activeRun.stateRaw == AnalysisRunState.Running.name &&
+            charactersRequiringRepair.isNotEmpty()
+        ) {
+            return@callInTx createRun(
+                runId = runId,
+                revision = revision,
+                createdAtMillis = createdAtMillis,
+                excludedRunId = activeRun.runIdentifier,
+            ).toDomain()
+        }
+
+        val candidates = photoBox.all.filter { photo ->
+            photo.analysisRunIdentifier != activeRun.runIdentifier &&
+                photo.isAnalysisCandidate(
+                    revision = activeRun.revision,
+                    hasDuplicateFingerprint = duplicateHashBox.hasValidFingerprint(photo.assetIdentifier),
+                )
+        }
+        candidates.forEach { photo ->
+            photo.analysisRunIdentifier = activeRun.runIdentifier
+            photo.processingStateRaw = PhotoProcessingState.Pending.name
+        }
+        if (candidates.isNotEmpty()) {
+            photoBox.put(candidates)
+            activeRun.totalPhotos += candidates.size
+        }
+        activeRun.affectedCharacterIdentifiers = (
+            activeRun.affectedCharacterIds() + charactersRequiringRepair
+        ).sorted().joinToString("\n")
+        runBox.put(activeRun)
+        activeRun.toDomain()
+    }
+
     override suspend fun run(runId: String): AnalysisRun? =
         runBox.findUnique(AnalysisRunEntity_.runIdentifier.equal(runId))?.toDomain()
 
@@ -182,14 +311,20 @@ internal class ObjectBoxAnimeKitRepository(
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
+        duplicateFingerprint: DuplicateFingerprint,
+        duplicateHashQuality: Int,
     ) {
         require(heads.all { it.photoId == photoId }) { "Analysis contains a different photo ID" }
         require(heads.all { it.embedding.size == EMBEDDING_DIMENSION }) {
             "Every embedding must contain $EMBEDDING_DIMENSION values"
         }
+        require(duplicateHashQuality in 0..100) { "PDQ quality must be between 0 and 100" }
         store.runInTx {
             val run = requireRun(runId)
             val photo = requireClaimedPhoto(runId, photoId)
+            if (photo.availabilityRaw != PhotoAvailability.Available.name) {
+                throw PhotoUnavailableDuringAnalysisException(photoId)
+            }
             heads.mapNotNull(DetectedHead::characterId).forEach { characterId ->
                 require(characterBox.contains(characterId)) { "Unknown character: $characterId" }
             }
@@ -201,6 +336,12 @@ internal class ObjectBoxAnimeKitRepository(
             clearCharacterAggregates(affectedIds)
             if (previousHeads.isNotEmpty()) headBox.remove(previousHeads)
             if (heads.isNotEmpty()) headBox.put(heads.map(DetectedHead::toEntity))
+            val duplicateHash = duplicateHashBox.findUnique(
+                DuplicateHashEntity_.assetIdentifier.equal(photoId),
+            ) ?: DuplicateHashEntity(assetIdentifier = photoId)
+            duplicateHash.pdqHash = duplicateFingerprint.toByteArray()
+            duplicateHash.quality = duplicateHashQuality
+            duplicateHashBox.put(duplicateHash)
             photo.processingStateRaw = PhotoProcessingState.Processed.name
             photo.analysisFailureKindRaw = null
             photo.analysisFailureMessage = null
@@ -297,6 +438,14 @@ internal class ObjectBoxAnimeKitRepository(
         }
     }
 
+    override suspend fun characterIdMatchingLabel(label: String): Long? {
+        val normalizedName = label.trim().normalizedCharacterName()
+        if (normalizedName.isEmpty()) return null
+        return characterBox.findUnique(
+            CharacterEntity_.normalizedName.equal(normalizedName),
+        )?.id
+    }
+
     override suspend fun headsForCharacter(characterId: Long): List<DetectedHead> =
         headBox.find(DetectedHeadEntity_.characterId.equal(characterId)).map(DetectedHeadEntity::toDomain)
 
@@ -318,6 +467,151 @@ internal class ObjectBoxAnimeKitRepository(
         }
     }
 
+    override suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash> =
+        store.callInReadTx {
+            photoBox.all
+                .asSequence()
+                .filter { photo ->
+                    photo.availabilityRaw == PhotoAvailability.Available.name &&
+                        photo.processingStateRaw == PhotoProcessingState.Processed.name
+                }
+                .mapNotNull { photo ->
+                    val hash = duplicateHashBox.findUnique(
+                        DuplicateHashEntity_.assetIdentifier.equal(photo.assetIdentifier),
+                    ) ?: return@mapNotNull null
+                    val fingerprint = hash.fingerprintOrNull() ?: return@mapNotNull null
+                    DuplicatePhotoHash(
+                        photo = photo.toDomain(),
+                        fingerprint = fingerprint,
+                        quality = hash.quality,
+                    )
+                }
+                .sortedBy { record -> record.photo.id }
+                .toList()
+        }
+
+    override suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>) {
+        val duplicateGroupIds = groups.map(DuplicateGroupReplacement::id)
+        require(duplicateGroupIds.distinct().size == duplicateGroupIds.size) {
+            "Duplicate group IDs must be unique"
+        }
+        val memberships = groups.flatMap { group ->
+            group.photoIds.map { photoId -> group.id to photoId }
+        }
+        require(memberships.distinct().size == memberships.size) {
+            "Duplicate group memberships must be unique"
+        }
+        store.runInTx {
+            val eligiblePhotoIds = photoBox.all
+                .asSequence()
+                .filter { photo ->
+                    photo.availabilityRaw == PhotoAvailability.Available.name &&
+                        photo.processingStateRaw == PhotoProcessingState.Processed.name &&
+                        duplicateHashBox.hasValidFingerprint(photo.assetIdentifier)
+                }
+                .mapTo(mutableSetOf(), PhotoAssetEntity::assetIdentifier)
+            require(memberships.all { (_, photoId) -> photoId in eligiblePhotoIds }) {
+                "Duplicate groups contain a photo without current analysis and hash"
+            }
+            duplicateGroupBox.removeAll()
+            val replacements = groups.flatMap { group ->
+                group.photoIds.map { photoId ->
+                    DuplicateGroupEntity(
+                        membershipIdentifier = "${group.id}\n$photoId",
+                        groupIdentifier = group.id,
+                        assetIdentifier = photoId,
+                        isRecommendedKeeper = photoId == group.recommendedKeeperId,
+                    )
+                }
+            }
+            if (replacements.isNotEmpty()) duplicateGroupBox.put(replacements)
+        }
+    }
+
+    override suspend fun unresolvedHeads(): List<DetectedHead> = headBox.all
+        .asSequence()
+        .filter { head -> head.characterId == 0L }
+        .map(DetectedHeadEntity::toDomain)
+        .toList()
+
+    override suspend fun replaceUnresolvedGroups(assignments: Map<String, String>) {
+        require(assignments.values.none(String::isBlank)) { "Unresolved group IDs must not be blank" }
+        store.runInTx {
+            val unresolved = headBox.all.filter { head -> head.characterId == 0L }
+            val unresolvedIds = unresolved.mapTo(mutableSetOf(), DetectedHeadEntity::uuid)
+            require(assignments.keys.all(unresolvedIds::contains)) {
+                "Unresolved group assignment contains an unknown or assigned head"
+            }
+            unresolved.forEach { head -> head.unresolvedGroupUuid = assignments[head.uuid] }
+            if (unresolved.isNotEmpty()) headBox.put(unresolved)
+        }
+    }
+
+    override suspend fun assignUnresolvedGroup(
+        groupId: String,
+        characterId: Long,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        updatedAtMillis: Long,
+    ) {
+        require(aggregate.mergedEmbedding.size == EMBEDDING_DIMENSION)
+        store.runInTx {
+            val character = requireNotNull(characterBox.get(characterId)) {
+                "Unknown character: $characterId"
+            }
+            val groupHeads = requireUnresolvedGroupHeads(groupId, expectedHeadIds)
+            val validRepresentativeIds = headBox.find(
+                DetectedHeadEntity_.characterId.equal(characterId),
+            ).mapTo(mutableSetOf(), DetectedHeadEntity::uuid) + expectedHeadIds
+            require(aggregate.representativeHeadId in validRepresentativeIds) {
+                "Representative head does not belong to the updated character"
+            }
+            groupHeads.forEach { head ->
+                head.characterId = characterId
+                head.unresolvedGroupUuid = null
+            }
+            headBox.put(groupHeads)
+            character.applyAggregate(aggregate)
+            character.updatedAtMillis = updatedAtMillis
+            characterBox.put(character)
+        }
+    }
+
+    override suspend fun createCharacterFromUnresolvedGroup(
+        groupId: String,
+        label: String,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        createdAtMillis: Long,
+    ): Long {
+        val trimmedLabel = label.trim()
+        require(trimmedLabel.isNotEmpty()) { "Character label must not be empty" }
+        require(aggregate.mergedEmbedding.size == EMBEDDING_DIMENSION)
+        return store.callInTx {
+            val groupHeads = requireUnresolvedGroupHeads(groupId, expectedHeadIds)
+            require(aggregate.representativeHeadId in expectedHeadIds) {
+                "Representative head does not belong to the unresolved group"
+            }
+            val normalizedName = trimmedLabel.normalizedCharacterName()
+            require(
+                characterBox.findUnique(CharacterEntity_.normalizedName.equal(normalizedName)) == null,
+            ) { "A character with the same label already exists" }
+            val character = CharacterEntity(
+                label = trimmedLabel,
+                normalizedName = normalizedName,
+                createdAtMillis = createdAtMillis,
+                updatedAtMillis = createdAtMillis,
+            ).also { it.applyAggregate(aggregate) }
+            val characterId = characterBox.put(character)
+            groupHeads.forEach { head ->
+                head.characterId = characterId
+                head.unresolvedGroupUuid = null
+            }
+            headBox.put(groupHeads)
+            characterId
+        }
+    }
+
     override suspend fun updateAvailability(updates: Map<String, PhotoAvailability>) {
         if (updates.isEmpty()) return
         store.runInTx {
@@ -328,12 +622,181 @@ internal class ObjectBoxAnimeKitRepository(
                 photo.availabilityRaw = availability.name
                 photoBox.put(photo)
             }
+            removeMissingPhotoRelationships(
+                updates.filterValues { availability -> availability == PhotoAvailability.Missing }.keys,
+            )
         }
     }
 
     internal fun headsForPhoto(photoId: String): List<DetectedHead> = headBox.find(
         DetectedHeadEntity_.assetIdentifier.equal(photoId),
     ).map(DetectedHeadEntity::toDomain)
+
+    private fun readAlbumsOverview(): AlbumsOverview = store.callInReadTx {
+        val photos = photoQuery.find()
+            .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
+            .map(PhotoAssetEntity::toDomain)
+        val photosById = photos.associateBy(PhotoAsset::id)
+        val heads = headBox.all.filter { head -> head.assetIdentifier in photosById }
+        val headsByCharacter = heads
+            .asSequence()
+            .filter { head -> head.characterId != 0L }
+            .groupBy(DetectedHeadEntity::characterId)
+        val headsById = heads.associateBy(DetectedHeadEntity::uuid)
+        val collator = Collator.getInstance(Locale.getDefault())
+        val characters = characterBox.all
+            .sortedWith { left, right ->
+                collator.compare(left.label, right.label).takeUnless { result -> result == 0 }
+                    ?: left.id.compareTo(right.id)
+            }
+            .map { character ->
+                val characterPhotos = headsByCharacter[character.id]
+                    .orEmpty()
+                    .asSequence()
+                    .map(DetectedHeadEntity::assetIdentifier)
+                    .distinct()
+                    .mapNotNull(photosById::get)
+                    .toList()
+                val characterHeads = headsByCharacter[character.id]
+                    .orEmpty()
+                    .mapNotNull { head ->
+                        photosById[head.assetIdentifier]?.let { photo ->
+                            AlbumHeadSummary(
+                                id = head.uuid,
+                                photo = photo,
+                                bounds = HeadBounds(head.left, head.top, head.right, head.bottom),
+                            )
+                        }
+                    }
+                val representativePhoto = photosById[character.representativeAssetIdentifier]
+                    ?.takeIf { photo -> photo.availability == PhotoAvailability.Available }
+                val representativeHead = headsById[character.representativeHeadUuid]
+                    ?.takeIf { head ->
+                        head.assetIdentifier == character.representativeAssetIdentifier
+                    }
+                CharacterAlbumSummary(
+                    id = character.id,
+                    name = character.label,
+                    photos = characterPhotos,
+                    representativePhoto = representativePhoto,
+                    representativeHeadBounds = representativeHead?.let { head ->
+                        HeadBounds(head.left, head.top, head.right, head.bottom)
+                    },
+                    heads = characterHeads,
+                )
+            }
+
+        AlbumsOverview(
+            characters = characters,
+            unresolvedGroupCount = heads
+                .asSequence()
+                .mapNotNull(DetectedHeadEntity::unresolvedGroupUuid)
+                .filter(String::isNotBlank)
+                .distinct()
+                .count(),
+            duplicateGroupCount = duplicateGroupBox.all
+                .asSequence()
+                .filter { membership ->
+                    membership.groupIdentifier.isNotBlank() &&
+                        membership.assetIdentifier in photosById
+                }
+                .groupBy(DuplicateGroupEntity::groupIdentifier)
+                .count { (_, memberships) ->
+                    memberships.distinctBy(DuplicateGroupEntity::assetIdentifier).size >= 2
+                },
+        )
+    }
+
+    private fun readUnresolvedGroups(): List<UnresolvedGroupSummary> = store.callInReadTx {
+        val photosById = photoBox.all
+            .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
+            .associateBy(PhotoAssetEntity::assetIdentifier)
+        headBox.all
+            .asSequence()
+            .filter { head -> head.characterId == 0L && !head.unresolvedGroupUuid.isNullOrBlank() }
+            .groupBy { head -> requireNotNull(head.unresolvedGroupUuid) }
+            .toSortedMap()
+            .mapNotNull { (groupId, heads) ->
+                val members = heads
+                    .sortedBy(DetectedHeadEntity::uuid)
+                    .mapNotNull { head ->
+                        photosById[head.assetIdentifier]?.let { photo ->
+                            AlbumHeadSummary(
+                                id = head.uuid,
+                                photo = photo.toDomain(),
+                                bounds = HeadBounds(head.left, head.top, head.right, head.bottom),
+                            )
+                        }
+                    }
+                if (members.isEmpty()) {
+                    null
+                } else {
+                    UnresolvedGroupSummary(
+                        id = groupId,
+                        representative = members.firstOrNull { it.id == groupId } ?: members.first(),
+                        members = members,
+                    )
+                }
+            }
+    }
+
+    private fun readDuplicateGroups(): List<DuplicateGroupSummary> = store.callInReadTx {
+        val photosById = photoBox.all
+            .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
+            .associateBy(PhotoAssetEntity::assetIdentifier)
+        duplicateGroupBox.all
+            .asSequence()
+            .filter { membership -> membership.groupIdentifier.isNotBlank() }
+            .groupBy(DuplicateGroupEntity::groupIdentifier)
+            .toSortedMap()
+            .mapNotNull { (groupId, memberships) ->
+                val photos = memberships
+                    .sortedWith(
+                        compareByDescending<DuplicateGroupEntity> { it.isRecommendedKeeper }
+                            .thenBy(DuplicateGroupEntity::assetIdentifier),
+                    )
+                    .mapNotNull { membership -> photosById[membership.assetIdentifier]?.toDomain() }
+                    .distinctBy(PhotoAsset::id)
+                if (photos.size < 2) {
+                    null
+                } else {
+                    val keeperId = memberships.firstOrNull { it.isRecommendedKeeper }?.assetIdentifier
+                    DuplicateGroupSummary(
+                        id = groupId,
+                        photos = photos,
+                        recommendedKeeper = keeperId?.let(photosById::get)?.toDomain(),
+                    )
+                }
+            }
+    }
+
+    private fun removeMissingPhotoRelationships(photoIds: Set<String>) {
+        if (photoIds.isEmpty()) return
+        val removedHeads = photoIds.flatMap { photoId ->
+            headBox.find(DetectedHeadEntity_.assetIdentifier.equal(photoId))
+        }
+        val affectedCharacterIds = removedHeads.mapNotNullTo(mutableSetOf()) { head ->
+            head.characterId.takeUnless { characterId -> characterId == 0L }
+        }
+        if (removedHeads.isNotEmpty()) headBox.remove(removedHeads)
+        photoIds.forEach { photoId ->
+            val hashes = duplicateHashBox.find(DuplicateHashEntity_.assetIdentifier.equal(photoId))
+            if (hashes.isNotEmpty()) duplicateHashBox.remove(hashes)
+            val memberships = duplicateGroupBox.find(
+                DuplicateGroupEntity_.assetIdentifier.equal(photoId),
+            )
+            if (memberships.isNotEmpty()) duplicateGroupBox.remove(memberships)
+        }
+        affectedCharacterIds.forEach { characterId ->
+            val character = characterBox.get(characterId) ?: return@forEach
+            if (headBox.find(DetectedHeadEntity_.characterId.equal(characterId)).isEmpty()) {
+                characterBox.remove(character)
+            } else {
+                character.clearAggregate()
+                characterBox.put(character)
+            }
+        }
+    }
 
     private fun upsertPhotoEntities(photos: List<PhotoAsset>) {
         val latestPhotosByIdentifier = photos.associateBy(PhotoAsset::id)
@@ -395,19 +858,29 @@ internal class ObjectBoxAnimeKitRepository(
         runId: String,
         revision: String,
         createdAtMillis: Long,
+        excludedRunId: String? = null,
     ): AnalysisRunEntity {
-        val candidates = photoBox.all.filter { it.isAnalysisCandidate(revision) }
+        val candidates = photoBox.all.filter { photo ->
+            (excludedRunId == null || photo.analysisRunIdentifier != excludedRunId) &&
+                photo.isAnalysisCandidate(
+                revision = revision,
+                hasDuplicateFingerprint = duplicateHashBox.hasValidFingerprint(photo.assetIdentifier),
+            )
+        }
+        val charactersRequiringAggregateRefresh = charactersRequiringAggregateRefresh()
+        val hasWork = candidates.isNotEmpty() || charactersRequiringAggregateRefresh.isNotEmpty()
         val run = AnalysisRunEntity(
             runIdentifier = runId,
             revision = revision,
-            stateRaw = if (candidates.isEmpty()) {
-                AnalysisRunState.Completed.name
-            } else {
+            stateRaw = if (hasWork) {
                 AnalysisRunState.Queued.name
+            } else {
+                AnalysisRunState.Completed.name
             },
             createdAtMillis = createdAtMillis,
-            finishedAtMillis = createdAtMillis.takeIf { candidates.isEmpty() },
+            finishedAtMillis = createdAtMillis.takeUnless { hasWork },
             totalPhotos = candidates.size,
+            affectedCharacterIdentifiers = charactersRequiringAggregateRefresh.joinToString("\n"),
         )
         runBox.put(run)
         candidates.forEach { photo ->
@@ -419,6 +892,16 @@ internal class ObjectBoxAnimeKitRepository(
         if (candidates.isNotEmpty()) photoBox.put(candidates)
         return run
     }
+
+    private fun charactersRequiringAggregateRefresh(): List<Long> = characterBox.all
+        .asSequence()
+        .filter { character ->
+            character.mergedEmbedding == null &&
+                headBox.find(DetectedHeadEntity_.characterId.equal(character.id)).isNotEmpty()
+        }
+        .map(CharacterEntity::id)
+        .sorted()
+        .toList()
 
     private fun updateRunFailure(
         runId: String,
@@ -448,6 +931,21 @@ internal class ObjectBoxAnimeKitRepository(
         runBox.findUnique(AnalysisRunEntity_.runIdentifier.equal(runId)),
     ) { "Unknown analysis run: $runId" }
 
+    private fun requireUnresolvedGroupHeads(
+        groupId: String,
+        expectedHeadIds: Set<String>,
+    ): List<DetectedHeadEntity> {
+        require(groupId.isNotBlank()) { "Unresolved group ID must not be blank" }
+        require(expectedHeadIds.isNotEmpty()) { "Unresolved group must contain heads" }
+        val heads = headBox.all.filter { head ->
+            head.characterId == 0L && head.unresolvedGroupUuid == groupId
+        }
+        require(heads.mapTo(mutableSetOf(), DetectedHeadEntity::uuid) == expectedHeadIds) {
+            "Unresolved group changed before assignment"
+        }
+        return heads
+    }
+
     private fun requireClaimedPhoto(runId: String, photoId: String): PhotoAssetEntity {
         val photo = requireNotNull(
             photoBox.findUnique(PhotoAssetEntity_.assetIdentifier.equal(photoId)),
@@ -475,6 +973,7 @@ private fun PhotoAssetEntity.toDomain(): PhotoAsset = PhotoAsset(
     dateModifiedMillis = dateModifiedMillis,
     processingState = PhotoProcessingState.valueOf(processingStateRaw),
     availability = PhotoAvailability.valueOf(availabilityRaw),
+    analysisRunId = analysisRunIdentifier,
 )
 
 private fun PhotoAsset.toEntity(existing: PhotoAssetEntity?): PhotoAssetEntity = PhotoAssetEntity(
@@ -495,7 +994,7 @@ private fun PhotoAsset.toEntity(existing: PhotoAssetEntity?): PhotoAssetEntity =
     availabilityRaw = availability.name,
     lastAnalysisRevision = existing?.lastAnalysisRevision,
     lastAnalysisSourceModifiedMillis = existing?.lastAnalysisSourceModifiedMillis,
-    analysisRunIdentifier = existing?.analysisRunIdentifier,
+    analysisRunIdentifier = analysisRunId ?: existing?.analysisRunIdentifier,
     analysisFailureKindRaw = existing?.analysisFailureKindRaw,
     analysisFailureMessage = existing?.analysisFailureMessage,
 )
@@ -510,6 +1009,7 @@ private fun DetectedHead.toEntity(): DetectedHeadEntity = DetectedHeadEntity(
     bottom = bottom,
     confidence = confidence,
     embedding = embedding.toFloatArray(),
+    unresolvedGroupUuid = unresolvedGroupId,
 )
 
 private fun DetectedHeadEntity.toDomain(): DetectedHead = DetectedHead(
@@ -522,6 +1022,7 @@ private fun DetectedHeadEntity.toDomain(): DetectedHead = DetectedHead(
     bottom = bottom,
     confidence = confidence,
     embedding = requireNotNull(embedding).toList(),
+    unresolvedGroupId = unresolvedGroupUuid,
 )
 
 private fun SyncCursorEntity.toDomain(): SyncCursor = SyncCursor(
@@ -567,14 +1068,47 @@ private fun CharacterEntity.clearAggregate() {
     representativeHeadUuid = ""
 }
 
-private fun PhotoAssetEntity.isAnalysisCandidate(revision: String): Boolean {
+private fun CharacterEntity.applyAggregate(aggregate: CharacterAggregate) {
+    mergedEmbedding = aggregate.mergedEmbedding.copyOf()
+    representativeAssetIdentifier = aggregate.representativePhotoId
+    representativeHeadUuid = aggregate.representativeHeadId
+}
+
+private fun String.normalizedCharacterName(): String = Normalizer
+    .normalize(this, Normalizer.Form.NFD)
+    .replace(COMBINING_MARKS, "")
+    .lowercase(Locale.ROOT)
+
+private fun PhotoAssetEntity.isAnalysisCandidate(
+    revision: String,
+    hasDuplicateFingerprint: Boolean,
+): Boolean {
     if (availabilityRaw != PhotoAvailability.Available.name) return false
     return processingStateRaw == PhotoProcessingState.Pending.name ||
         processingStateRaw == PhotoProcessingState.Processing.name ||
         lastAnalysisRevision != revision ||
         lastAnalysisSourceModifiedMillis != dateModifiedMillis ||
+        (processingStateRaw == PhotoProcessingState.Processed.name && !hasDuplicateFingerprint) ||
         (processingStateRaw == PhotoProcessingState.Failed.name &&
             analysisFailureKindRaw == AnalysisFailureKind.SourceAccess.name)
+}
+
+private fun Box<DuplicateHashEntity>.hasValidFingerprint(photoId: String): Boolean = findUnique(
+    DuplicateHashEntity_.assetIdentifier.equal(photoId),
+)?.fingerprintOrNull() != null
+
+private fun DuplicateFingerprint.toByteArray(): ByteArray = ByteBuffer
+    .allocate(PDQ_FINGERPRINT_BYTES)
+    .order(ByteOrder.BIG_ENDIAN)
+    .apply { words.forEach(::putLong) }
+    .array()
+
+private fun DuplicateHashEntity.fingerprintOrNull(): DuplicateFingerprint? {
+    val bytes = pdqHash ?: return null
+    if (bytes.size != PDQ_FINGERPRINT_BYTES || quality !in 0..100) return null
+    val words = LongArray(PDQ_FINGERPRINT_WORDS)
+    ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN).asLongBuffer().get(words)
+    return DuplicateFingerprint.fromWords(words)
 }
 
 private fun <T> Box<T>.findUnique(condition: io.objectbox.query.QueryCondition<T>): T? =
@@ -612,3 +1146,7 @@ private val TERMINAL_RUN_STATES = setOf(
     AnalysisRunState.Failed.name,
     AnalysisRunState.Cancelled.name,
 )
+
+private val COMBINING_MARKS = "\\p{M}+".toRegex()
+private const val PDQ_FINGERPRINT_WORDS = 4
+private const val PDQ_FINGERPRINT_BYTES = PDQ_FINGERPRINT_WORDS * Long.SIZE_BYTES

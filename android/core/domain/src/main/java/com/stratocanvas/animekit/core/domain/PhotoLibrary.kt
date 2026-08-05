@@ -9,6 +9,12 @@ enum class PhotoLibraryAccess {
     Denied,
 }
 
+enum class PhotoAccessRequestState {
+    NotRequested,
+    DeniedCanAskAgain,
+    DeniedPermanently,
+}
+
 enum class PhotoOrigin {
     MediaStore,
     PartialSelection,
@@ -44,6 +50,7 @@ data class PhotoAsset(
     val dateModifiedMillis: Long?,
     val processingState: PhotoProcessingState = PhotoProcessingState.Pending,
     val availability: PhotoAvailability = PhotoAvailability.Available,
+    val analysisRunId: String? = null,
 )
 
 data class DetectedHead(
@@ -56,6 +63,7 @@ data class DetectedHead(
     val bottom: Float,
     val confidence: Float,
     val embedding: List<Float>,
+    val unresolvedGroupId: String? = null,
 )
 
 data class SyncCursor(
@@ -126,8 +134,6 @@ interface MediaSourceRepository {
     suspend fun resolvePickerUri(contentUri: String): PhotoAsset
 
     fun persistPickerUriPermission(contentUri: String): Boolean
-
-    suspend fun availability(photo: PhotoAsset): PhotoAvailability
 
     fun openOriginal(contentUri: String): InputStream
 }

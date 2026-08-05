@@ -35,7 +35,25 @@ data class AnalysisRun(
     val lastFailureKind: AnalysisFailureKind?,
     val lastError: String?,
     val affectedCharacterIds: Set<Long>,
-)
+) {
+    val processedPhotos: Int
+        get() = succeededPhotos + failedPhotos
+
+    val progressFraction: Float
+        get() = when {
+            totalPhotos > 0 -> processedPhotos.toFloat() / totalPhotos
+            state == AnalysisRunState.Completed -> 1f
+            else -> 0f
+        }
+
+    val isActive: Boolean
+        get() = state == AnalysisRunState.Queued ||
+            state == AnalysisRunState.Running ||
+            state == AnalysisRunState.Retrying
+
+    val isTerminal: Boolean
+        get() = !isActive
+}
 
 sealed interface AnalysisStatus {
     data object Idle : AnalysisStatus
@@ -59,10 +77,71 @@ data class CharacterAggregate(
     val representativeHeadId: String,
 )
 
+data class DuplicateFingerprint(
+    val word0: Long,
+    val word1: Long,
+    val word2: Long,
+    val word3: Long,
+) {
+    val words: LongArray
+        get() = longArrayOf(word0, word1, word2, word3)
+
+    companion object {
+        fun fromWords(words: LongArray): DuplicateFingerprint {
+            require(words.size == WORD_COUNT) { "PDQ fingerprint must contain $WORD_COUNT words" }
+            return DuplicateFingerprint(words[0], words[1], words[2], words[3])
+        }
+
+        private const val WORD_COUNT = 4
+    }
+}
+
+data class DuplicatePhotoHash(
+    val photo: PhotoAsset,
+    val fingerprint: DuplicateFingerprint,
+    val quality: Int,
+) {
+    init {
+        require(quality in MINIMUM_QUALITY..MAXIMUM_QUALITY) {
+            "PDQ quality must be between $MINIMUM_QUALITY and $MAXIMUM_QUALITY"
+        }
+    }
+
+    private companion object {
+        const val MINIMUM_QUALITY = 0
+        const val MAXIMUM_QUALITY = 100
+    }
+}
+
+data class DuplicateGroupReplacement(
+    val id: String,
+    val photoIds: List<String>,
+    val recommendedKeeperId: String,
+) {
+    init {
+        require(id.isNotBlank()) { "Duplicate group ID must not be blank" }
+        require(photoIds.size >= 2 && photoIds.distinct().size == photoIds.size) {
+            "Duplicate group must contain at least two distinct photos"
+        }
+        require(recommendedKeeperId in photoIds) {
+            "Recommended keeper must belong to its duplicate group"
+        }
+    }
+}
+
+class PhotoUnavailableDuringAnalysisException(photoId: String) :
+    IllegalStateException("Photo became unavailable during analysis: $photoId")
+
 interface AnalysisRepository {
     val latestAnalysisRun: Flow<AnalysisRun?>
 
     suspend fun beginOrResumeRun(
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): AnalysisRun
+
+    suspend fun requestAnalysisRun(
         runId: String,
         revision: String,
         createdAtMillis: Long,
@@ -76,6 +155,8 @@ interface AnalysisRepository {
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
+        duplicateFingerprint: DuplicateFingerprint,
+        duplicateHashQuality: Int,
     )
 
     suspend fun checkpointFailure(
@@ -104,9 +185,35 @@ interface AnalysisRepository {
 
     suspend fun nearestCharacters(embedding: FloatArray, count: Int): List<CharacterCandidate>
 
+    suspend fun characterIdMatchingLabel(label: String): Long?
+
     suspend fun headsForCharacter(characterId: Long): List<DetectedHead>
 
     suspend fun updateCharacterAggregate(characterId: Long, aggregate: CharacterAggregate?)
+
+    suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash>
+
+    suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>)
+
+    suspend fun unresolvedHeads(): List<DetectedHead>
+
+    suspend fun replaceUnresolvedGroups(assignments: Map<String, String>)
+
+    suspend fun assignUnresolvedGroup(
+        groupId: String,
+        characterId: Long,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        updatedAtMillis: Long,
+    )
+
+    suspend fun createCharacterFromUnresolvedGroup(
+        groupId: String,
+        label: String,
+        expectedHeadIds: Set<String>,
+        aggregate: CharacterAggregate,
+        createdAtMillis: Long,
+    ): Long
 }
 
-interface AnimeKitDataRepository : AnimeKitRepository, AnalysisRepository
+interface AnimeKitDataRepository : AnimeKitRepository, AnalysisRepository, AlbumsRepository

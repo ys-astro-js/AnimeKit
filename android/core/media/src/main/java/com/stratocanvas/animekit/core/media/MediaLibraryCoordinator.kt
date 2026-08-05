@@ -15,11 +15,15 @@ import java.time.Clock
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -36,71 +40,125 @@ data class PickerImportResult(
     val failures: List<PickerImportFailure>,
 )
 
+class PickerPermissionNotPersistedException(contentUri: String) :
+    IllegalStateException("Read permission could not be persisted for $contentUri")
+
+sealed interface MediaLibraryStatus {
+    data object InitialSyncing : MediaLibraryStatus
+    data object Refreshing : MediaLibraryStatus
+    data object Ready : MediaLibraryStatus
+    data class Failed(val cause: Throwable) : MediaLibraryStatus
+}
+
 class MediaLibraryCoordinator(
     private val repository: AnimeKitRepository,
     private val mediaSource: MediaSourceRepository,
     private val clock: Clock = Clock.systemUTC(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onRefreshFailure: (Throwable) -> Unit = { error ->
+        Log.e(TAG, "Media library refresh failed", error)
+    },
 ) {
     private val started = AtomicBoolean(false)
+    private val completedInitialSync = AtomicBoolean(false)
     private val operationMutex = Mutex()
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
     private val mutableSyncCompletions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val mutableStatus = MutableStateFlow<MediaLibraryStatus>(
+        MediaLibraryStatus.InitialSyncing,
+    )
     val syncCompletions: Flow<Unit> = mutableSyncCompletions.asSharedFlow()
+    val status: StateFlow<MediaLibraryStatus> = mutableStatus.asStateFlow()
 
     fun start(scope: CoroutineScope) {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             for (request in refreshRequests) {
                 runCatching { refresh() }
-                    .onFailure { error -> Log.e(TAG, "Media library refresh failed", error) }
+                    .onFailure(onRefreshFailure)
             }
         }
         scope.launch {
             mediaSource.changes.collect { requestRefresh() }
         }
-        requestRefresh()
+        scope.launch {
+            restorePersistedLibraryStatus()
+            requestRefresh()
+        }
     }
 
     fun requestRefresh() {
         refreshRequests.trySend(Unit)
     }
 
+    private suspend fun restorePersistedLibraryStatus() {
+        runCatching {
+            operationMutex.withLock {
+                val hasPersistedLibrary = repository.snapshot().let { snapshot ->
+                    snapshot.syncCursor != null || snapshot.photos.isNotEmpty()
+                }
+                if (hasPersistedLibrary) {
+                    completedInitialSync.set(true)
+                    mutableStatus.compareAndSet(
+                        expect = MediaLibraryStatus.InitialSyncing,
+                        update = MediaLibraryStatus.Ready,
+                    )
+                }
+            }
+        }
+            .onFailure(onRefreshFailure)
+    }
+
     suspend fun refresh(notifyCompletion: Boolean = true) = withContext(ioDispatcher) {
         operationMutex.withLock {
-            val access = mediaSource.currentAccess()
-            var cursor = repository.snapshot().syncCursor
-            if (cursor == null) {
-                cursor = establishBaseline(access)
+            mutableStatus.value = if (completedInitialSync.get()) {
+                MediaLibraryStatus.Refreshing
+            } else {
+                MediaLibraryStatus.InitialSyncing
             }
+            try {
+                val access = mediaSource.currentAccess()
+                var cursor = repository.snapshot().syncCursor
+                if (cursor == null) {
+                    cursor = establishBaseline(access)
+                }
 
-            val visiblePhotos = when (access) {
-                PhotoLibraryAccess.Full -> {
-                    val discovered = mediaSource.queryMediaStore(MediaStoreQuery(access, cursor))
-                    val merged = mergeWithStoredPhotos(discovered)
-                    if (merged.isNotEmpty()) {
-                        repository.upsertPhotosAndAdvanceCursor(
-                            photos = merged,
-                            cursor = cursor.advancedThrough(merged),
-                        )
+                val visibleIds = when (access) {
+                    PhotoLibraryAccess.Full -> {
+                        val discovered = mediaSource.queryMediaStore(MediaStoreQuery(access, cursor))
+                        val merged = mergeWithStoredPhotos(discovered)
+                        if (merged.isNotEmpty()) {
+                            repository.upsertPhotosAndAdvanceCursor(
+                                photos = merged,
+                                cursor = cursor.advancedThrough(merged),
+                            )
+                        }
+                        mediaSource.queryMediaStore(MediaStoreQuery(access, null))
+                            .mapTo(mutableSetOf(), PhotoAsset::id)
                     }
-                    merged
-                }
 
-                PhotoLibraryAccess.Partial -> {
-                    val selected = mergeWithStoredPhotos(
-                        mediaSource.queryMediaStore(MediaStoreQuery(access, null)),
-                    )
-                    repository.upsertPhotos(selected)
-                    selected
-                }
+                    PhotoLibraryAccess.Partial -> {
+                        val selected = mergeWithStoredPhotos(
+                            mediaSource.queryMediaStore(MediaStoreQuery(access, null)),
+                        )
+                        repository.upsertPhotos(selected)
+                        selected.mapTo(mutableSetOf(), PhotoAsset::id)
+                    }
 
-                PhotoLibraryAccess.Denied -> emptyList()
+                    PhotoLibraryAccess.Denied -> emptySet()
+                }
+                reconcileAccess(
+                    access = access,
+                    visibleIds = visibleIds,
+                )
+                completedInitialSync.set(true)
+                mutableStatus.value = MediaLibraryStatus.Ready
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                mutableStatus.value = MediaLibraryStatus.Failed(error)
+                throw error
             }
-            reconcileAvailability(
-                access = access,
-                visibleIds = visiblePhotos.mapTo(mutableSetOf(), PhotoAsset::id),
-            )
         }
         if (notifyCompletion) mutableSyncCompletions.emit(Unit)
     }
@@ -109,7 +167,8 @@ class MediaLibraryCoordinator(
         withContext(ioDispatcher) {
             val result = operationMutex.withLock {
                 if (contentUris.isEmpty()) return@withLock PickerImportResult(0, emptyList())
-                val imported = mutableListOf<PhotoAsset>()
+                val resolvedPhotos = mutableListOf<PhotoAsset>()
+                var importedCount = 0
                 val failures = mutableListOf<PickerImportFailure>()
                 contentUris.distinct().forEach { contentUri ->
                     runCatching {
@@ -121,12 +180,22 @@ class MediaLibraryCoordinator(
                                 PhotoAvailability.PersistGrantFailed
                             },
                         )
-                        mergeWithStoredPhoto(resolved)
-                    }.onSuccess(imported::add)
+                        mergeWithStoredPhoto(resolved).also { merged ->
+                            resolvedPhotos += merged
+                            if (persisted) {
+                                importedCount += 1
+                            } else {
+                                failures += PickerImportFailure(
+                                    contentUri,
+                                    PickerPermissionNotPersistedException(contentUri),
+                                )
+                            }
+                        }
+                    }
                         .onFailure { error -> failures += PickerImportFailure(contentUri, error) }
                 }
-                repository.upsertPhotos(imported)
-                PickerImportResult(imported.size, failures)
+                repository.upsertPhotos(resolvedPhotos)
+                PickerImportResult(importedCount, failures)
             }
             mutableSyncCompletions.emit(Unit)
             result
@@ -179,6 +248,13 @@ class MediaLibraryCoordinator(
             repository.findByContentUri(photo.contentUri)
         } ?: return photo
 
+        val failedPickerCannotReplaceAvailableSource =
+            photo.origin == PhotoOrigin.PhotoPicker &&
+                photo.availability == PhotoAvailability.PersistGrantFailed &&
+                stored.origin != PhotoOrigin.PhotoPicker &&
+                stored.availability == PhotoAvailability.Available
+        if (failedPickerCannotReplaceAvailableSource) return stored
+
         val preservePickerGrant = stored.origin == PhotoOrigin.PhotoPicker &&
             photo.origin != PhotoOrigin.PhotoPicker
         return photo.copy(
@@ -207,29 +283,22 @@ class MediaLibraryCoordinator(
         )
     }
 
-    private suspend fun reconcileAvailability(
+    private suspend fun reconcileAccess(
         access: PhotoLibraryAccess,
         visibleIds: Set<String>,
     ) {
         val updates = buildMap {
             repository.snapshot().photos.forEach { photo ->
                 val availability = when {
-                    photo.origin == PhotoOrigin.PhotoPicker -> {
-                        val current = mediaSource.availability(photo)
-                        if (photo.availability == PhotoAvailability.PersistGrantFailed &&
-                            current == PhotoAvailability.Available
-                        ) {
-                            PhotoAvailability.PersistGrantFailed
-                        } else {
-                            current
-                        }
-                    }
+                    photo.origin == PhotoOrigin.PhotoPicker -> photo.availability
                     access == PhotoLibraryAccess.Denied -> PhotoAvailability.PermissionRevoked
                     access == PhotoLibraryAccess.Partial && photo.id !in visibleIds ->
                         PhotoAvailability.PermissionRevoked
 
-                    access == PhotoLibraryAccess.Partial -> PhotoAvailability.Available
-                    else -> mediaSource.availability(photo)
+                    access == PhotoLibraryAccess.Full && photo.id !in visibleIds ->
+                        PhotoAvailability.Missing
+
+                    else -> PhotoAvailability.Available
                 }
                 if (availability != photo.availability) put(photo.id, availability)
             }

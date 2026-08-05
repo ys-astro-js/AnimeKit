@@ -1,6 +1,7 @@
 package com.stratocanvas.animekit.core.media
 
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
+import com.stratocanvas.animekit.core.domain.PhotoAccessRequestState
 
 internal object PhotoPermissionPolicy {
     const val READ_EXTERNAL_STORAGE = "android.permission.READ_EXTERNAL_STORAGE"
@@ -26,4 +27,21 @@ internal object PhotoPermissionPolicy {
         sdkInt >= 33 -> listOf(READ_MEDIA_IMAGES)
         else -> listOf(READ_EXTERNAL_STORAGE)
     }
+
+    fun requestState(
+        wasRequested: Boolean,
+        shouldShowRationale: Boolean,
+    ): PhotoAccessRequestState = when {
+        !wasRequested -> PhotoAccessRequestState.NotRequested
+        shouldShowRationale -> PhotoAccessRequestState.DeniedCanAskAgain
+        else -> PhotoAccessRequestState.DeniedPermanently
+    }
 }
+
+fun photoAccessRequestState(
+    wasRequested: Boolean,
+    shouldShowRationale: Boolean,
+): PhotoAccessRequestState = PhotoPermissionPolicy.requestState(
+    wasRequested = wasRequested,
+    shouldShowRationale = shouldShowRationale,
+)

@@ -90,6 +90,7 @@ android {
 
     defaultConfig {
         minSdk = 28
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         modelContracts.forEach { contract ->
             val prefix = "ML_${contract.runtimeName}"
             buildConfigField("String", "${prefix}_FILE_NAME", contract.fileName.asBuildConfigString())
@@ -158,6 +159,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 tasks.named("preBuild").configure {

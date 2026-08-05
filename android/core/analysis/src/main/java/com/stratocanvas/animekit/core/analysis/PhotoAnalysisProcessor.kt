@@ -8,14 +8,26 @@ import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
 import com.stratocanvas.animekit.core.domain.DetectedHead
+import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
+import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
+import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
+import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
 import com.stratocanvas.animekit.core.ml.BackendPreparationException
 import com.stratocanvas.animekit.core.ml.InferenceEngine
 import com.stratocanvas.animekit.core.ml.InferenceException
 import com.stratocanvas.animekit.core.ml.InvalidEmbeddingDimensionException
 import com.stratocanvas.animekit.core.ml.InvalidImageInputException
 import com.stratocanvas.animekit.core.ml.InvalidModelOutputException
+import com.stratocanvas.animekit.core.ml.ClusterHead
 import com.stratocanvas.animekit.core.ml.MlContract
+import com.stratocanvas.animekit.core.ml.OpticsXiClusterer
 import com.stratocanvas.animekit.core.ml.ModelIntegrityException
+import com.stratocanvas.animekit.core.ml.DuplicateImageAsset
+import com.stratocanvas.animekit.core.ml.DuplicateImageDetector
+import com.stratocanvas.animekit.core.ml.PdqHash
+import com.stratocanvas.animekit.core.ml.PdqHashValue
+import com.stratocanvas.animekit.core.ml.PdqHasher
+import com.stratocanvas.animekit.core.ml.PdqPhotoHash
 import com.stratocanvas.animekit.core.ml.VectorMath
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -44,6 +56,8 @@ class PhotoAnalysisProcessor(
     private val imageDecoder: AnalysisImageDecoder,
     private val clock: Clock = Clock.systemUTC(),
     private val headId: () -> String = { UUID.randomUUID().toString() },
+    private val unresolvedClusterer: OpticsXiClusterer = OpticsXiClusterer(),
+    private val duplicateHasher: PhotoDuplicateHasher = PhotoDuplicateHasher(PdqHasher::hash),
 ) {
     suspend fun process(
         runId: String,
@@ -68,6 +82,8 @@ class PhotoAnalysisProcessor(
                 }
                 repository.run(runId)?.let { onProgress(it) }
             }
+            refreshUnresolvedGroups()
+            refreshDuplicateGroups()
             repository.completeRun(runId, clock.millis())
             val completed = requireNotNull(repository.run(runId))
             onProgress(completed)
@@ -79,6 +95,32 @@ class PhotoAnalysisProcessor(
         }
     }
 
+    private suspend fun refreshDuplicateGroups() {
+        repository.replaceDuplicateGroups(
+            DuplicateGroupPlanner.plan(repository.availableDuplicatePhotoHashes()),
+        )
+    }
+
+    private suspend fun refreshUnresolvedGroups() {
+        val heads = repository.unresolvedHeads().sortedBy(DetectedHead::id)
+        if (heads.isEmpty()) {
+            repository.replaceUnresolvedGroups(emptyMap())
+            return
+        }
+        val distances = inference.pairwiseDistances(
+            heads.map { head -> head.embedding.toFloatArray() },
+        )
+        val clusters = unresolvedClusterer.cluster(
+            heads = heads.map { head -> ClusterHead(head.id, head.embedding.toFloatArray()) },
+            distances = distances,
+        )
+        repository.replaceUnresolvedGroups(
+            clusters.flatMap { cluster ->
+                cluster.headIds.map { headId -> headId to cluster.representativeHeadId }
+            }.toMap(),
+        )
+    }
+
     private suspend fun processCandidate(
         runId: String,
         photoId: String,
@@ -88,6 +130,7 @@ class PhotoAnalysisProcessor(
         return try {
             val decodedBitmap = imageDecoder.decode(contentUri)
             bitmap = decodedBitmap
+            val duplicateHash = duplicateHasher.hash(decodedBitmap)
             val heads = inferForPhoto { inference.detectHeads(decodedBitmap) }.map { detection ->
                 val embedding = inferForPhoto {
                     inference.extractEmbedding(decodedBitmap, detection.box)
@@ -105,7 +148,13 @@ class PhotoAnalysisProcessor(
                     embedding = embedding.toList(),
                 )
             }
-            repository.checkpointSuccess(runId, photoId, heads)
+            repository.checkpointSuccess(
+                runId = runId,
+                photoId = photoId,
+                heads = heads,
+                duplicateFingerprint = DuplicateFingerprint.fromWords(duplicateHash.hash.words),
+                duplicateHashQuality = duplicateHash.quality,
+            )
             true
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -159,6 +208,8 @@ class PhotoAnalysisProcessor(
 
     private fun Exception.photoFailureOrNull(): Pair<AnalysisFailureKind, String>? = when (this) {
         is PhotoInferenceException -> inferenceCause.toPhotoFailure()
+        is PhotoUnavailableDuringAnalysisException ->
+            AnalysisFailureKind.SourceMissing to diagnosticMessage()
         is InferenceException -> toPhotoFailure()
         is SecurityException -> AnalysisFailureKind.SourceAccess to diagnosticMessage()
         is FileNotFoundException -> AnalysisFailureKind.SourceMissing to diagnosticMessage()
@@ -228,6 +279,46 @@ class PhotoAnalysisProcessor(
 
     private companion object {
         const val NEAREST_CHARACTER_COUNT = 5
+    }
+}
+
+fun interface PhotoDuplicateHasher {
+    fun hash(bitmap: Bitmap): PdqHashValue
+}
+
+internal object DuplicateGroupPlanner {
+    fun plan(hashes: List<DuplicatePhotoHash>): List<DuplicateGroupReplacement> {
+        val recordsByPhotoId = hashes.associateBy { record -> record.photo.id }
+        return DuplicateImageDetector.groups(
+            hashes.map { record ->
+                PdqPhotoHash(
+                    imageId = record.photo.id,
+                    hash = PdqHash(record.fingerprint.words),
+                    quality = record.quality,
+                )
+            },
+        ).map { group ->
+            val photos = group.imageIds.map { photoId ->
+                requireNotNull(recordsByPhotoId[photoId])
+            }
+            val keeperId = requireNotNull(
+                DuplicateImageDetector.recommendedKeeper(
+                    photos.map { record ->
+                        DuplicateImageAsset(
+                            imageId = record.photo.id,
+                            pixelWidth = record.photo.width ?: 0,
+                            pixelHeight = record.photo.height ?: 0,
+                            creationTimeMillis = record.photo.dateAddedMillis,
+                        )
+                    },
+                ),
+            )
+            DuplicateGroupReplacement(
+                id = group.id,
+                photoIds = group.imageIds,
+                recommendedKeeperId = keeperId,
+            )
+        }
     }
 }
 

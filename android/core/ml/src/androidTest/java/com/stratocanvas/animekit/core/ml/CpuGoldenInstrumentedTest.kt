@@ -15,7 +15,47 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CpuGoldenInstrumentedTest {
     @Test
-    fun cpuInferenceMatchesPinnedGolden() = runBlocking {
+    fun defaultBackendPreparationCompletes() = runBlocking {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val engine = AndroidInferenceEngine(targetContext)
+
+        engine.prepare()
+
+        assertTrue(engine.backendStatus.value is InferenceBackendStatus.Ready)
+    }
+
+    @Test
+    fun cpuFeatureBackendMatchesPinnedProbe() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val targetContext = instrumentation.targetContext
+        val probe = instrumentation.context.assets.open("cpu-feature-probe.json").bufferedReader().use {
+            JSONObject(it.readText())
+        }
+        val spec = modelSpec(InferenceModel.Feature)
+        assertEquals(spec.sha256, probe.getJSONObject("model").getString("sha256"))
+        val input = probe.getJSONObject("input")
+        val shape = input.getJSONArray("shape").toLongArray()
+        val pattern = input.getJSONArray("repeatingPattern").toFloatArray()
+        val valueCount = shape.fold(1L, Long::times).toInt()
+        val tensor = FloatArray(valueCount) { pattern[it % pattern.size] }
+        val modelFile = AndroidModelAssetStore(targetContext).prepareModels().getValue(InferenceModel.Feature)
+        val output = OrtInferenceBackendFactory().create(
+            InferenceModel.Feature,
+            modelFile,
+            InferenceBackend.Cpu,
+        ).use { session ->
+            session.run(tensor, shape, spec.inputName, spec.outputName)
+        }
+        val expectedEmbedding = probe.getJSONArray("embedding").toFloatArray()
+
+        assertTrue(
+            "Feature CPU backend diverged from the identical pinned input tensor",
+            cosineSimilarity(expectedEmbedding, output.values) >= 0.999f,
+        )
+    }
+
+    @Test
+    fun cpuPipelineMatchesPinnedDecisions() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val testAssets = instrumentation.context.assets
         val targetContext = instrumentation.targetContext
@@ -49,9 +89,10 @@ class CpuGoldenInstrumentedTest {
             assertBoxClose(expected, detection.box)
             val embedding = engine.extractEmbedding(bitmap, detection.box)
             val expectedEmbedding = expected.getJSONArray("embedding").toFloatArray()
+            val similarity = cosineSimilarity(expectedEmbedding, embedding)
             assertTrue(
-                "Embedding $index cosine similarity was below the Phase 3 acceptance threshold",
-                cosineSimilarity(expectedEmbedding, embedding) >= 0.999f,
+                "Fixture embedding $index cosine similarity $similarity was below 0.999",
+                similarity >= 0.999f,
             )
             embedding
         }
@@ -86,6 +127,8 @@ class CpuGoldenInstrumentedTest {
     }
 
     private fun JSONArray.toFloatArray(): FloatArray = FloatArray(length()) { getDouble(it).toFloat() }
+
+    private fun JSONArray.toLongArray(): LongArray = LongArray(length()) { getLong(it) }
 
     private fun JSONArray.toIntLists(): List<List<Int>> = List(length()) { index ->
         val row = getJSONArray(index)
