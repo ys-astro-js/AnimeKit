@@ -6,7 +6,7 @@ android {
     namespace = "com.stratocanvas.animekit.core.testing"
     compileSdk = 37
 
-    defaultConfig { minSdk = 28 }
+    defaultConfig { minSdk = 30 }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

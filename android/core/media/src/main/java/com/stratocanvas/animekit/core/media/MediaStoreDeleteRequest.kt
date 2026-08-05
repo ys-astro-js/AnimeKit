@@ -3,7 +3,6 @@ package com.stratocanvas.animekit.core.media
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.IntentSender
-import android.os.Build
 import android.provider.MediaStore
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 
@@ -15,9 +14,6 @@ fun createMediaStoreDeleteRequest(
     photos: List<PhotoAsset>,
 ): IntentSender {
     validateMediaStoreDeleteRequestSize(photos.size)
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-        throw MediaStoreDeleteUnavailableException()
-    }
     val uris = photos.map { photo ->
         val volume = photo.mediaStoreVolume ?: throw MediaStoreDeleteUnavailableException()
         val mediaStoreId = photo.mediaStoreId ?: throw MediaStoreDeleteUnavailableException()

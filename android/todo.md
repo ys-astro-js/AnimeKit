@@ -44,12 +44,17 @@
 
 ### Phase 5 — Albums 및 상태 UI
 
-- [ ] 권한, 초기 로딩, 오류, 캐릭터 grid, 검토 행, 분석 상태 toolbar와 status/settings sheet를 구현한다.
-- [ ] compact·expanded 레이아웃과 dynamic color, dark mode를 검증한다.
-- [ ] 종료 조건: 최초 실행부터 사진 추가, 분석 완료, 캐릭터 목록 표시까지 end-to-end로 동작한다.
+- [x] 권한, 초기 로딩, 오류, 캐릭터 grid, 검토 행, 분석 상태 toolbar와 status/settings sheet 진입을 구현한다.
+- [x] 모바일 portrait 레이아웃에서 dynamic color와 dark mode를 검증한다. landscape·tablet·foldable·expanded layout은 지원 범위에서 제외한다.
+- [x] M3 표준에 맞게 root top app bar의 navigation slot을 비우고 설정·사진 추가를 trailing action으로 배치한다.
+- [x] 사진 접근 action과 캐릭터 앨범 tile을 각각 기본 color·shape를 사용하는 표준 `Button`, clickable `Card`로 구현한다.
+- [x] 사진 추가 action은 prominent hierarchy에 맞는 기본 `FilledIconButton`을 사용하고, 분석 중 상태는 기본 token의 `CircularWavyProgressIndicator`로 표시하며 iOS에 없는 취소 action은 노출하지 않는다.
+- [x] Navigation3의 단순 700ms cross-fade 대신 M3 Shared Axis X forward/backward 패턴을 공식 token과 Compose animation API로 적용하고, project 전용 sheet state를 제거한다.
+- [x] 종료 조건: Phase 5의 모바일 portrait UI 상태와 callback/navigation 계약 테스트가 통과한다. 전체 분석 E2E는 이번 Phase 완료 조건에서 제외한다.
 
 ### Phase 6 — 캐릭터·미분류 검토 흐름
 
+- [x] 미분류 cluster의 `선택` 진입 action을 `TextButton`으로 구현하고 표준 `Checkbox` semantics로 사진 선택 상태를 전환한다.
 - [ ] 캐릭터 상세, 이름 변경, 삭제, 선택 모드, 미분류 cluster 목록·상세, 병합·분할·새 캐릭터·추천 수락을 구현한다.
 - [ ] 배정 sheet의 유사도/가나다순, 미등록, 새 캐릭터 생성 동작을 구현한다.
 - [ ] 모든 구성원 변경을 `DetectedHead.characterId` 관계에 반영하고 캐릭터별 목록은 사진 ID 기준으로 중복 제거한다.

@@ -3,36 +3,48 @@ package com.stratocanvas.animekit.feature.analysis
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
@@ -40,6 +52,7 @@ import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
+import kotlin.math.roundToInt
 
 @Composable
 fun AnalysisStatusScreen(
@@ -50,7 +63,6 @@ fun AnalysisStatusScreen(
     onOpenUnresolvedGroup: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
-    onCancelAnalysis: () -> Unit = {},
 ) {
     AnimeKitBottomSheetContent(
         title = stringResource(R.string.analysis_status_title),
@@ -63,36 +75,40 @@ fun AnalysisStatusScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            when {
+                run?.state == AnalysisRunState.Completed -> Icon(
+                    painter = painterResource(
+                        DesignSystemR.drawable.material_symbol_check_circle_filled_24,
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .testTag("analysis-completed-icon"),
+                )
+                run?.isActive == true -> CircularWavyProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.size(24.dp),
+                )
+            }
             Text(
                 text = statusTitle(run?.state),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
             )
-            Text(
-                text = "$processed/$total",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        LinearProgressIndicator(
-            progress = { fraction.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-        )
-        Text(
-            text = stringResource(R.string.analysis_percentage, (fraction * 100).toInt()),
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        if (run?.isActive == true) {
-            FilledTonalButton(
-                onClick = onCancelAnalysis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-                    .testTag("analysis-status-cancel"),
-            ) {
-                Text(stringResource(R.string.cancel_analysis))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = stringResource(
+                        R.string.analysis_percentage,
+                        (fraction * 100).roundToInt(),
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "$processed/$total",
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
         when {
@@ -197,10 +213,12 @@ private fun statusTitle(state: AnalysisRunState?): String = when (state) {
 fun AnalysisUnresolvedClusterScreen(
     group: UnresolvedGroupSummary?,
     onNavigateBack: () -> Unit,
-    onAssign: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isSelecting by rememberSaveable { mutableStateOf(false) }
+    var selectedHeadIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
     AnimeKitScreen(
         title = stringResource(R.string.unresolved_cluster_title),
         testTag = "analysis-unresolved-cluster",
@@ -208,11 +226,14 @@ fun AnalysisUnresolvedClusterScreen(
         navigationAction = AnimeKitNavigationAction.Back,
         onNavigateBack = onNavigateBack,
         actions = {
-            FilledTonalButton(
-                onClick = { group?.id?.let(onAssign) },
-                enabled = group != null,
+            TextButton(
+                onClick = {
+                    isSelecting = !isSelecting
+                    if (!isSelecting) selectedHeadIds = emptyList()
+                },
+                enabled = group?.members?.isNotEmpty() == true,
             ) {
-                Text(stringResource(R.string.assign_character))
+                Text(stringResource(R.string.select_photos))
             }
         },
     ) { padding ->
@@ -226,17 +247,48 @@ fun AnalysisUnresolvedClusterScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(group?.members.orEmpty(), key = { head -> head.id }) { head ->
-                PhotoThumbnail(
-                    photo = head.photo,
-                    onAvailabilityChanged = { availability ->
-                        onPhotoAvailabilityChanged(head.photo.id, availability)
-                    },
+                val isSelected = head.id in selectedHeadIds
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp)),
-                    cropBounds = head.bounds,
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(
+                            if (isSelecting) {
+                                Modifier.toggleable(
+                                    value = isSelected,
+                                    role = Role.Checkbox,
+                                    onValueChange = { selected ->
+                                        selectedHeadIds = if (selected) {
+                                            selectedHeadIds + head.id
+                                        } else {
+                                            selectedHeadIds - head.id
+                                        }
+                                    },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    PhotoThumbnail(
+                        photo = head.photo,
+                        onAvailabilityChanged = { availability ->
+                            onPhotoAvailabilityChanged(head.photo.id, availability)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        cropBounds = head.bounds,
+                    )
+                    if (isSelecting) {
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = null,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -264,14 +316,12 @@ private fun AnalysisUnresolvedCard(
             modifier = Modifier.fillMaxSize(),
             cropBounds = group.representative.bounds,
         )
-        Text(
-            text = group.members.size.toString(),
+        Badge(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(8.dp),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.labelLarge,
-        )
+        ) {
+            Text(group.members.size.toString())
+        }
     }
 }

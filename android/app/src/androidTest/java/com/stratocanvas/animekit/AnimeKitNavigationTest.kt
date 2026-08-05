@@ -273,7 +273,6 @@ class AnimeKitNavigationTest {
 
     @Test
     fun analysisToolbarOpensStatusSheet() {
-        var cancellationCount = 0
         composeRule.setContent {
             AnimeKitTheme {
                 AnimeKitNavigation(
@@ -284,20 +283,34 @@ class AnimeKitNavigationTest {
                         analysisRun = analysisRun(),
                         isAnalysisToolbarVisible = true,
                     ),
-                    onCancelAnalysis = { cancellationCount += 1 },
                 )
             }
         }
 
         composeRule.onNodeWithTag("analysis-toolbar").assertIsDisplayed()
-        composeRule.onNodeWithTag("analysis-cancel").performClick()
-        composeRule.runOnIdle { assertTrue(cancellationCount == 1) }
         composeRule.onNodeWithText(composeRule.activity.getString(AlbumsR.string.analysis_running))
             .performClick()
 
         composeRule.onNodeWithTag("analysis-status").assertIsDisplayed()
-        composeRule.onNodeWithTag("analysis-status-cancel").performClick()
-        composeRule.runOnIdle { assertTrue(cancellationCount == 2) }
+    }
+
+    @Test
+    fun completedAnalysisToolbarShowsCompletionIcon() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = AlbumsUiState(
+                        mediaStatus = MediaLibraryStatus.Ready,
+                        permission = PhotoLibraryAccess.Full,
+                        analysisRun = analysisRun().copy(state = AnalysisRunState.Completed),
+                        isAnalysisToolbarVisible = true,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("analysis-completed-icon").assertIsDisplayed()
     }
 
     @Test
@@ -330,6 +343,7 @@ class AnimeKitNavigationTest {
             }
         }
 
+        composeRule.onNodeWithTag("analysis-completed-icon").assertIsDisplayed()
         composeRule.onNodeWithTag("analysis-character-9").assertIsDisplayed()
     }
 

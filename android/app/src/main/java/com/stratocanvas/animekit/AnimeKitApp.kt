@@ -57,7 +57,6 @@ import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
-import com.stratocanvas.animekit.navigation.BottomSheetPresentation
 import com.stratocanvas.animekit.navigation.BottomSheetSceneStrategy
 import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
 import com.stratocanvas.animekit.navigation.CharacterDetailRoute
@@ -67,6 +66,7 @@ import com.stratocanvas.animekit.navigation.PhotoViewerRoute
 import com.stratocanvas.animekit.navigation.SettingsRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
+import com.stratocanvas.animekit.navigation.rememberMaterialNavigationTransitions
 import kotlinx.coroutines.flow.collect
 
 @Composable
@@ -186,7 +186,6 @@ fun AnimeKitApp(appContainer: AppContainer) {
             },
             onRetryMediaSync = albumsViewModel::onRetryMediaSync,
             onDismissAnalysisToolbar = albumsViewModel::onDismissAnalysisToolbar,
-            onCancelAnalysis = albumsViewModel::onCancelAnalysis,
             onAssignUnresolvedGroup = albumsViewModel::onAssignUnresolvedGroup,
             onCreateCharacter = albumsViewModel::onCreateCharacter,
             onMergeDuplicateGroup = { groupId ->
@@ -223,7 +222,6 @@ internal fun AnimeKitNavigation(
     onRequestPhotoAccess: () -> Unit = {},
     onRetryMediaSync: () -> Unit = {},
     onDismissAnalysisToolbar: () -> Unit = {},
-    onCancelAnalysis: () -> Unit = {},
     onAssignUnresolvedGroup: (String, Long, () -> Unit) -> Unit = { _, _, _ -> },
     onCreateCharacter: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
     onMergeDuplicateGroup: (String) -> Unit = {},
@@ -235,12 +233,15 @@ internal fun AnimeKitNavigation(
 
     val backStack = rememberNavBackStack(*initialBackStack.toTypedArray())
     val bottomSheetSceneStrategy = remember { BottomSheetSceneStrategy<NavKey>() }
+    val materialNavigationTransitions = rememberMaterialNavigationTransitions<NavKey>()
     val currentAlbumsUiState = rememberUpdatedState(albumsUiState)
 
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.popRoute() },
         sceneStrategies = listOf(bottomSheetSceneStrategy),
+        transitionSpec = materialNavigationTransitions.forward,
+        popTransitionSpec = materialNavigationTransitions.backward,
         entryProvider = { key ->
             animeKitEntry(
                 key = key,
@@ -251,7 +252,6 @@ internal fun AnimeKitNavigation(
                 onRequestPhotoAccess = onRequestPhotoAccess,
                 onRetryMediaSync = onRetryMediaSync,
                 onDismissAnalysisToolbar = onDismissAnalysisToolbar,
-                onCancelAnalysis = onCancelAnalysis,
                 onAssignUnresolvedGroup = onAssignUnresolvedGroup,
                 onCreateCharacter = onCreateCharacter,
                 onMergeDuplicateGroup = onMergeDuplicateGroup,
@@ -271,7 +271,6 @@ private fun animeKitEntry(
     onRequestPhotoAccess: () -> Unit,
     onRetryMediaSync: () -> Unit,
     onDismissAnalysisToolbar: () -> Unit,
-    onCancelAnalysis: () -> Unit,
     onAssignUnresolvedGroup: (String, Long, () -> Unit) -> Unit,
     onCreateCharacter: (String, String, () -> Unit) -> Unit,
     onMergeDuplicateGroup: (String) -> Unit,
@@ -291,7 +290,6 @@ private fun animeKitEntry(
             },
             onOpenAnalysisStatus = { onNavigate(AnalysisStatusRoute) },
             onDismissAnalysisToolbar = onDismissAnalysisToolbar,
-            onCancelAnalysis = onCancelAnalysis,
             onRetryMediaSync = onRetryMediaSync,
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
             onMessageShown = onMessageShown,
@@ -311,7 +309,6 @@ private fun animeKitEntry(
         UnresolvedClusterScreen(
             group = albumsUiState.value.unresolvedGroups.firstOrNull { it.id == key.clusterId },
             onNavigateBack = onBack,
-            onAssign = { groupId -> onNavigate(CharacterAssignmentRoute(groupId)) },
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
         )
     }
@@ -329,11 +326,11 @@ private fun animeKitEntry(
         CharacterDetailScreen(onNavigateBack = onBack)
     }
 
-    SettingsRoute -> bottomSheetEntry(key, BottomSheetPresentation.Flexible) {
+    SettingsRoute -> bottomSheetEntry(key) {
         SettingsScreen()
     }
 
-    AnalysisStatusRoute -> bottomSheetEntry(key, BottomSheetPresentation.Expanded) {
+    AnalysisStatusRoute -> bottomSheetEntry(key) {
         AnalysisStatusScreen(
             run = albumsUiState.value.analysisRun,
             currentPhoto = albumsUiState.value.currentPhoto,
@@ -343,7 +340,6 @@ private fun animeKitEntry(
                 onNavigate(AnalysisUnresolvedClusterRoute(groupId))
             },
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
-            onCancelAnalysis = onCancelAnalysis,
         )
     }
 
@@ -352,12 +348,11 @@ private fun animeKitEntry(
             group = albumsUiState.value.analysisUnresolvedGroups
                 .firstOrNull { it.id == key.clusterId },
             onNavigateBack = onBack,
-            onAssign = { groupId -> onNavigate(CharacterAssignmentRoute(groupId)) },
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
         )
     }
 
-    is CharacterAssignmentRoute -> bottomSheetEntry(key, BottomSheetPresentation.Flexible) {
+    is CharacterAssignmentRoute -> bottomSheetEntry(key) {
         CharacterAssignmentScreen(
             characters = albumsUiState.value.overview.characters,
             onAssign = { characterId ->
@@ -371,7 +366,7 @@ private fun animeKitEntry(
         )
     }
 
-    is NewCharacterRoute -> bottomSheetEntry(key, BottomSheetPresentation.Flexible) {
+    is NewCharacterRoute -> bottomSheetEntry(key) {
         NewCharacterScreen(
             onCreate = { label ->
                 onCreateCharacter(key.selectionId, label) {
@@ -383,7 +378,7 @@ private fun animeKitEntry(
         )
     }
 
-    is PhotoViewerRoute -> bottomSheetEntry(key, BottomSheetPresentation.Expanded) {
+    is PhotoViewerRoute -> bottomSheetEntry(key) {
         PhotoViewerScreen()
     }
 
@@ -393,11 +388,10 @@ private fun animeKitEntry(
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 private fun bottomSheetEntry(
     key: NavKey,
-    presentation: BottomSheetPresentation,
     content: @Composable () -> Unit,
 ): NavEntry<NavKey> = NavEntry(
     key = key,
-    metadata = BottomSheetSceneStrategy.bottomSheet(presentation),
+    metadata = BottomSheetSceneStrategy.bottomSheet(),
 ) {
     content()
 }

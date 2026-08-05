@@ -108,13 +108,9 @@ class AndroidMediaSourceRepository(
         applicationContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun mediaStoreCollections(): List<Pair<String, Uri>> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.getExternalVolumeNames(applicationContext)
-                .sorted()
-                .map { volume -> volume to MediaStore.Images.Media.getContentUri(volume) }
-        } else {
-            listOf(EXTERNAL_VOLUME to MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-        }
+        MediaStore.getExternalVolumeNames(applicationContext)
+            .sorted()
+            .map { volume -> volume to MediaStore.Images.Media.getContentUri(volume) }
 
     private fun queryCollection(
         volume: String,

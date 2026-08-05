@@ -17,7 +17,7 @@ iOS의 데이터·분석 동작과 화면 계층은 유지하되, Android 구현
 - QNN HTP/NPU 최적화는 별도 TODO/ADR로 남기며 v1 코드 경로에는 넣지 않는다.
 - 사진 원본은 하나의 `PhotoAsset`으로 유지하고, 각 `DetectedHead.characterId` 관계로 앱 내부에서 여러 캐릭터에 분류한다.
 - 분석은 장시간 WorkManager와 `mediaProcessing` 포그라운드 서비스 알림으로 앱이 백그라운드에 가도 이어가고, 사진 단위 체크포인트로 재개한다. [장기 실행 Worker](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running), [Android 15 FGS 제한](https://developer.android.com/about/versions/15/changes/foreground-service-types)
-- 커스텀 전환·매치드 지오메트리·스크러버 애니메이션은 이식하지 않는다. Material motion을 기본으로 하고 빈 부분만 One UI의 100–500ms 기본 모션 원칙을 적용한다. [One UI Motion](https://developer.samsung.com/one-ui/motion/basic.html)
+- 임의 전환·매치드 지오메트리·스크러버 애니메이션은 이식하지 않는다. 계층형 화면 이동은 M3 forward/backward 패턴인 Shared Axis X(짧은 수평 이동 + fade-through)를 사용하고, lateral은 pager/tab 기본 이동, top-level은 fade-through, modal destination은 M3 `ModalBottomSheet` enter/exit을 사용한다. [M3 transition patterns](https://m3.material.io/styles/motion/transitions/transition-patterns), [M3 applying transitions](https://m3.material.io/styles/motion/transitions/applying-transitions)
 
 ## 아키텍처와 인터페이스
 
@@ -69,16 +69,25 @@ iOS의 데이터·분석 동작과 화면 계층은 유지하되, Android 구현
 
 ### Compose UI
 
-- Albums의 큰 상단 앱바, 왼쪽 설정, 오른쪽 사진 추가, 검토 행, 캐릭터 그리드, 하단 분석 상태 도구 모음 구성을 유지한다.
+- Albums의 큰 상단 앱바, trailing 설정·사진 추가 action, 검토 행, 캐릭터 그리드, 하단 분석 상태 도구 모음 구성을 유지한다. iOS의 leading 설정 버튼은 M3 navigation slot 의미와 충돌하므로 그대로 이식하지 않는다.
 - `LargeFlexibleTopAppBar`, `HorizontalFloatingToolbar`, `ModalBottomSheet`, `FlexibleBottomAppBar`, 표준 dialog/menu/button/progress 구성요소를 우선한다.
+- M3 component의 기본 color·shape·motion을 override하지 않는다. 사진처럼 component가 아닌 media content의 표시를 제외하고 control에 고정 색상이나 수동 clickable surface를 사용하지 않는다.
 - 캐릭터 상세는 hero와 사진 grid 구조를 유지하고, 검토·중복·배정·설정 화면의 정보 구조와 toolbar action 위치를 iOS와 동일하게 배치한다.
 - 사진 브라우저는 `HorizontalPager`, Telephoto `ZoomableAsyncImage`, Coil3를 사용한다. 커스텀 zoom transition, matched geometry, 자동 스크러버 애니메이션은 제외한다.
-- 확장 화면과 폴더블은 `ListDetailPaneScaffold`를 사용하되 compact 화면의 탐색 계층은 iOS와 동일하게 유지한다. [Adaptive canonical layouts](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts)
-- 사용자 지시 없이 신규 안내 문구나 부연 설명을 추가하지 않는다. 기존 권한·오류·확인 문구만 Android 동작에 맞춰 옮긴다..
+- 모바일 portrait 레이아웃만 지원한다. landscape·tablet·foldable·expanded layout은 구현 및 Phase 완료 검증 범위에서 제외한다.
+- 사용자 지시 없이 신규 안내 문구나 부연 설명을 추가하지 않는다. 기존 권한·오류·확인 문구만 Android 동작에 맞춰 옮긴다.
+
+### M3/Compose 준수 보정 계획
+
+- Phase 5: Navigation3 기본 700ms cross-fade는 M3 forward/backward 패턴과 다르므로 사용하지 않고, 공식 Material Shared Axis X 구성(`SlideDistance` + `FadeThrough`) 및 현재 라이브러리 token(30dp, long-1, themed emphasized easing, 35% fade-through)을 Compose 표준 animation API에 중앙 적용한다. Material Components의 `MaterialSharedAxis` 클래스는 View/Fragment/Activity 전용이므로 Compose 화면에 직접 혼용하지 않는다. project 전용 bottom-sheet detent/state, top app bar navigation slot의 설정 action, 수동 clickable album surface, control color override는 제거한다. 사진 추가는 prominent hierarchy의 `FilledIconButton`, 분석 중 진행 표시는 기본 token의 `CircularWavyProgressIndicator`를 사용하고 iOS에 없는 취소 action은 제거한다. [Material Components shared axis implementation](https://github.com/material-components/material-components-android/blob/master/docs/theming/Motion.md#shared-axis)
+- Phase 6: 상세·검토·배정 화면을 `TopAppBar`, `Card`/`ListItem`, `DropdownMenu`, `AlertDialog`, button 계열의 기본 color·shape·motion으로 완성하고 iOS toolbar 배치를 그대로 복제하지 않는다. 미분류 cluster의 선택 진입은 `선택` `TextButton`, 사진 상태는 표준 `Checkbox` semantics로 구현한다. `CharacterDetailScreen.kt`의 disabled placeholder action은 실제 동작과 표준 menu/selection mode로 교체하고, `ReviewScreens.kt`의 사진 위 고정 white count는 M3 `Badge`로 교체한다. `AnalysisScreens.kt`의 `clip + clickable` tile은 clickable `Card`로 교체한다.
+- Phase 7: 현재 빈 `PhotoViewerScreen` bottom sheet stub은 구현 완료로 간주하지 않는다. viewer는 full-screen Navigation 3 destination으로 두고, `HorizontalPager`와 Telephoto가 제공하는 pager·zoom gesture만 사용한다. 자체 gesture/transition/chrome animation은 만들지 않는다.
+- Phase 8: 중복 목록·비교·확인은 M3 `Card`/`ListItem`과 `AlertDialog`를 사용하고, `DuplicateImagesScreen.kt`의 고정 white keeper label은 기본 color를 사용하는 `Badge`/`AssistChip`으로 교체한다. 삭제 승인은 Android `MediaStore.createDeleteRequest` 시스템 UI에 맡긴다. PDQ threshold, complete-link grouping, keeper 순서(해상도 → 오래된 생성일 → ID)는 iOS와 동일함을 golden set으로 검증한다.
+- Expressive API opt-in은 디자인 시스템 경계로 이동한다. feature는 디자인 시스템이 노출하는 표준 component wrapper만 사용하고 foundation primitive로 control을 재구현하지 않는다.
 
 ## 확정 가정
 
-- 현재 `minSdk 28`, `compileSdk 37`, `targetSdk 36`, JDK 17을 유지한다.
+- 현재 `minSdk 30`, `compileSdk 37`, `targetSdk 36`, JDK 17을 유지한다.
 - 분석·임베딩·클러스터링은 전부 온디바이스이며 외부 업로드를 추가하지 않는다.
 - Android 사진 앱에 AnimeKit 캐릭터 앨범을 노출하는 기능은 포팅 범위 밖이다.
 - 지원되지 않는 SoC와 QNN 실패 기기는 CPU로 동작하며, 사용자에게 GPU 사용을 허위 표시하지 않는다.

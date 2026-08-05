@@ -6,9 +6,8 @@
     <string name="analysis_completed">정리 완료</string>
     <string name="analysis_failed">정리 실패</string>
     <string name="analysis_cancelled">정리 취소됨</string>
-    <string name="cancel_analysis">정리 취소</string>
     <string name="analysis_percentage">%1$d%%</string>
     <string name="unresolved_cluster_title">검토 필요</string>
     <string name="analysis_review_required">검토 필요</string>
-    <string name="assign_character">캐릭터 선택</string>
+    <string name="select_photos">선택</string>
 </resources>

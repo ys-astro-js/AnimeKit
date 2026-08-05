@@ -12,14 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Badge
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -94,14 +94,13 @@ private fun DuplicateGroup(
                             .clip(RoundedCornerShape(12.dp)),
                     )
                     if (photo.id == group.recommendedKeeper?.id) {
-                        Text(
-                            text = stringResource(R.string.recommended_keeper),
+                        Badge(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(8.dp),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        ) {
+                            Text(stringResource(R.string.recommended_keeper))
+                        }
                     }
                 }
             }

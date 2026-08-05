@@ -32,8 +32,8 @@ class PhotoPermissionPolicyTest {
     }
 
     @Test
-    fun api28Through32UsesLegacyPermission() {
-        listOf(28, 29, 32).forEach { sdk ->
+    fun api30Through32UsesLegacyPermission() {
+        listOf(30, 31, 32).forEach { sdk ->
             assertEquals(
                 PhotoLibraryAccess.Full,
                 access(sdk, PhotoPermissionPolicy.READ_EXTERNAL_STORAGE),

@@ -23,7 +23,7 @@ AnimeKit keeps one `PhotoAsset` per original and classifies it internally throug
 - Android Studio with its bundled JDK 17 or newer
 - Android SDK Platform 37
 
-The app compiles against API 37 while targeting the stable Android 16 behavior level (API 36). Its minimum supported version is API 28.
+The app compiles against API 37 while targeting the stable Android 16 behavior level (API 36). Its minimum supported version is API 30.
 
 ## Build and verify
 

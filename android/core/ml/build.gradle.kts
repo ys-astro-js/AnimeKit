@@ -89,7 +89,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 28
+        minSdk = 30
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         modelContracts.forEach { contract ->
             val prefix = "ML_${contract.runtimeName}"

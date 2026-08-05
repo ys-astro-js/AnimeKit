@@ -10,17 +10,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,11 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
@@ -81,10 +84,12 @@ fun UnresolvedScreen(
 fun UnresolvedClusterScreen(
     group: UnresolvedGroupSummary?,
     onNavigateBack: () -> Unit,
-    onAssign: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isSelecting by rememberSaveable { mutableStateOf(false) }
+    var selectedHeadIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+
     AnimeKitScreen(
         title = stringResource(R.string.unresolved_title),
         testTag = "unresolved-cluster",
@@ -92,11 +97,14 @@ fun UnresolvedClusterScreen(
         navigationAction = AnimeKitNavigationAction.Back,
         onNavigateBack = onNavigateBack,
         actions = {
-            FilledTonalButton(
-                onClick = { group?.id?.let(onAssign) },
-                enabled = group != null,
+            TextButton(
+                onClick = {
+                    isSelecting = !isSelecting
+                    if (!isSelecting) selectedHeadIds = emptyList()
+                },
+                enabled = group?.members?.isNotEmpty() == true,
             ) {
-                Text(stringResource(R.string.assign_character))
+                Text(stringResource(R.string.select_photos))
             }
         },
     ) { padding ->
@@ -110,18 +118,49 @@ fun UnresolvedClusterScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(group?.members.orEmpty(), key = { head -> head.id }) { head ->
-                PhotoThumbnail(
-                    photo = head.photo,
-                    onAvailabilityChanged = { availability ->
-                        onPhotoAvailabilityChanged(head.photo.id, availability)
-                    },
+                val isSelected = head.id in selectedHeadIds
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop,
-                    cropBounds = head.bounds,
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(
+                            if (isSelecting) {
+                                Modifier.toggleable(
+                                    value = isSelected,
+                                    role = Role.Checkbox,
+                                    onValueChange = { selected ->
+                                        selectedHeadIds = if (selected) {
+                                            selectedHeadIds + head.id
+                                        } else {
+                                            selectedHeadIds - head.id
+                                        }
+                                    },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    PhotoThumbnail(
+                        photo = head.photo,
+                        onAvailabilityChanged = { availability ->
+                            onPhotoAvailabilityChanged(head.photo.id, availability)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        cropBounds = head.bounds,
+                    )
+                    if (isSelecting) {
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = null,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -249,15 +288,13 @@ private fun UnresolvedGroupCard(
                     .aspectRatio(1f),
                 cropBounds = group.representative.bounds,
             )
-            Text(
-                text = group.members.size.toString(),
+            Badge(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp),
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge,
-            )
+            ) {
+                Text(group.members.size.toString())
+            }
         }
     }
 }

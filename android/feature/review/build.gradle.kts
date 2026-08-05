@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.stratocanvas.animekit.feature.review"
     compileSdk = 37
-    defaultConfig { minSdk = 28 }
+    defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

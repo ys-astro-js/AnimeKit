@@ -7,7 +7,7 @@ android {
     namespace = "com.stratocanvas.animekit.core.media"
     compileSdk = 37
 
-    defaultConfig { minSdk = 28 }
+    defaultConfig { minSdk = 30 }
     buildFeatures { compose = true }
 
     compileOptions {

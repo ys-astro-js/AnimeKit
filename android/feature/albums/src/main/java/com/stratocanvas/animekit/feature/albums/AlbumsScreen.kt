@@ -1,7 +1,5 @@
 package com.stratocanvas.animekit.feature.albums
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +15,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,16 +33,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
@@ -57,6 +51,7 @@ import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.media.MediaLibraryStatus
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +69,6 @@ fun AlbumsScreen(
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
-    onCancelAnalysis: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val messageText = when (val message = uiState.message) {
@@ -108,16 +102,14 @@ fun AlbumsScreen(
         testTag = "albums",
         modifier = modifier,
         topAppBarSize = AnimeKitTopAppBarSize.Large,
-        navigationIcon = {
+        actions = {
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     painter = painterResource(DesignSystemR.drawable.material_symbol_settings_24),
                     contentDescription = stringResource(R.string.open_settings),
                 )
             }
-        },
-        actions = {
-            IconButton(onClick = onAddPhotos) {
+            FilledIconButton(onClick = onAddPhotos) {
                 Icon(
                     painter = painterResource(DesignSystemR.drawable.material_symbol_add_24),
                     contentDescription = stringResource(R.string.add_photos),
@@ -130,7 +122,6 @@ fun AlbumsScreen(
                     AnalysisStatusToolbar(
                         run = run,
                         onOpen = onOpenAnalysisStatus,
-                        onCancel = onCancelAnalysis,
                         onDismiss = onDismissAnalysisToolbar,
                     )
                 }
@@ -277,15 +268,11 @@ private fun PhotoPermissionRow(
     } else {
         stringResource(R.string.allow_photo_access)
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        TextButton(
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(text = action, style = MaterialTheme.typography.bodyLarge)
-        }
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(text = action)
     }
 }
 
@@ -301,9 +288,6 @@ private fun ReviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
     ) {
         Row(
             modifier = Modifier
@@ -363,50 +347,38 @@ private fun CharacterAlbumCard(
     onClick: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
+    Card(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(onClick = onClick)
             .semantics { contentDescription = character.name }
             .testTag("character-card-${character.id}"),
     ) {
-        character.representativePhoto?.let { photo ->
-            PhotoThumbnail(
-                photo = photo,
-                onAvailabilityChanged = { availability ->
-                    onPhotoAvailabilityChanged(photo.id, availability)
-                },
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                cropBounds = character.representativeHeadBounds,
+        Column(modifier = Modifier.fillMaxSize()) {
+            character.representativePhoto?.let { photo ->
+                PhotoThumbnail(
+                    photo = photo,
+                    onAvailabilityChanged = { availability ->
+                        onPhotoAvailabilityChanged(photo.id, availability)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentScale = ContentScale.Crop,
+                    cropBounds = character.representativeHeadBounds,
+                )
+            } ?: Spacer(Modifier.weight(1f))
+            Text(
+                text = character.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
-                    ),
-                ),
-        )
-        Text(
-            text = character.name,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium,
-        )
     }
 }
 
@@ -414,7 +386,6 @@ private fun CharacterAlbumCard(
 private fun AnalysisStatusToolbar(
     run: AnalysisRun,
     onOpen: () -> Unit,
-    onCancel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     HorizontalFloatingToolbar(
@@ -422,28 +393,30 @@ private fun AnalysisStatusToolbar(
         modifier = Modifier.testTag("analysis-toolbar"),
     ) {
         TextButton(onClick = onOpen) {
-            if (run.state in ACTIVE_ANALYSIS_STATES) {
-                CircularProgressIndicator(
-                    progress = { run.progressFraction },
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
+            when {
+                run.state == AnalysisRunState.Completed -> Icon(
+                    painter = painterResource(
+                        DesignSystemR.drawable.material_symbol_check_circle_filled_24,
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .testTag("analysis-completed-icon"),
                 )
+                run.state in ACTIVE_ANALYSIS_STATES -> CircularWavyProgressIndicator(
+                    progress = { run.progressFraction },
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            if (run.state == AnalysisRunState.Completed || run.state in ACTIVE_ANALYSIS_STATES) {
                 Spacer(Modifier.size(10.dp))
             }
             Text(analysisStatusTitle(run.state))
-            if (run.state == AnalysisRunState.Running || run.state == AnalysisRunState.Retrying) {
+            if (run.state in ACTIVE_ANALYSIS_STATES || run.state == AnalysisRunState.Completed) {
                 Text(
-                    text = "  ${run.processedPhotos}/${run.totalPhotos}",
+                    text = "  ${analysisToolbarProgress(run)}",
                     style = MaterialTheme.typography.labelLarge,
                 )
-            }
-        }
-        if (run.isActive) {
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.testTag("analysis-cancel"),
-            ) {
-                Text(stringResource(R.string.cancel_analysis))
             }
         }
         IconButton(onClick = onDismiss) {
@@ -453,6 +426,13 @@ private fun AnalysisStatusToolbar(
             )
         }
     }
+}
+
+@Composable
+private fun analysisToolbarProgress(run: AnalysisRun): String = if (run.totalPhotos > 0) {
+    stringResource(R.string.analysis_percentage, (run.progressFraction * 100).roundToInt())
+} else {
+    stringResource(R.string.analysis_preparing)
 }
 
 @Composable
