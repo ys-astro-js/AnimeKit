@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,8 +53,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
+import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
@@ -188,11 +191,15 @@ fun UnresolvedScreen(
             ReviewEmptyState(uiState.emptyState, Modifier.fillMaxSize().padding(padding))
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(132.dp),
+                columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(
+                    AnimeKitMediaGridDefaults.AlbumColumnSpacing,
+                ),
+                verticalArrangement = Arrangement.spacedBy(
+                    AnimeKitMediaGridDefaults.AlbumRowSpacing,
+                ),
             ) {
                 items(uiState.groups, key = UnresolvedGroupSummary::id) { group ->
                     UnresolvedGroupCard(
@@ -253,6 +260,7 @@ fun UnresolvedClusterScreen(
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onNoticeShown: () -> Unit,
     modifier: Modifier = Modifier,
+    containerTransformGroupId: String? = uiState.activeGroup?.id,
 ) {
     val group = uiState.activeGroup
     var isSelecting by rememberSaveable { mutableStateOf(false) }
@@ -296,7 +304,12 @@ fun UnresolvedClusterScreen(
     AnimeKitScreen(
         title = group?.recommendedCharacterName ?: stringResource(R.string.unresolved_title),
         testTag = "unresolved-cluster",
-        modifier = modifier,
+        modifier = containerTransformGroupId?.let { groupId ->
+            modifier.animeKitContainerTransform(
+                key = "unresolved-cluster-$groupId",
+                state = AnimeKitContainerTransformState.Expanded,
+            )
+        } ?: modifier,
         navigationAction = if (isSelecting) {
             AnimeKitNavigationAction.None
         } else {
@@ -432,15 +445,15 @@ fun UnresolvedClusterScreen(
         snackbarHostState = snackbarHostState,
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
+            columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
+            horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
+            verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {
             items(group?.members.orEmpty(), key = { head -> head.id }) { head ->
                 val isSelected = head.id in selectedHeadIds
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
@@ -783,7 +796,12 @@ private fun UnresolvedGroupCard(
     onToggle: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
-    val modifier = Modifier.testTag("unresolved-group-${group.id}")
+    val modifier = Modifier
+        .animeKitContainerTransform(
+            key = "unresolved-cluster-${group.id}",
+            state = AnimeKitContainerTransformState.Collapsed,
+        )
+        .testTag("unresolved-group-${group.id}")
     if (isSelecting) {
         Card(
             modifier = modifier.toggleable(
@@ -791,11 +809,16 @@ private fun UnresolvedGroupCard(
                 role = Role.Checkbox,
                 onValueChange = { onToggle() },
             ),
+            shape = AnimeKitMediaGridDefaults.AlbumItemShape,
         ) {
             UnresolvedGroupCardContent(group, true, isSelected, onPhotoAvailabilityChanged)
         }
     } else {
-        Card(onClick = onOpen, modifier = modifier) {
+        Card(
+            onClick = onOpen,
+            modifier = modifier,
+            shape = AnimeKitMediaGridDefaults.AlbumItemShape,
+        ) {
             UnresolvedGroupCardContent(group, false, false, onPhotoAvailabilityChanged)
         }
     }
@@ -817,9 +840,17 @@ private fun UnresolvedGroupCardContent(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
             cropBounds = group.representative.bounds,
         )
-        Badge(modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-            Text(group.members.size.toString())
-        }
+        val hasSuggestedCharacter =
+            group.recommendedCharacterName != null && group.matchPercentage != null
+        AnimeKitMediaMetadataOverlay(
+            title = group.recommendedCharacterName.takeIf { hasSuggestedCharacter },
+            trailingText = if (hasSuggestedCharacter) {
+                "${group.matchPercentage}%"
+            } else {
+                group.members.size.toString()
+            },
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
         if (isSelecting) {
             Checkbox(
                 checked = isSelected,

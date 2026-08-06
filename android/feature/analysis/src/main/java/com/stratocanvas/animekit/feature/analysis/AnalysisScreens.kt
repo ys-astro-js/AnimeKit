@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.stratocanvas.animekit.feature.analysis
 
 import androidx.compose.foundation.layout.Arrangement
@@ -8,17 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Checkbox
@@ -27,6 +26,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +43,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformScale
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
@@ -133,17 +139,22 @@ fun AnalysisStatusScreen(
                     modifier = Modifier.padding(top = 24.dp, bottom = 12.dp),
                     style = MaterialTheme.typography.titleLarge,
                 )
-                LazyRow(
+                HorizontalUncontainedCarousel(
+                    state = rememberCarouselState { unresolvedGroups.size },
+                    itemWidth = 104.dp,
+                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                    itemSpacing = 12.dp,
                     contentPadding = PaddingValues(end = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(unresolvedGroups, key = UnresolvedGroupSummary::id) { group ->
-                        AnalysisUnresolvedCard(
-                            group = group,
-                            onOpen = onOpenUnresolvedGroup,
-                            onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
-                        )
-                    }
+                ) { index ->
+                    val group = unresolvedGroups[index]
+                    AnalysisUnresolvedCard(
+                        group = group,
+                        onOpen = onOpenUnresolvedGroup,
+                        onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .maskClip(AnimeKitMediaGridDefaults.AlbumItemShape),
+                    )
                 }
             }
         }
@@ -178,23 +189,24 @@ private fun AnalysisCharacterResults(
             .testTag("analysis-character-${character.id}"),
         style = MaterialTheme.typography.titleLarge,
     )
-    LazyRow(
+    HorizontalUncontainedCarousel(
+        state = rememberCarouselState { character.heads.size },
+        itemWidth = 104.dp,
+        modifier = Modifier.fillMaxWidth().height(104.dp),
+        itemSpacing = 12.dp,
         contentPadding = PaddingValues(end = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(character.heads, key = { head -> head.id }) { head ->
-            PhotoThumbnail(
-                photo = head.photo,
-                onAvailabilityChanged = { availability ->
-                    onPhotoAvailabilityChanged(head.photo.id, availability)
-                },
-                modifier = Modifier
-                    .width(132.dp)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(16.dp)),
-                cropBounds = head.bounds,
-            )
-        }
+    ) { index ->
+        val head = character.heads[index]
+        PhotoThumbnail(
+            photo = head.photo,
+            onAvailabilityChanged = { availability ->
+                onPhotoAvailabilityChanged(head.photo.id, availability)
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .maskClip(AnimeKitMediaGridDefaults.AlbumItemShape),
+            cropBounds = head.bounds,
+        )
     }
 }
 
@@ -222,7 +234,13 @@ fun AnalysisUnresolvedClusterScreen(
     AnimeKitScreen(
         title = stringResource(R.string.unresolved_cluster_title),
         testTag = "analysis-unresolved-cluster",
-        modifier = modifier,
+        modifier = group?.let {
+            modifier.animeKitContainerTransform(
+                key = "analysis-unresolved-cluster-${it.id}",
+                state = AnimeKitContainerTransformState.Expanded,
+                scale = AnimeKitContainerTransformScale.PartialScreen,
+            )
+        } ?: modifier,
         navigationAction = AnimeKitNavigationAction.Back,
         onNavigateBack = onNavigateBack,
         actions = {
@@ -238,13 +256,13 @@ fun AnalysisUnresolvedClusterScreen(
         },
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
+            columns = GridCells.Fixed(3),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
+            horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
+            verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {
             items(group?.members.orEmpty(), key = { head -> head.id }) { head ->
                 val isSelected = head.id in selectedHeadIds
@@ -252,7 +270,6 @@ fun AnalysisUnresolvedClusterScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
@@ -299,13 +316,18 @@ private fun AnalysisUnresolvedCard(
     group: UnresolvedGroupSummary,
     onOpen: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Card(
         onClick = { onOpen(group.id) },
-        modifier = Modifier
-            .width(132.dp)
-            .aspectRatio(1f)
+        modifier = modifier
+            .animeKitContainerTransform(
+                key = "analysis-unresolved-cluster-${group.id}",
+                state = AnimeKitContainerTransformState.Collapsed,
+                scale = AnimeKitContainerTransformScale.PartialScreen,
+            )
             .testTag("analysis-unresolved-${group.id}"),
+        shape = AnimeKitMediaGridDefaults.AlbumItemShape,
     ) {
         Box(Modifier.fillMaxSize()) {
             PhotoThumbnail(
@@ -316,13 +338,17 @@ private fun AnalysisUnresolvedCard(
                 modifier = Modifier.fillMaxSize(),
                 cropBounds = group.representative.bounds,
             )
-            Badge(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp),
-            ) {
-                Text(group.members.size.toString())
-            }
+            val hasSuggestedCharacter =
+                group.recommendedCharacterName != null && group.matchPercentage != null
+            AnimeKitMediaMetadataOverlay(
+                title = group.recommendedCharacterName.takeIf { hasSuggestedCharacter },
+                trailingText = if (hasSuggestedCharacter) {
+                    "${group.matchPercentage}%"
+                } else {
+                    group.members.size.toString()
+                },
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
         }
     }
 }

@@ -39,10 +39,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
+import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
@@ -166,8 +169,10 @@ private fun AlbumsGrid(
         columns = GridCells.Adaptive(150.dp),
         modifier = modifier,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            AnimeKitMediaGridDefaults.AlbumColumnSpacing,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.AlbumRowSpacing),
     ) {
         if (uiState.permission != PhotoLibraryAccess.Full) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -352,10 +357,15 @@ private fun CharacterAlbumCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(180.dp)
+            .animeKitContainerTransform(
+                key = "character-album-${character.id}",
+                state = AnimeKitContainerTransformState.Collapsed,
+            )
             .semantics { contentDescription = character.name }
             .testTag("character-card-${character.id}"),
+        shape = AnimeKitMediaGridDefaults.AlbumItemShape,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             character.representativePhoto?.let { photo ->
                 PhotoThumbnail(
                     photo = photo,
@@ -363,20 +373,15 @@ private fun CharacterAlbumCard(
                         onPhotoAvailabilityChanged(photo.id, availability)
                     },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     cropBounds = character.representativeHeadBounds,
                 )
-            } ?: Spacer(Modifier.weight(1f))
-            Text(
-                text = character.name,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
+            }
+            AnimeKitMediaMetadataOverlay(
+                title = character.name,
+                trailingText = null,
+                modifier = Modifier.align(Alignment.BottomStart),
             )
         }
     }

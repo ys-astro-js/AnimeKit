@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -37,15 +36,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -104,6 +105,7 @@ fun CharacterDetailScreen(
     onNoticeShown: () -> Unit,
     modifier: Modifier = Modifier,
     organizationCompletionId: Long = 0,
+    containerTransformCharacterId: Long? = uiState.character?.id,
 ) {
     val character = uiState.character
     val photos = character?.photos.orEmpty()
@@ -197,7 +199,12 @@ fun CharacterDetailScreen(
             }
         },
         onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
-        modifier = modifier,
+        modifier = containerTransformCharacterId?.let { characterId ->
+            modifier.animeKitContainerTransform(
+                key = "character-album-$characterId",
+                state = AnimeKitContainerTransformState.Expanded,
+            )
+        } ?: modifier,
     )
 
     if (isRenameDialogVisible) {
@@ -409,13 +416,13 @@ private fun CharacterDetailContent(
         snackbarHostState = snackbarHostState,
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp),
+            columns = GridCells.Fixed(3),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
+            horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
+            verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {
             character?.representativePhoto?.let { representative ->
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -428,13 +435,13 @@ private fun CharacterDetailContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1.5f)
-                                .clip(RoundedCornerShape(24.dp))
                                 .testTag("character-hero"),
                             contentScale = ContentScale.Crop,
                             cropBounds = character.representativeHeadBounds,
                         )
                         Text(
                             text = character.name,
+                            modifier = Modifier.padding(horizontal = 16.dp),
                             style = MaterialTheme.typography.headlineMedium,
                         )
                     }
@@ -442,7 +449,7 @@ private fun CharacterDetailContent(
             }
             items(photos, key = PhotoAsset::id) { photo ->
                 val isSelected = photo.id in selectedPhotoIds
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)

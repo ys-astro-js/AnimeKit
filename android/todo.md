@@ -49,7 +49,9 @@
 - [x] M3 표준에 맞게 root top app bar의 navigation slot을 비우고 설정·사진 추가를 trailing action으로 배치한다.
 - [x] 사진 접근 action과 캐릭터 앨범 tile을 각각 기본 color·shape를 사용하는 표준 `Button`, clickable `Card`로 구현한다.
 - [x] 사진 추가 action은 prominent hierarchy에 맞는 기본 `FilledIconButton`을 사용하고, 분석 중 상태는 기본 token의 `CircularWavyProgressIndicator`로 표시하며 iOS에 없는 취소 action은 노출하지 않는다.
-- [x] Navigation3의 단순 700ms cross-fade 대신 M3 Shared Axis X forward/backward 패턴을 공식 token과 Compose animation API로 적용하고, project 전용 sheet state를 제거한다.
+- [x] Navigation3의 단순 700ms cross-fade 대신 일반 계층 이동에는 M3 Shared Axis X를 적용한다. 앨범·클러스터 상세 진입/복귀는 M3 Expressive motion scheme과 shape morph를 사용하는 Compose container transform으로 구성하고, OverlayScene인 사진 정리 sheet는 내부 shared-transition scope에서 전환한다.
+- [x] 앨범·클러스터 grid의 간격·모서리·metadata overlay를 iOS와 맞추고 사진 grid를 3열·2dp 간격의 사각 thumbnail로 구성한다.
+- [x] 사진 정리와 중복 사진의 수평 결과 탐색을 Material 3 Carousel 컴포넌트로 구성한다.
 - [x] 종료 조건: Phase 5의 모바일 portrait UI 상태와 callback/navigation 계약 테스트가 통과한다. 전체 분석 E2E는 이번 Phase 완료 조건에서 제외한다.
 
 ### Phase 6 — 캐릭터·미분류 검토 흐름

@@ -24,6 +24,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.togetherWith
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -37,6 +42,8 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import com.stratocanvas.animekit.core.designsystem.AnimeKitSharedTransitionProvider
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
@@ -225,6 +232,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 private const val PHOTO_ACCESS_REQUEST_PREFERENCES = "photo-access-requests"
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun AnimeKitNavigation(
     initialBackStack: List<AnimeKitRoute>,
@@ -249,40 +257,52 @@ internal fun AnimeKitNavigation(
     val currentAlbumsUiState = rememberUpdatedState(albumsUiState)
     var organizationCompletionId by rememberSaveable { mutableLongStateOf(0L) }
 
-    NavDisplay(
-        backStack = backStack,
-        onBack = { backStack.popRoute() },
-        entryDecorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator(),
-            rememberViewModelStoreNavEntryDecorator(),
-        ),
-        sceneStrategies = listOf(bottomSheetSceneStrategy),
-        transitionSpec = materialNavigationTransitions.forward,
-        popTransitionSpec = materialNavigationTransitions.backward,
-        entryProvider = { key ->
-            animeKitEntry(
-                key = key,
-                onBack = { backStack.popRoute() },
-                onNavigate = { route -> backStack.add(route) },
-                onOrganizationCompleted = {
-                    organizationCompletionId += 1
-                    backStack.closeOrganizationModals()
-                },
-                organizationCompletionId = organizationCompletionId,
-                albumsUiState = currentAlbumsUiState,
-                destinationViewModelFactories = destinationViewModelFactories,
-                onAddPhotos = onAddPhotos,
-                onRequestPhotoAccess = onRequestPhotoAccess,
-                onRetryMediaSync = onRetryMediaSync,
-                onDismissAnalysisToolbar = onDismissAnalysisToolbar,
-                onAssignUnresolvedGroup = onAssignUnresolvedGroup,
-                onCreateCharacter = onCreateCharacter,
-                onMergeDuplicateGroup = onMergeDuplicateGroup,
-                onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
-                onMessageShown = onMessageShown,
-            )
-        },
-    )
+    SharedTransitionLayout {
+        val sharedTransitionScope = this@SharedTransitionLayout
+        NavDisplay(
+            backStack = backStack,
+            onBack = { backStack.popRoute() },
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(),
+            ),
+            sceneStrategies = listOf(bottomSheetSceneStrategy),
+            sharedTransitionScope = sharedTransitionScope,
+            transitionSpec = materialNavigationTransitions.forward,
+            popTransitionSpec = materialNavigationTransitions.backward,
+            entryProvider = { key ->
+                val entry = animeKitEntry(
+                    key = key,
+                    onBack = { backStack.popRoute() },
+                    onNavigate = { route -> backStack.add(route) },
+                    onOrganizationCompleted = {
+                        organizationCompletionId += 1
+                        backStack.closeOrganizationModals()
+                    },
+                    organizationCompletionId = organizationCompletionId,
+                    albumsUiState = currentAlbumsUiState,
+                    destinationViewModelFactories = destinationViewModelFactories,
+                    onAddPhotos = onAddPhotos,
+                    onRequestPhotoAccess = onRequestPhotoAccess,
+                    onRetryMediaSync = onRetryMediaSync,
+                    onDismissAnalysisToolbar = onDismissAnalysisToolbar,
+                    onAssignUnresolvedGroup = onAssignUnresolvedGroup,
+                    onCreateCharacter = onCreateCharacter,
+                    onMergeDuplicateGroup = onMergeDuplicateGroup,
+                    onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+                    onMessageShown = onMessageShown,
+                )
+                NavEntry(navEntry = entry) {
+                    AnimeKitSharedTransitionProvider(
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = LocalNavAnimatedContentScope.current,
+                    ) {
+                        entry.Content()
+                    }
+                }
+            },
+        )
+    }
 }
 
 private fun animeKitEntry(
@@ -357,7 +377,7 @@ private fun animeKitEntry(
         )
     }
 
-    is UnresolvedClusterRoute -> NavEntry(key) {
+    is UnresolvedClusterRoute -> containerTransformEntry(key) {
         val reviewViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<ReviewViewModel>(
                 factory = factories.review(key.anchorHeadIds.toSet()),
@@ -375,6 +395,7 @@ private fun animeKitEntry(
         UnresolvedClusterScreen(
             uiState = state,
             hasCharacters = albumsUiState.value.overview.characters.isNotEmpty(),
+            containerTransformGroupId = key.sourceGroupId,
             onNavigateBack = onBack,
             onOpenAssignment = { headIds ->
                 onNavigate(
@@ -411,7 +432,7 @@ private fun animeKitEntry(
         )
     }
 
-    is CharacterDetailRoute -> NavEntry(key) {
+    is CharacterDetailRoute -> containerTransformEntry(key) {
         val detailViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<CharacterDetailViewModel>(factory = factories.characterDetail(key.characterId))
         }
@@ -422,6 +443,7 @@ private fun animeKitEntry(
             )
         CharacterDetailScreen(
             uiState = state,
+            containerTransformCharacterId = key.characterId,
             onNavigateBack = onBack,
             onRename = { name -> detailViewModel?.rename(name) },
             onDeleteCharacter = { detailViewModel?.deleteCharacter() },
@@ -444,7 +466,7 @@ private fun animeKitEntry(
         SettingsScreen()
     }
 
-    AnalysisStatusRoute -> bottomSheetEntry(key) {
+    AnalysisStatusRoute -> bottomSheetEntry(key, stackId = ANALYSIS_STATUS_SHEET_STACK) {
         AnalysisStatusScreen(
             run = albumsUiState.value.analysisRun,
             currentPhoto = albumsUiState.value.currentPhoto,
@@ -457,7 +479,10 @@ private fun animeKitEntry(
         )
     }
 
-    is AnalysisUnresolvedClusterRoute -> NavEntry(key) {
+    is AnalysisUnresolvedClusterRoute -> bottomSheetEntry(
+        key,
+        stackId = ANALYSIS_STATUS_SHEET_STACK,
+    ) {
         AnalysisUnresolvedClusterScreen(
             group = albumsUiState.value.analysisUnresolvedGroups
                 .firstOrNull { it.id == key.clusterId },
@@ -543,10 +568,31 @@ private fun animeKitEntry(
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 private fun bottomSheetEntry(
     key: NavKey,
+    stackId: String? = null,
     content: @Composable () -> Unit,
 ): NavEntry<NavKey> = NavEntry(
     key = key,
-    metadata = BottomSheetSceneStrategy.bottomSheet(),
+    metadata = BottomSheetSceneStrategy.bottomSheet(stackId = stackId),
+) {
+    content()
+}
+
+private const val ANALYSIS_STATUS_SHEET_STACK = "analysis-status"
+
+private fun containerTransformEntry(
+    key: NavKey,
+    content: @Composable () -> Unit,
+): NavEntry<NavKey> = NavEntry(
+    key = key,
+    metadata = NavDisplay.transitionSpec {
+        (
+            EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished
+            ).apply { targetContentZIndex = 1f } using null
+    } + NavDisplay.popTransitionSpec {
+        (
+            EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished
+            ).apply { targetContentZIndex = 1f } using null
+    },
 ) {
     content()
 }

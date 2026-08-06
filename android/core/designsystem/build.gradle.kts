@@ -24,6 +24,7 @@ android {
 
 dependencies {
     api(platform(libs.compose.bom))
+    api(libs.compose.animation)
     api(libs.compose.ui)
     api(libs.compose.foundation.layout)
     api(libs.material3)
