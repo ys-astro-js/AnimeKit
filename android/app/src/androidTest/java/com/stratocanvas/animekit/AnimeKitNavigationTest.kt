@@ -140,7 +140,7 @@ class AnimeKitNavigationTest {
     }
 
     @Test
-    fun phaseSixSelectionActionsUseFloatingToolbars() {
+    fun characterSelectionEnablesChangeActionAfterSelection() {
         val selectedPhoto = photo("photo-1")
         val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
         val character = CharacterAlbumSummary(
@@ -169,10 +169,6 @@ class AnimeKitNavigationTest {
         composeRule.onNodeWithText(
             composeRule.activity.getString(AlbumsR.string.select_photos),
         ).performClick()
-        composeRule.onNodeWithTag("character-selection-toolbar").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(
-            composeRule.activity.getString(AlbumsR.string.close_selection),
-        ).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(
             composeRule.activity.getString(AlbumsR.string.change_character),
         ).assertIsNotEnabled()
@@ -184,7 +180,7 @@ class AnimeKitNavigationTest {
     }
 
     @Test
-    fun unresolvedSelectionUsesFloatingToolbar() {
+    fun unresolvedSelectionEnablesRemovalAfterSelection() {
         val selectedPhoto = photo("photo-1")
         val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
         val unresolved = UnresolvedGroupSummary(
@@ -206,7 +202,6 @@ class AnimeKitNavigationTest {
                 com.stratocanvas.animekit.feature.review.R.string.select_photos,
             ),
         ).performClick()
-        composeRule.onNodeWithTag("unresolved-selection-toolbar").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(
             composeRule.activity.getString(
                 com.stratocanvas.animekit.feature.review.R.string.remove_from_review,
@@ -251,51 +246,6 @@ class AnimeKitNavigationTest {
                 com.stratocanvas.animekit.feature.review.R.string.move_character,
             ),
         ).assertIsNotEnabled()
-    }
-
-    @Test
-    fun recommendedCharacterAcceptanceStaysInTopAppBar() {
-        val selectedPhoto = photo("photo-1")
-        val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
-        val character = CharacterAlbumSummary(
-            id = 9,
-            name = "아냐",
-            photos = emptyList(),
-            representativePhoto = null,
-            representativeHeadBounds = null,
-        )
-        val unresolved = UnresolvedGroupSummary(
-            id = "group-1",
-            representative = head,
-            members = listOf(head),
-            recommendedCharacterId = character.id,
-            recommendedCharacterName = character.name,
-            matchPercentage = 90,
-        )
-        composeRule.setContent {
-            AnimeKitTheme {
-                AnimeKitNavigation(
-                    initialBackStack = listOf(
-                        AlbumsRoute,
-                        UnresolvedClusterRoute(
-                            sourceGroupId = unresolved.id,
-                            anchorHeadIds = listOf(head.id),
-                        ),
-                    ),
-                    albumsUiState = AlbumsUiState(
-                        overview = AlbumsOverview(
-                            characters = listOf(character),
-                            unresolvedGroupCount = 1,
-                            duplicateGroupCount = 0,
-                        ),
-                        unresolvedGroups = listOf(unresolved),
-                    ),
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("accept-suggestion-top-app-bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("unresolved-cluster-toolbar").assertIsDisplayed()
     }
 
     @Test

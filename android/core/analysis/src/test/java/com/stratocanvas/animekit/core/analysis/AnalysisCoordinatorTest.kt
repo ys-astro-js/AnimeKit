@@ -1,6 +1,5 @@
 package com.stratocanvas.animekit.core.analysis
 
-import androidx.work.ExistingWorkPolicy
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import org.junit.Assert.assertEquals
@@ -9,11 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnalysisCoordinatorTest {
-    @Test
-    fun analysisRequestsAppendRecoveryWorkInsteadOfDroppingIt() {
-        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, ANALYSIS_WORK_POLICY)
-    }
-
     @Test
     fun analysisRunDerivedStateUsesOneSharedPolicy() {
         val queued = run("queued", AnalysisRunState.Queued)

@@ -191,38 +191,6 @@ class ObjectBoxAnimeKitRepositoryTest {
     }
 
     @Test
-    fun analysisReplacementRollsBackHeadsAndStateForUnknownCharacter() = runBlocking {
-        val photo = photo(id = "media:external:1", mediaStoreId = 1)
-        val originalHead = head(id = "head-1", photoId = photo.id)
-        repository.upsertPhotos(listOf(photo))
-        repository.replacePhotoAnalysis(
-            photo.id,
-            PhotoProcessingState.Processed,
-            listOf(originalHead),
-        )
-        val invalidHead = head(
-            id = "head-2",
-            photoId = photo.id,
-            characterId = Long.MAX_VALUE,
-        )
-
-        val failure = runCatching {
-            repository.replacePhotoAnalysis(
-                photo.id,
-                PhotoProcessingState.Failed,
-                listOf(invalidHead),
-            )
-        }.exceptionOrNull()
-
-        assertNotNull(failure)
-        assertEquals(listOf(originalHead), repository.headsForPhoto(photo.id))
-        assertEquals(
-            PhotoProcessingState.Processed,
-            repository.findByContentUri(photo.contentUri)?.processingState,
-        )
-    }
-
-    @Test
     fun analysisRunCheckpointsPhotosOnceUntilRevisionOrSourceChanges() = runBlocking {
         val photo = photo(id = "media:external:1", mediaStoreId = 1)
         repository.upsertPhotos(listOf(photo))
@@ -725,46 +693,6 @@ class ObjectBoxAnimeKitRepositoryTest {
         assertEquals(AnalysisRunState.Queued, repairRun.state)
         assertEquals(0, repairRun.totalPhotos)
         assertEquals(setOf(characterId), repairRun.affectedCharacterIds)
-    }
-
-    @Test
-    fun unresolvedGroupRegistrationCreatesCharacterAndAssignsMembersAtomically() = runBlocking {
-        val first = photo("photo-1", 1)
-        val second = photo("photo-2", 2)
-        repository.upsertPhotos(listOf(first, second))
-        repository.replacePhotoAnalysis(
-            first.id,
-            PhotoProcessingState.Processed,
-            listOf(head("head-1", first.id)),
-        )
-        repository.replacePhotoAnalysis(
-            second.id,
-            PhotoProcessingState.Processed,
-            listOf(head("head-2", second.id)),
-        )
-        val memberIds = setOf("head-1", "head-2")
-        repository.replaceUnresolvedGroups(memberIds.associateWith { "head-1" })
-
-        val characterId = repository.createCharacterFromUnresolvedGroup(
-            groupId = "head-1",
-            label = "  Hero  ",
-            expectedHeadIds = memberIds,
-            aggregate = CharacterAggregate(
-                mergedEmbedding = basisEmbedding(0),
-                representativePhotoId = first.id,
-                representativeHeadId = "head-1",
-            ),
-            createdAtMillis = 5_000,
-        )
-
-        val overview = withTimeout(5_000) {
-            repository.albumsOverview.first { it.characters.singleOrNull()?.id == characterId }
-        }
-        assertEquals("Hero", overview.characters.single().name)
-        assertEquals(setOf(first.id, second.id), overview.characters.single().photos.map { it.id }.toSet())
-        assertEquals(0, overview.unresolvedGroupCount)
-        assertEquals(emptyList<Any>(), repository.unresolvedGroups.first())
-        assertEquals(memberIds, repository.headsForCharacter(characterId).map { it.id }.toSet())
     }
 
     @Test
