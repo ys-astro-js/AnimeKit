@@ -241,7 +241,7 @@ final class DomainModelTests: XCTestCase {
 
     func testConstantsMatchPinnedModelContract() {
         XCTAssertEqual(AppConstants.embeddingDimensions, 768)
-        XCTAssertEqual(AppConstants.detectorConfidence, 0.368)
+        XCTAssertEqual(AppConstants.detectorConfidence, 0.365)
         XCTAssertEqual(AppConstants.ccipThreshold, 0.1784751, accuracy: 0.000001)
         XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.1836454, accuracy: 0.000001)
         XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)

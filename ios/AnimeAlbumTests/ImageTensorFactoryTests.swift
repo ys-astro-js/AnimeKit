@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import UIKit
 import XCTest
 @testable import AnimeKit
@@ -66,33 +67,28 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(rendered, [114, 114, 114, 255])
     }
 
-    func testYOLOProductionTensorKeepsRGBAChannelOrderAndTransform() throws {
+    func testYOLOPixelBufferKeepsBGRAChannelOrderAndTransform() throws {
         let rgba: [UInt8] = [
             255, 128, 0, 255,
             0, 64, 255, 255,
         ]
         let image = makeRGBAImage(width: 2, height: 1, pixels: rgba)
-        var tensor = [Float](repeating: 0, count: 6)
 
-        let transform = try tensor.withUnsafeMutableBufferPointer { buffer in
-            try ImageTensorFactory.yoloTensor(
-                image: image,
-                size: 2,
-                into: buffer.baseAddress!
-            )
-        }
+        let prepared = try ImageTensorFactory.yoloPixelBuffer(image: image, size: 2)
+        let bytes = pixelBytes(prepared.pixelBuffer)
 
-        XCTAssertEqual(tensor[0], 1, accuracy: 0.000_001)
-        XCTAssertEqual(tensor[1], 0, accuracy: 0.000_001)
-        XCTAssertEqual(tensor[2], 128.0 / 255.0, accuracy: 0.000_001)
-        XCTAssertEqual(tensor[3], 64.0 / 255.0, accuracy: 0.000_001)
-        XCTAssertEqual(tensor[4], 0, accuracy: 0.000_001)
-        XCTAssertEqual(tensor[5], 1, accuracy: 0.000_001)
-        XCTAssertEqual(transform.scale, 1)
-        XCTAssertEqual(transform.padX, 0)
-        XCTAssertEqual(transform.padY, 0)
-        XCTAssertEqual(transform.originalWidth, 2)
-        XCTAssertEqual(transform.originalHeight, 1)
+        XCTAssertEqual(Array(bytes[0..<8]), [0, 128, 255, 255, 255, 64, 0, 255])
+        XCTAssertEqual(prepared.transform.scale, 1)
+        XCTAssertEqual(prepared.transform.padX, 0)
+        XCTAssertEqual(prepared.transform.padY, 0)
+        XCTAssertEqual(prepared.transform.originalWidth, 2)
+        XCTAssertEqual(prepared.transform.originalHeight, 1)
+    }
+
+    func testBlankYOLOPixelBufferUsesOpaqueLetterboxColor() throws {
+        let pixelBuffer = try ImageTensorFactory.blankYOLOPixelBuffer(size: 1)
+
+        XCTAssertEqual(Array(pixelBytes(pixelBuffer)[0..<4]), [114, 114, 114, 255])
     }
 
     func testCCIPProductionTensorMatchesChannelNormalization() throws {
@@ -116,6 +112,18 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(tensor[1], (128.0 / 255.0 - mean[1]) / standardDeviation[1], accuracy: 0.000_001)
         XCTAssertEqual(tensor[2], -mean[2] / standardDeviation[2], accuracy: 0.000_001)
     }
+}
+
+private func pixelBytes(_ pixelBuffer: CVPixelBuffer) -> [UInt8] {
+    CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+    let count = CVPixelBufferGetBytesPerRow(pixelBuffer) * CVPixelBufferGetHeight(pixelBuffer)
+    return Array(
+        UnsafeBufferPointer(
+            start: CVPixelBufferGetBaseAddress(pixelBuffer)!.assumingMemoryBound(to: UInt8.self),
+            count: count
+        )
+    )
 }
 
 private func makeRGBAImage(

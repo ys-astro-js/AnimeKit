@@ -8,9 +8,9 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
-    DEVELOPMENT_TEAM: ""
-    CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: 0.1.0
+    DEVELOPMENT_TEAM: 99KWDBSGCG
+    CURRENT_PROJECT_VERSION: 3
+    MARKETING_VERSION: 0.2.0
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
 targets:
   AnimeKit:
@@ -20,6 +20,7 @@ targets:
       - path: AnimeAlbum
         excludes:
           - Resources/Models/README.md
+          - Resources/Models/head_detect_v2.0_n.onnx
           - Services/PDQBridge.mm
       - path: AnimeAlbum/Services/PDQBridge.mm
         compilerFlags: "-Wno-documentation -O3"

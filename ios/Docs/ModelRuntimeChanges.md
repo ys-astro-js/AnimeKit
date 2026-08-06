@@ -6,19 +6,19 @@
 
 | 모델 | 모델 준비 | Core ML compute units | CPU EP fallback | 예상 배치 |
 | --- | --- | --- | --- | --- |
-| Head detector | ORT Basic 최적화 후 내부 FP16 변환, FP32 입출력 유지 | `CPUAndNeuralEngine` | 비활성화 | 단일 Core ML 파티션, Neural Engine |
+| Head detector | YOLO11 checkpoint를 FP16 MLProgram `.mlpackage`로 변환 | `cpuAndNeuralEngine` | 해당 없음(네이티브 Core ML) | Neural Engine 우선 |
 | CCIP feature | ORT Basic 최적화 후 내부 FP16 변환, FP32 입출력 유지 | `CPUAndGPU` | 비활성화 | 전체 feature graph, GPU |
 | CCIP metrics | 기존 FP32 모델 | `CPUAndNeuralEngine` | 비활성화 | Core ML 지원 범위에 따라 배치 |
 
-모델 변환은 `Scripts/download-models.sh`에서 재현한다. 변환 도구 버전은 `onnx==1.22.0`, `onnxconverter-common==1.16.0`, `onnxruntime==1.27.0`으로 고정했고, 결과 파일의 SHA-256도 스크립트에서 검증한다.
+모델 변환은 `Scripts/download-models.sh`에서 재현한다. Detector는 Python 3.12/3.13, PyTorch 2.7.0, torchvision 0.22.0, Ultralytics 8.4.115, coremltools 9.0, NumPy 2.3.5로 고정한다. CCIP와 Android용 detector ONNX 준비 도구는 `onnx==1.22.0`, `onnxconverter-common==1.16.0`, `onnxruntime==1.27.0`으로 고정했고, 원본 파일의 SHA-256도 스크립트에서 검증한다.
 
-## Detector 성능 저하 원인과 수정
+## YOLO11 Core ML detector
 
-첫 FP16 변환 결과에는 정적 anchor grid를 만드는 `Expand` 노드 6개가 남았다. 이 노드들은 Core ML이 받지 못해 CPU에서 실행됐고, 나머지 그래프도 Core ML 파티션 2개로 나뉘었다. 이 그래프 분할이 detector가 이전보다 느려진 직접 원인이었다.
+`deepghs/anime_head_detection`의 고정 리비전에서 `head_detect_v2.0_n_yv11/model.pt`를 받고 Ultralytics exporter와 coremltools로 FP16 MLProgram을 만든다. 변환 인자는 640x640, batch 1, `nms=False`, 16-bit quantization이다. 패키지 계약은 RGB image input `image`와 Float32 multi-array output `output0` `[1, 5, 8400]`으로 고정한다.
 
-FP16 변환 전에 ONNX Runtime의 Basic graph optimization을 실행해 정적 anchor grid를 constant-folding하도록 변경했다. 변환 스크립트는 `Expand`가 하나라도 남으면 실패하며, 최종 그래프는 CPU EP fallback을 끈 상태에서 단일 Core ML 파티션으로 실행된다.
+Swift가 기존 letterbox 좌표 복원, confidence filtering, NMS를 계속 소유한다. 따라서 Core ML NMS pipeline을 포함하지 않는다. 모델에는 `ANIME_KIT_SOURCE_REVISION`과 `ANIME_KIT_POSTPROCESSING` metadata를 기록하며, 앱은 패키지를 Xcode가 컴파일한 `.mlmodelc`로 직접 로드한다.
 
-모델 단독 warm inference는 기존 FP32 CPU 경로의 약 14.5~15.3 ms에서 최종 FP16 Neural Engine 경로의 약 2.7~3.2 ms로 줄었다. 세션 생성 비용은 약 863 ms였으며 warm inference 수치에 포함하지 않았다.
+변환 시 고정 random RGB 입력으로 PyTorch와 Core ML CPU 출력을 비교한다. 현재 변환 결과의 bbox MAE는 약 0.286 pixel, bbox 최대 오차는 약 6.35 pixel, confidence 최대 오차는 약 0.000202이며, 출력 shape과 finite 여부도 함께 검증한다. 실제 Neural Engine 배치와 처리량은 물리 기기의 Core ML Instruments track으로 확인해야 한다.
 
 ## CCIP embedding SIGSEGV 수정
 
@@ -28,13 +28,13 @@ ORT Basic 최적화 뒤 내부 연산과 weight를 FP16으로 변환하고 앱�
 
 ## 앱 처리량 회귀와 전처리 수정
 
-초당 약 50건이던 bounding-box 처리량이 약 5건으로 떨어진 주원인은 모델 실행이 아니라 Swift Debug 빌드의 픽셀 단위 NCHW 변환이었다. 클로저 기반 구현은 1장당 약 191.7 ms(약 5.2장/s)를 사용했다.
+초당 약 50건이던 bounding-box 처리량이 약 5건으로 떨어진 과거 회귀의 주원인은 모델 실행이 아니라 Swift Debug 빌드의 픽셀 단위 NCHW 변환이었다. 클로저 기반 구현은 1장당 약 191.7 ms(약 5.2장/s)를 사용했다.
 
-YOLO와 CCIP 전처리를 Accelerate/vImage의 planar float 변환으로 교체했고, 투명 이미지의 배경 초기화도 Swift 픽셀 루프 대신 `CGContext` fill로 바꿨다. 같은 집중 microbenchmark에서 NCHW 변환은 약 1.47 ms(약 680장/s), 배경 초기화는 약 13.15 ms에서 1.85 ms로 줄었다. 따라서 이 회귀를 기기 발열이나 throttling 문제로 취급하지 않는다.
+현재 YOLO11 Core ML 모델은 `CVPixelBuffer` image input을 사용하므로 Swift NCHW float 변환을 거치지 않는다. `CGContext`가 640x640 BGRA pixel buffer에 letterbox를 직접 렌더링하고 Core ML 모델의 image preprocessing이 정규화를 담당한다. CCIP 전처리는 Accelerate/vImage의 planar float 변환을 계속 사용한다.
 
 ## 수치 검증
 
-- Detector FP32 대비 최종 FP16, synthetic random input: bbox MAE 약 0.317, 최대 오차 약 12.95; confidence MAE 약 0.0000035, 최대 오차 약 0.000051
+- YOLO11 PyTorch 대비 Core ML FP16, deterministic random RGB input: bbox MAE 약 0.286, 최대 오차 약 6.35; confidence 최대 오차 약 0.000202
 - CCIP FP32 CPU 대비 FP16 GPU, 정규화 random input 5개: cosine similarity 0.99999964~0.99999988, relative L2 약 0.000849~0.00103, MAE 약 0.000456~0.000550
 - vImage 전처리: YOLO channel 최대 오차 0, CCIP normalization 최대 오차 약 1.64e-7
 
@@ -46,4 +46,4 @@ Detector bbox 오차는 synthetic input 기준이다. 배포 전에는 대표 �
 Scripts/download-models.sh
 ```
 
-현재 변경은 ONNX checker, 변환 후 hash, Core ML 실제 session 실행, CPU EP fallback 비활성 상태, Swift syntax parse, shell syntax 및 Python syntax로 확인했다. 전체 Xcode build/test는 로컬 Xcode SDK와 설치된 Simulator runtime 버전 불일치 때문에 실행하지 못했으므로, 일치하는 Xcode 환경과 실제 대상 기기에서 최종 앱 처리량 및 Instruments의 Neural Engine/GPU track을 다시 확인해야 한다.
+변환 스크립트는 source checksum, Core ML package 입출력 및 NMS metadata, PyTorch 대비 수치 오차를 확인한다. Simulator에서는 프로젝트 규칙에 따라 build만 수행하고, 실제 대상 기기에서 최종 앱 처리량과 Instruments의 Neural Engine/GPU track을 다시 확인해야 한다.

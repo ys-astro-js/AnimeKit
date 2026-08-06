@@ -17,6 +17,7 @@ ios/Pods/
 
 # Downloaded model binaries (restored by ios/Scripts/download-models.sh)
 ios/AnimeAlbum/Resources/Models/*.onnx
+ios/AnimeAlbum/Resources/Models/*.mlpackage/
 
 # Android build output and local configuration
 android/.gradle/

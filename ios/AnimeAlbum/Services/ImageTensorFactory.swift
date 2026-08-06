@@ -1,6 +1,7 @@
 @preconcurrency import onnxruntime_objc
 import Accelerate
 import CoreGraphics
+import CoreVideo
 import Foundation
 import UIKit
 
@@ -13,36 +14,45 @@ struct LetterboxTransform: Sendable {
 }
 
 enum ImageTensorFactory {
-    static func yoloTensor(
+    static func yoloPixelBuffer(
         image: UIImage,
-        size: Int,
-        into destination: UnsafeMutablePointer<Float>
-    ) throws -> LetterboxTransform {
+        size: Int
+    ) throws -> (pixelBuffer: CVPixelBuffer, transform: LetterboxTransform) {
         let cgImage = try normalizedCGImage(image)
         let originalWidth = cgImage.width, originalHeight = cgImage.height
         let scale = min(Float(size) / Float(originalWidth), Float(size) / Float(originalHeight))
         let scaledWidth = Int((Float(originalWidth) * scale).rounded())
         let scaledHeight = Int((Float(originalHeight) * scale).rounded())
         let padX = (size - scaledWidth) / 2, padY = (size - scaledHeight) / 2
-        let rgba = try renderRGBA(width: size, height: size, background: 114) { context in
-            context.interpolationQuality = .medium
-            context.draw(cgImage, in: CGRect(x: padX, y: padY, width: scaledWidth, height: scaledHeight))
-        }
-        try normalizedPlanarRGB(
-            rgba: rgba,
+        let pixelBuffer = try renderBGRAPixelBuffer(
             width: size,
             height: size,
-            maximum: [1, 1, 1, 1],
-            minimum: [0, 0, 0, 0],
-            into: destination
+            background: 114
+        ) { context in
+            context.interpolationQuality = .medium
+            context.draw(
+                cgImage,
+                in: CGRect(x: padX, y: padY, width: scaledWidth, height: scaledHeight)
+            )
+        }
+        return (
+            pixelBuffer,
+            LetterboxTransform(
+                scale: scale,
+                padX: Float(padX),
+                padY: Float(padY),
+                originalWidth: originalWidth,
+                originalHeight: originalHeight
+            )
         )
-        return LetterboxTransform(
-            scale: scale,
-            padX: Float(padX),
-            padY: Float(padY),
-            originalWidth: originalWidth,
-            originalHeight: originalHeight
-        )
+    }
+
+    static func blankYOLOPixelBuffer(size: Int) throws -> CVPixelBuffer {
+        try renderBGRAPixelBuffer(
+            width: size,
+            height: size,
+            background: 114
+        ) { _ in }
     }
 
     static func ccipTensor(
@@ -116,6 +126,52 @@ enum ImageTensorFactory {
         // the saved/displayed bounding box remains in the original coordinate space.
         draw(context)
         return pixels
+    }
+
+    private static func renderBGRAPixelBuffer(
+        width: Int,
+        height: Int,
+        background: UInt8,
+        draw: (CGContext) -> Void
+    ) throws -> CVPixelBuffer {
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+        ]
+        var optionalPixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            width,
+            height,
+            kCVPixelFormatType_32BGRA,
+            attributes as CFDictionary,
+            &optionalPixelBuffer
+        )
+        guard status == kCVReturnSuccess, let pixelBuffer = optionalPixelBuffer else {
+            throw AnalysisError.imageUnavailable
+        }
+
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
+              ) else {
+            throw AnalysisError.imageUnavailable
+        }
+        let component = CGFloat(background) / 255
+        context.setFillColor(red: component, green: component, blue: component, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        draw(context)
+        return pixelBuffer
     }
 
     private static func normalizedPlanarRGB(

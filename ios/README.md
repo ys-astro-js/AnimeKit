@@ -5,7 +5,7 @@ An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embe
 ## Implemented flow
 
 - Explicit selection for existing photos, plus a persisted cursor that only discovers photos created after the app's first launch
-- YOLOv8 head detection, 10% crop padding, CCIP CAFormer-24 RandAug Pruned 384x384 preprocessing and 768D embeddings
+- YOLO11 head detection, 10% crop padding, CCIP CAFormer-24 RandAug Pruned 384x384 preprocessing and 768D embeddings
 - Exact CCIP distance matrix, OPTICS Xi clustering, medoid and official CCIP merge calculation
 - Unresolved-only clustering with cluster-level character registration
 - ObjectBox persistence with a 768D cosine HNSW index and exact top-five CCIP reranking
@@ -16,8 +16,8 @@ An iOS 18+ SwiftUI proof of concept that detects anime heads, extracts CCIP embe
 
 From the `ios/` directory:
 
-1. Install full Xcode 26+, XcodeGen, CocoaPods, and Python 3 with pip.
-2. Install `uv`, then run `./Scripts/bootstrap.sh` (or run the model preparation, B1 Core ML conversion, XcodeGen, CocoaPods, and ObjectBox setup commands inside it manually).
+1. Install full Xcode 26+, XcodeGen, CocoaPods, and Python 3.12 or 3.13 with pip.
+2. Run `./Scripts/bootstrap.sh` (or run model preparation, XcodeGen, CocoaPods, and ObjectBox setup manually).
 3. Open `AnimeKit.xcworkspace` and run on a physical Neural Engine device.
 
 The checked-in workspace already has the pods and generated ObjectBox schema wired into the Xcode project. Re-run the bootstrap script after changing ObjectBox entities or regenerating the Xcode project.
@@ -26,7 +26,7 @@ The app never uploads photos or embeddings. iCloud-only originals are skipped be
 
 ## Runtime verification
 
-Production runs detector and CCIP B1 on the ONNX Runtime Core ML path. The detector uses CPU + Neural Engine with CPU EP fallback disabled, and CCIP uses CPU + GPU. The pipeline keeps each photo in memory once and overlaps detector work with CCIP embedding work. Use Product > Profile in Xcode with the Core ML template to confirm detector Neural Engine activity and CCIP GPU activity on the target iPhone. See `Docs/ModelRuntimeChanges.md` for runtime details.
+Production runs the YOLO11 detector as a native Core ML MLProgram on CPU + Neural Engine. Swift performs letterboxing, confidence filtering, and NMS. CCIP B1 remains on the ONNX Runtime Core ML path with CPU + GPU. The pipeline keeps each photo in memory once and overlaps detector work with CCIP embedding work. Use Product > Profile in Xcode with the Core ML template to confirm detector Neural Engine activity and CCIP GPU activity on the target iPhone. See `Docs/ModelRuntimeChanges.md` for runtime details.
 
 ## Verification boundary
 

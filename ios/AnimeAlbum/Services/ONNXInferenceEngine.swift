@@ -1,11 +1,11 @@
 import Accelerate
-import CoreML
+@preconcurrency import CoreML
 import Foundation
 import onnxruntime_objc
 import UIKit
 
 actor ONNXInferenceEngine: InferenceEngine {
-    private let detectorRunner: ORTModelRunner
+    private let detectorModel: MLModel
     private let featureRunner: ORTModelRunner
     private let metricRunner: ORTModelRunner
     private var detectorB1IsWarmed = false
@@ -22,12 +22,7 @@ actor ONNXInferenceEngine: InferenceEngine {
         }
         let environment = try ORTEnv(loggingLevel: .warning)
         let coreMLCacheDirectory = try Self.coreMLCacheDirectory(bundle: bundle)
-        detectorRunner = try Self.makeSession(
-            environment: environment,
-            path: Self.modelURL("head_detect_v2.0_n", bundle: bundle).path,
-            coreMLCacheDirectory: coreMLCacheDirectory,
-            requiresStaticInputShapes: true
-        )
+        detectorModel = try Self.makeDetectorModel(bundle: bundle)
         featureRunner = try Self.makeSession(
             environment: environment,
             path: Self.modelURL("ccip_caformer_24_feat", bundle: bundle).path,
@@ -44,28 +39,16 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
-        let input = ORTFloatTensorBuffer(count: 3 * imageSize * imageSize)
-        let transform = try autoreleasepool {
-            try ImageTensorFactory.yoloTensor(
-                image: image,
-                size: imageSize,
-                into: input.mutablePointer
-            )
+        let prepared = try autoreleasepool {
+            try ImageTensorFactory.yoloPixelBuffer(image: image, size: imageSize)
         }
-        let outputs = try await detectorRunner.run(
-            inputBuffer: input,
-            inputShape: [1, 3, imageSize, imageSize],
-            inputName: "images",
-            outputNames: ["output0"]
-        )
-        guard let output = outputs["output0"] else {
-            throw AnalysisError.invalidModelOutput("output0")
-        }
+        let output = try detectorOutput(pixelBuffer: prepared.pixelBuffer)
         let predictions = try decodeYOLO(
             values: output.values,
             shape: output.shape,
-            transform: transform
+            transform: prepared.transform
         )
+        let transform = prepared.transform
         return YOLOPostprocessor.nonMaximumSuppression(predictions).compactMap { prediction in
             let corners = prediction.corners
             let minX = max(0, corners.0 / Float(transform.originalWidth))
@@ -131,15 +114,8 @@ actor ONNXInferenceEngine: InferenceEngine {
 
     func prepareModels() async throws {
         if !detectorB1IsWarmed {
-            _ = try await detectorRunner.run(
-                inputValues: [Float](
-                    repeating: 0,
-                    count: 3 * imageSize * imageSize
-                ),
-                inputShape: [1, 3, imageSize, imageSize],
-                inputName: "images",
-                outputNames: ["output0"]
-            )
+            let pixelBuffer = try ImageTensorFactory.blankYOLOPixelBuffer(size: imageSize)
+            _ = try detectorOutput(pixelBuffer: pixelBuffer)
             detectorB1IsWarmed = true
         }
 
@@ -155,6 +131,30 @@ actor ONNXInferenceEngine: InferenceEngine {
             )
             featureB1IsWarmed = true
         }
+    }
+
+    private func detectorOutput(pixelBuffer: CVPixelBuffer) throws -> ORTModelOutput {
+        let input = try MLDictionaryFeatureProvider(dictionary: [
+            "image": MLFeatureValue(pixelBuffer: pixelBuffer),
+        ])
+        let outputs = try detectorModel.prediction(from: input)
+        guard let multiArray = outputs.featureValue(for: "output0")?.multiArrayValue else {
+            throw AnalysisError.invalidModelOutput("output0")
+        }
+        guard multiArray.dataType == .float32 else {
+            throw AnalysisError.invalidModelOutput("Core ML detector data type")
+        }
+        let shape = multiArray.shape.map(\.intValue)
+        guard shape.reduce(1, *) == multiArray.count else {
+            throw AnalysisError.invalidModelOutput("Core ML detector shape \(shape)")
+        }
+        let values = Array(
+            UnsafeBufferPointer(
+                start: multiArray.dataPointer.assumingMemoryBound(to: Float.self),
+                count: multiArray.count
+            )
+        )
+        return ORTModelOutput(values: values, shape: shape)
     }
 
     private func featureEmbedding(from inputBuffer: ORTFloatTensorBuffer) async throws -> [Float] {
@@ -237,6 +237,28 @@ actor ONNXInferenceEngine: InferenceEngine {
         }
     }
 
+    private static func makeDetectorModel(bundle: Bundle) throws -> MLModel {
+        let modelName = "head_detect_v2.0_n_yv11"
+        do {
+            let configuration = MLModelConfiguration()
+            configuration.computeUnits = .cpuAndNeuralEngine
+            var optimizationHints = MLOptimizationHints()
+            optimizationHints.specializationStrategy = .fastPrediction
+            configuration.optimizationHints = optimizationHints
+            let model = try MLModel(
+                contentsOf: modelURL(modelName, extension: "mlmodelc", bundle: bundle),
+                configuration: configuration
+            )
+            NSLog("AnimeKit: %@ loaded as a native Core ML MLProgram on CPU+Neural Engine", modelName)
+            return model
+        } catch {
+            throw AnalysisError.coreMLModelUnavailable(
+                modelName,
+                error.localizedDescription
+            )
+        }
+    }
+
     private static func coreMLCacheDirectory(bundle: Bundle) throws -> URL {
         let fileManager = FileManager.default
         let cachesDirectory = try fileManager.url(
@@ -253,8 +275,14 @@ actor ONNXInferenceEngine: InferenceEngine {
         return directory
     }
 
-    private static func modelURL(_ name: String, bundle: Bundle) throws -> URL {
-        guard let url = bundle.url(forResource: name, withExtension: "onnx") else { throw AnalysisError.modelResourceMissing(name) }
+    private static func modelURL(
+        _ name: String,
+        extension fileExtension: String = "onnx",
+        bundle: Bundle
+    ) throws -> URL {
+        guard let url = bundle.url(forResource: name, withExtension: fileExtension) else {
+            throw AnalysisError.modelResourceMissing(name)
+        }
         return url
     }
 }

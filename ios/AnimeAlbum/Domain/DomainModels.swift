@@ -4,7 +4,7 @@ import Foundation
 enum AppConstants {
     static let analysisMaxPixelDimension: CGFloat = 2_048
     static let embeddingDimensions = 768
-    static let detectorConfidence: Float = 0.368
+    static let detectorConfidence: Float = 0.365
     static let detectorIoU: Float = 0.7
     static let headPaddingRatio: CGFloat = 0.10
     static let ccipThreshold: Float = 0.17847511429108218
@@ -197,6 +197,7 @@ struct PhotoAnalysisUpdate: Sendable {
 enum AnalysisError: LocalizedError {
     case fullPhotoAccessRequired
     case neuralEngineUnavailable
+    case coreMLModelUnavailable(String, String)
     case neuralEngineModelUnavailable(String, String)
     case modelResourceMissing(String)
     case invalidModelOutput(String)
@@ -209,6 +210,8 @@ enum AnalysisError: LocalizedError {
         case .fullPhotoAccessRequired: "전체 사진 접근 권한이 필요합니다."
         case .neuralEngineUnavailable:
             "Apple Neural Engine을 사용할 수 있는 실제 기기가 필요합니다. 시뮬레이터와 CPU 전용 실행은 지원하지 않습니다."
+        case .coreMLModelUnavailable(let name, let reason):
+            "\(name) Core ML 모델을 로드하지 못했습니다: \(reason)"
         case .neuralEngineModelUnavailable(let name, let reason):
             "\(name)을 Neural Engine용 단일 Core ML MLProgram으로 로드하지 못했습니다. CPU fallback은 비활성화되어 있습니다: \(reason)"
         case .modelResourceMissing(let name): "번들 모델을 찾을 수 없습니다: \(name)"
