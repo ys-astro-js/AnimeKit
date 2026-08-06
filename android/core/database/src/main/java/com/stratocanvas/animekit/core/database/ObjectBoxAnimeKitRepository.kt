@@ -9,7 +9,12 @@ import com.stratocanvas.animekit.core.domain.AlbumsOverview
 import com.stratocanvas.animekit.core.domain.AnimeKitDataRepository
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
+import com.stratocanvas.animekit.core.domain.CharacterAggregateUpdate
 import com.stratocanvas.animekit.core.domain.CharacterCandidate
+import com.stratocanvas.animekit.core.domain.CharacterHeadState
+import com.stratocanvas.animekit.core.domain.CharacterMutationResult
+import com.stratocanvas.animekit.core.domain.CharacterNameConflictException
+import com.stratocanvas.animekit.core.domain.CharacterOrganizationRecord
 import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
@@ -24,6 +29,7 @@ import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
+import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
 import io.objectbox.Box
 import io.objectbox.BoxStore
 import io.objectbox.query.Query
@@ -53,6 +59,8 @@ internal class ObjectBoxAnimeKitRepository(
     private val duplicateHashBox: Box<DuplicateHashEntity> = store.boxFor(DuplicateHashEntity::class.java)
     private val duplicateGroupBox: Box<DuplicateGroupEntity> =
         store.boxFor(DuplicateGroupEntity::class.java)
+    private val unresolvedGroupBox: Box<UnresolvedGroupEntity> =
+        store.boxFor(UnresolvedGroupEntity::class.java)
     private val photoQuery = photoBox.query()
         .order(PhotoAssetEntity_.dateAddedMillis)
         .order(PhotoAssetEntity_.assetIdentifier)
@@ -104,6 +112,10 @@ internal class ObjectBoxAnimeKitRepository(
         val subscriptions = listOf(
             headBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
             photoBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            unresolvedGroupBox.query().build().subscribe().onlyChanges().observer {
+                notifyChanged()
+            },
+            characterBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
         )
         notifyChanged()
         awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
@@ -544,6 +556,7 @@ internal class ObjectBoxAnimeKitRepository(
             }
             unresolved.forEach { head -> head.unresolvedGroupUuid = assignments[head.uuid] }
             if (unresolved.isNotEmpty()) headBox.put(unresolved)
+            unresolvedGroupBox.removeAll()
         }
     }
 
@@ -609,6 +622,263 @@ internal class ObjectBoxAnimeKitRepository(
             }
             headBox.put(groupHeads)
             characterId
+        }
+    }
+
+    override suspend fun organizationCharacters(): List<CharacterOrganizationRecord> =
+        store.callInReadTx {
+            characterBox.all.map { character ->
+                CharacterOrganizationRecord(
+                    id = character.id,
+                    name = character.label,
+                    mergedEmbedding = character.mergedEmbedding?.copyOf(),
+                )
+            }
+        }
+
+    override suspend fun headsByIds(headIds: Set<String>): List<DetectedHead> {
+        if (headIds.isEmpty()) return emptyList()
+        return store.callInReadTx {
+            headIds.mapNotNull { headId ->
+                headBox.findUnique(DetectedHeadEntity_.uuid.equal(headId))?.toDomain()
+            }
+        }
+    }
+
+    override suspend fun assignHeads(
+        expectedAssignments: Map<String, CharacterHeadState>,
+        targetCharacterId: Long?,
+        aggregateUpdates: List<CharacterAggregateUpdate>,
+        updatedAtMillis: Long,
+    ): CharacterMutationResult {
+        if (expectedAssignments.isEmpty()) return CharacterMutationResult.Unchanged
+        val affectedCharacterIds = expectedAssignments.values
+            .mapNotNullTo(mutableSetOf(), CharacterHeadState::characterId)
+            .apply { targetCharacterId?.let(::add) }
+        require(aggregateUpdates.map(CharacterAggregateUpdate::characterId).toSet() == affectedCharacterIds) {
+            "Aggregate updates must cover every affected character"
+        }
+        require(aggregateUpdates.map(CharacterAggregateUpdate::characterId).size == affectedCharacterIds.size) {
+            "Aggregate updates must not contain duplicate characters"
+        }
+        return store.callInTx {
+            if (targetCharacterId != null && !characterBox.contains(targetCharacterId)) {
+                return@callInTx CharacterMutationResult.Stale
+            }
+            val selected = expectedAssignments.mapNotNull { (headId, expected) ->
+                val head = headBox.findUnique(DetectedHeadEntity_.uuid.equal(headId))
+                    ?: return@callInTx CharacterMutationResult.Stale
+                if (head.state() != expected) return@callInTx CharacterMutationResult.Stale
+                head
+            }
+            if (!aggregateUpdates.haveCurrentMembership()) {
+                return@callInTx CharacterMutationResult.Stale
+            }
+            val isUnchanged = selected.all { head ->
+                head.characterId.takeUnless { it == 0L } == targetCharacterId &&
+                    (targetCharacterId != null || head.unresolvedGroupUuid == null)
+            }
+            if (isUnchanged) return@callInTx CharacterMutationResult.Unchanged
+
+            selected.forEach { head ->
+                head.characterId = targetCharacterId ?: 0
+                head.unresolvedGroupUuid = null
+            }
+            headBox.put(selected)
+            aggregateUpdates.applyToCurrentMembership(updatedAtMillis)
+            CharacterMutationResult.Changed(expectedAssignments.keys)
+        }
+    }
+
+    override suspend fun createCharacter(
+        name: String,
+        expectedAssignments: Map<String, CharacterHeadState>,
+        sourceAggregateUpdates: List<CharacterAggregateUpdate>,
+        aggregate: CharacterAggregate,
+        createdAtMillis: Long,
+    ): CharacterMutationResult {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotEmpty()) { "Character name must not be empty" }
+        require(aggregate.mergedEmbedding.size == EMBEDDING_DIMENSION)
+        if (expectedAssignments.isEmpty()) return CharacterMutationResult.Unchanged
+        val sourceCharacterIds = expectedAssignments.values
+            .mapNotNullTo(mutableSetOf(), CharacterHeadState::characterId)
+        require(
+            sourceAggregateUpdates.map(CharacterAggregateUpdate::characterId).toSet() ==
+                sourceCharacterIds,
+        ) { "Aggregate updates must cover every source character" }
+        require(
+            sourceAggregateUpdates.map(CharacterAggregateUpdate::characterId).size ==
+                sourceCharacterIds.size,
+        ) { "Aggregate updates must not contain duplicate characters" }
+        return store.callInTx {
+            val selected = expectedAssignments.mapNotNull { (headId, expected) ->
+                val head = headBox.findUnique(DetectedHeadEntity_.uuid.equal(headId))
+                    ?: return@callInTx CharacterMutationResult.Stale
+                if (head.state() != expected) return@callInTx CharacterMutationResult.Stale
+                head
+            }
+            if (!sourceAggregateUpdates.haveCurrentMembership()) {
+                return@callInTx CharacterMutationResult.Stale
+            }
+            val normalizedName = trimmedName.normalizedCharacterName()
+            if (characterBox.findUnique(CharacterEntity_.normalizedName.equal(normalizedName)) != null) {
+                throw CharacterNameConflictException(trimmedName)
+            }
+            require(aggregate.representativeHeadId in expectedAssignments) {
+                "Representative head does not belong to the new character"
+            }
+            val character = CharacterEntity(
+                label = trimmedName,
+                normalizedName = normalizedName,
+                createdAtMillis = createdAtMillis,
+                updatedAtMillis = createdAtMillis,
+            ).also { it.applyAggregate(aggregate) }
+            val characterId = characterBox.put(character)
+            selected.forEach { head ->
+                head.characterId = characterId
+                head.unresolvedGroupUuid = null
+            }
+            headBox.put(selected)
+            sourceAggregateUpdates.applyToCurrentMembership(createdAtMillis)
+            CharacterMutationResult.Changed(expectedAssignments.keys, characterId)
+        }
+    }
+
+    override suspend fun renameCharacter(
+        characterId: Long,
+        name: String,
+        updatedAtMillis: Long,
+    ): CharacterMutationResult {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotEmpty()) { "Character name must not be empty" }
+        return store.callInTx {
+            val character = characterBox.get(characterId)
+                ?: return@callInTx CharacterMutationResult.Stale
+            if (character.label == trimmedName) return@callInTx CharacterMutationResult.Unchanged
+            val normalizedName = trimmedName.normalizedCharacterName()
+            val duplicate = characterBox.findUnique(
+                CharacterEntity_.normalizedName.equal(normalizedName),
+            )
+            if (duplicate != null && duplicate.id != characterId) {
+                throw CharacterNameConflictException(trimmedName)
+            }
+            character.label = trimmedName
+            character.normalizedName = normalizedName
+            character.updatedAtMillis = updatedAtMillis
+            characterBox.put(character)
+            CharacterMutationResult.Changed(characterId = characterId)
+        }
+    }
+
+    override suspend fun deleteCharacter(characterId: Long): CharacterMutationResult =
+        store.callInTx {
+            val character = characterBox.get(characterId)
+                ?: return@callInTx CharacterMutationResult.Stale
+            val members = headBox.find(DetectedHeadEntity_.characterId.equal(characterId))
+            members.forEach { head ->
+                head.characterId = 0
+                head.unresolvedGroupUuid = null
+            }
+            if (members.isNotEmpty()) headBox.put(members)
+            characterBox.remove(character)
+            CharacterMutationResult.Changed(members.mapTo(mutableSetOf(), DetectedHeadEntity::uuid))
+        }
+
+    override suspend fun replaceManualUnresolvedGroups(
+        expectedMembershipByGroup: Map<String, Set<String>>,
+        replacements: List<UnresolvedGroupReplacement>,
+    ): CharacterMutationResult {
+        if (expectedMembershipByGroup.isEmpty()) return CharacterMutationResult.Unchanged
+        require(replacements.all(UnresolvedGroupReplacement::isManual)) {
+            "Manual group mutation contains an automatic group"
+        }
+        val expectedHeadIds = expectedMembershipByGroup.values.flatten().toSet()
+        require(replacements.flatMap(UnresolvedGroupReplacement::headIds).toSet() == expectedHeadIds) {
+            "Manual group replacements must preserve the selected membership"
+        }
+        require(replacements.flatMap(UnresolvedGroupReplacement::headIds).size == expectedHeadIds.size) {
+            "A head cannot belong to multiple manual groups"
+        }
+        replacements.forEach(UnresolvedGroupReplacement::validate)
+        return store.callInTx {
+            val currentMembership = expectedMembershipByGroup.mapValues { (groupId, _) ->
+                headBox.all.asSequence()
+                    .filter { head ->
+                        head.characterId == 0L && head.unresolvedGroupUuid == groupId
+                    }
+                    .map(DetectedHeadEntity::uuid)
+                    .toSet()
+            }
+            if (currentMembership != expectedMembershipByGroup) {
+                return@callInTx CharacterMutationResult.Stale
+            }
+            val headsById = expectedHeadIds.associateWith { headId ->
+                headBox.findUnique(DetectedHeadEntity_.uuid.equal(headId))
+                    ?: return@callInTx CharacterMutationResult.Stale
+            }
+            val previousMetadata = expectedMembershipByGroup.keys.mapNotNull { groupId ->
+                unresolvedGroupBox.findUnique(UnresolvedGroupEntity_.groupIdentifier.equal(groupId))
+            }
+            if (previousMetadata.isNotEmpty()) unresolvedGroupBox.remove(previousMetadata)
+            replacements.forEach { replacement ->
+                replacement.headIds.forEach { headId ->
+                    headsById.getValue(headId).unresolvedGroupUuid = replacement.id
+                }
+            }
+            headBox.put(headsById.values)
+            unresolvedGroupBox.put(replacements.map(UnresolvedGroupReplacement::toEntity))
+            CharacterMutationResult.Changed(expectedHeadIds)
+        }
+    }
+
+    override suspend fun removeUnresolvedHeads(
+        expectedAssignments: Map<String, CharacterHeadState>,
+    ): CharacterMutationResult {
+        if (expectedAssignments.isEmpty()) return CharacterMutationResult.Unchanged
+        return store.callInTx {
+            val heads = expectedAssignments.mapNotNull { (headId, expected) ->
+                val head = headBox.findUnique(DetectedHeadEntity_.uuid.equal(headId))
+                    ?: return@callInTx CharacterMutationResult.Stale
+                if (expected.characterId != null || head.state() != expected) {
+                    return@callInTx CharacterMutationResult.Stale
+                }
+                head
+            }
+            headBox.remove(heads)
+            CharacterMutationResult.Changed(expectedAssignments.keys)
+        }
+    }
+
+    override suspend fun manualUnresolvedGroupIds(): Set<String> = store.callInReadTx {
+        unresolvedGroupBox.all.asSequence()
+            .filter(UnresolvedGroupEntity::isManual)
+            .mapTo(mutableSetOf(), UnresolvedGroupEntity::groupIdentifier)
+    }
+
+    override suspend fun replaceUnresolvedGroupMetadata(groups: List<UnresolvedGroupReplacement>) {
+        val groupedHeadIds = groups.flatMap(UnresolvedGroupReplacement::headIds)
+        require(groupedHeadIds.distinct().size == groupedHeadIds.size) {
+            "A head cannot belong to multiple unresolved groups"
+        }
+        require(groups.map(UnresolvedGroupReplacement::id).distinct().size == groups.size) {
+            "Unresolved group IDs must be unique"
+        }
+        groups.forEach(UnresolvedGroupReplacement::validate)
+        store.runInTx {
+            val unresolved = headBox.all.filter { head -> head.characterId == 0L }
+            if (unresolved.mapTo(mutableSetOf(), DetectedHeadEntity::uuid) != groupedHeadIds.toSet()) {
+                throw IllegalStateException("Unresolved heads changed while refreshing review groups")
+            }
+            val groupIdByHeadId = groups.flatMap { group ->
+                group.headIds.map { headId -> headId to group.id }
+            }.toMap()
+            unresolved.forEach { head -> head.unresolvedGroupUuid = groupIdByHeadId.getValue(head.uuid) }
+            if (unresolved.isNotEmpty()) headBox.put(unresolved)
+            unresolvedGroupBox.removeAll()
+            if (groups.isNotEmpty()) {
+                unresolvedGroupBox.put(groups.map(UnresolvedGroupReplacement::toEntity))
+            }
         }
     }
 
@@ -711,14 +981,36 @@ internal class ObjectBoxAnimeKitRepository(
         val photosById = photoBox.all
             .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
             .associateBy(PhotoAssetEntity::assetIdentifier)
+        val metadataByGroupId = unresolvedGroupBox.all.associateBy(
+            UnresolvedGroupEntity::groupIdentifier,
+        )
+        val characterNamesById = characterBox.all.associate { character ->
+            character.id to character.label
+        }
         headBox.all
             .asSequence()
             .filter { head -> head.characterId == 0L && !head.unresolvedGroupUuid.isNullOrBlank() }
             .groupBy { head -> requireNotNull(head.unresolvedGroupUuid) }
-            .toSortedMap()
+            .entries
+            .sortedWith(
+                compareBy<Map.Entry<String, List<DetectedHeadEntity>>> {
+                    metadataByGroupId[it.key]?.displayOrder ?: Int.MAX_VALUE
+                }.thenBy(Map.Entry<String, List<DetectedHeadEntity>>::key),
+            )
             .mapNotNull { (groupId, heads) ->
+                val metadata = metadataByGroupId[groupId]
+                val positionByHeadId = metadata?.headUuids
+                    ?.lineSequence()
+                    ?.filter(String::isNotEmpty)
+                    ?.withIndex()
+                    ?.associate { (index, headId) -> headId to index }
+                    .orEmpty()
                 val members = heads
-                    .sortedBy(DetectedHeadEntity::uuid)
+                    .sortedWith(
+                        compareBy<DetectedHeadEntity> {
+                            positionByHeadId[it.uuid] ?: Int.MAX_VALUE
+                        }.thenBy(DetectedHeadEntity::uuid),
+                    )
                     .mapNotNull { head ->
                         photosById[head.assetIdentifier]?.let { photo ->
                             AlbumHeadSummary(
@@ -733,8 +1025,20 @@ internal class ObjectBoxAnimeKitRepository(
                 } else {
                     UnresolvedGroupSummary(
                         id = groupId,
-                        representative = members.firstOrNull { it.id == groupId } ?: members.first(),
+                        representative = members.firstOrNull {
+                            it.id == metadata?.representativeHeadUuid
+                        } ?: members.firstOrNull { it.id == groupId } ?: members.first(),
                         members = members,
+                        recommendedCharacterId = metadata
+                            ?.recommendedCharacterId
+                            ?.takeIf { metadata.hasRecommendation },
+                        recommendedCharacterName = metadata
+                            ?.recommendedCharacterId
+                            ?.takeIf { metadata.hasRecommendation }
+                            ?.let(characterNamesById::get),
+                        matchPercentage = metadata
+                            ?.matchPercentage
+                            ?.takeIf { metadata.hasRecommendation },
                     )
                 }
             }
@@ -927,6 +1231,40 @@ internal class ObjectBoxAnimeKitRepository(
         if (characters.isNotEmpty()) characterBox.put(characters)
     }
 
+    private fun List<CharacterAggregateUpdate>.haveCurrentMembership(): Boolean = all { update ->
+        headBox.find(DetectedHeadEntity_.characterId.equal(update.characterId))
+            .mapTo(mutableSetOf(), DetectedHeadEntity::uuid) == update.expectedHeadIds
+    }
+
+    private fun List<CharacterAggregateUpdate>.applyToCurrentMembership(
+        updatedAtMillis: Long,
+    ) {
+        for (update in this) {
+            val character = requireNotNull(characterBox.get(update.characterId)) {
+                "Unknown character: ${update.characterId}"
+            }
+            val currentHeadIds = headBox.find(DetectedHeadEntity_.characterId.equal(update.characterId))
+                .mapTo(mutableSetOf(), DetectedHeadEntity::uuid)
+            val aggregate = update.aggregate
+            if (aggregate == null) {
+                require(currentHeadIds.isEmpty()) {
+                    "A non-empty character requires an aggregate"
+                }
+                character.clearAggregate()
+            } else {
+                require(aggregate.mergedEmbedding.size == EMBEDDING_DIMENSION) {
+                    "Character aggregate has an invalid embedding dimension"
+                }
+                require(aggregate.representativeHeadId in currentHeadIds) {
+                    "Representative head does not belong to the updated character"
+                }
+                character.applyAggregate(aggregate)
+            }
+            character.updatedAtMillis = updatedAtMillis
+            characterBox.put(character)
+        }
+    }
+
     private fun requireRun(runId: String): AnalysisRunEntity = requireNotNull(
         runBox.findUnique(AnalysisRunEntity_.runIdentifier.equal(runId)),
     ) { "Unknown analysis run: $runId" }
@@ -1024,6 +1362,39 @@ private fun DetectedHeadEntity.toDomain(): DetectedHead = DetectedHead(
     embedding = requireNotNull(embedding).toList(),
     unresolvedGroupId = unresolvedGroupUuid,
 )
+
+private fun DetectedHeadEntity.state(): CharacterHeadState = CharacterHeadState(
+    characterId = characterId.takeUnless { it == 0L },
+    unresolvedGroupId = unresolvedGroupUuid,
+)
+
+private fun UnresolvedGroupReplacement.toEntity(): UnresolvedGroupEntity = UnresolvedGroupEntity(
+    groupIdentifier = id,
+    isManual = isManual,
+    headUuids = headIds.joinToString("\n"),
+    representativeHeadUuid = representativeHeadId,
+    mergedEmbedding = mergedEmbedding.copyOf(),
+    recommendedCharacterId = recommendedCharacterId ?: 0,
+    matchPercentage = matchPercentage ?: 0,
+    hasRecommendation = recommendedCharacterId != null,
+    displayOrder = displayOrder,
+)
+
+private fun UnresolvedGroupReplacement.validate() {
+    require(id.isNotBlank()) { "Unresolved group ID must not be blank" }
+    require(headIds.isNotEmpty() && headIds.distinct().size == headIds.size) {
+        "Unresolved group must contain distinct heads"
+    }
+    require(representativeHeadId in headIds) {
+        "Representative head must belong to its unresolved group"
+    }
+    require(mergedEmbedding.size == EMBEDDING_DIMENSION && mergedEmbedding.all(Float::isFinite)) {
+        "Unresolved group has an invalid merged embedding"
+    }
+    require((recommendedCharacterId == null) == (matchPercentage == null)) {
+        "Recommendation character and match percentage must be present together"
+    }
+}
 
 private fun SyncCursorEntity.toDomain(): SyncCursor = SyncCursor(
     timestampMillis = timestampMillis,

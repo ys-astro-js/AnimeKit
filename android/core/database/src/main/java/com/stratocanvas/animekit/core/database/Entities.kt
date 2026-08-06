@@ -108,5 +108,19 @@ internal data class AnalysisRunEntity(
     var affectedCharacterIdentifiers: String? = null,
 )
 
+@Entity
+internal data class UnresolvedGroupEntity(
+    @Id var objectBoxId: Long = 0,
+    @Unique var groupIdentifier: String = "",
+    var isManual: Boolean = false,
+    var headUuids: String = "",
+    var representativeHeadUuid: String = "",
+    var mergedEmbedding: FloatArray? = null,
+    var recommendedCharacterId: Long = 0,
+    var matchPercentage: Int = 0,
+    var hasRecommendation: Boolean = false,
+    @Index var displayOrder: Int = 0,
+)
+
 internal const val EMBEDDING_DIMENSION = 768
 private const val HNSW_EMBEDDING_DIMENSION = 768L

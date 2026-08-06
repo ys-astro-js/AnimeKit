@@ -8,12 +8,14 @@ import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
 import com.stratocanvas.animekit.core.domain.CharacterCandidate
+import com.stratocanvas.animekit.core.domain.CharacterOrganizationRecord
 import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
+import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
 import com.stratocanvas.animekit.core.ml.DistanceMatrix
 import com.stratocanvas.animekit.core.ml.HeadDetectionResult
 import com.stratocanvas.animekit.core.ml.InferenceBackendStatus
@@ -99,47 +101,10 @@ class PhotoAnalysisProcessorTest {
         }.process(RUN_ID)
 
         assertTrue(outcome is AnalysisProcessorOutcome.Completed)
-        assertEquals(setOf("unresolved-a", "unresolved-b"), repository.groupAssignments.keys)
-        assertTrue(repository.groupAssignments.values.all(String::isNotBlank))
-    }
-
-    @Test
-    fun characterRegistrationBuildsAggregateAndCreatesCharacterFromPersistedGroup() = runBlocking {
-        val repository = FakeAnalysisRepository(run())
-        repository.unresolved += head(characterId = null, id = "unresolved").copy(
-            unresolvedGroupId = "group",
+        assertEquals(
+            setOf("unresolved-a", "unresolved-b"),
+            repository.unresolvedGroupReplacements.flatMap { it.headIds }.toSet(),
         )
-        val service = CharacterAssignmentService(
-            repository = repository,
-            inference = FakeInferenceEngine(),
-            clock = Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC),
-        )
-
-        val characterId = service.createCharacter("group", "Hero")
-
-        assertEquals(NEW_CHARACTER_ID, characterId)
-        assertEquals("Hero", repository.createdCharacterLabel)
-        assertEquals(setOf("unresolved"), repository.createdCharacterHeadIds)
-        assertEquals(PHOTO_ID, repository.createdCharacterAggregate?.representativePhotoId)
-    }
-
-    @Test
-    fun characterRegistrationAssignsToExistingNormalizedLabel() = runBlocking {
-        val repository = FakeAnalysisRepository(run()).apply {
-            matchingCharacterId = 7L
-            unresolved += head(characterId = null, id = "unresolved").copy(
-                unresolvedGroupId = "group",
-            )
-            headsByCharacter[7L] = listOf(head(characterId = 7L, id = "existing"))
-        }
-        val service = CharacterAssignmentService(repository, FakeInferenceEngine())
-
-        val characterId = service.createCharacter("group", "  hEro  ")
-
-        assertEquals(7L, characterId)
-        assertEquals(7L, repository.assignedCharacterId)
-        assertEquals(setOf("unresolved"), repository.assignedHeadIds)
-        assertEquals(null, repository.createdCharacterLabel)
     }
 
     @Test
@@ -247,7 +212,6 @@ class PhotoAnalysisProcessorTest {
         const val PHOTO_ID = "photo"
         const val NOW = 1_000L
         const val EMBEDDING_SIZE = 768
-        const val NEW_CHARACTER_ID = 42L
     }
 }
 
@@ -282,7 +246,7 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
     val events = mutableListOf<String>()
     val unresolved = mutableListOf<DetectedHead>()
     val duplicateHashes = mutableListOf<DuplicatePhotoHash>()
-    var groupAssignments: Map<String, String> = emptyMap()
+    var unresolvedGroupReplacements: List<UnresolvedGroupReplacement> = emptyList()
     var duplicateGroupReplacements: List<DuplicateGroupReplacement> = emptyList()
     var createdCharacterLabel: String? = null
     var createdCharacterHeadIds: Set<String> = emptySet()
@@ -392,8 +356,16 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
 
     override suspend fun unresolvedHeads(): List<DetectedHead> = unresolved
 
+    override suspend fun organizationCharacters(): List<CharacterOrganizationRecord> = emptyList()
+
+    override suspend fun manualUnresolvedGroupIds(): Set<String> = emptySet()
+
+    override suspend fun replaceUnresolvedGroupMetadata(groups: List<UnresolvedGroupReplacement>) {
+        unresolvedGroupReplacements = groups
+    }
+
     override suspend fun replaceUnresolvedGroups(assignments: Map<String, String>) {
-        groupAssignments = assignments
+        // Legacy assignment cache path is not used by the Phase 6 refresher.
     }
 
     override suspend fun assignUnresolvedGroup(

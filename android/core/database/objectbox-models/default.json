@@ -146,7 +146,7 @@
     },
     {
       "id": "3:3879569592196040221",
-      "lastPropertyId": "11:4099141890591081779",
+      "lastPropertyId": "12:7319054283176401521",
       "name": "DetectedHeadEntity",
       "properties": [
         {
@@ -431,17 +431,82 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "8:6933213953463384150",
+      "lastPropertyId": "10:7322839697087316108",
+      "name": "UnresolvedGroupEntity",
+      "properties": [
+        {
+          "id": "1:7876566690246819678",
+          "name": "objectBoxId",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7843469307602956367",
+          "name": "groupIdentifier",
+          "indexId": "19:2402137990891411781",
+          "type": 9,
+          "flags": 2080
+        },
+        {
+          "id": "3:1824559915122964230",
+          "name": "isManual",
+          "type": 1
+        },
+        {
+          "id": "4:5898999423585673218",
+          "name": "headUuids",
+          "type": 9
+        },
+        {
+          "id": "5:6330326701083715616",
+          "name": "representativeHeadUuid",
+          "type": 9
+        },
+        {
+          "id": "6:3080968108095990603",
+          "name": "mergedEmbedding",
+          "type": 28
+        },
+        {
+          "id": "7:9188289667146384434",
+          "name": "recommendedCharacterId",
+          "type": 6
+        },
+        {
+          "id": "8:5913466465152294404",
+          "name": "matchPercentage",
+          "type": 5
+        },
+        {
+          "id": "9:5128464650172947616",
+          "name": "hasRecommendation",
+          "type": 1
+        },
+        {
+          "id": "10:7322839697087316108",
+          "name": "displayOrder",
+          "indexId": "20:2536056969495469719",
+          "type": 5,
+          "flags": 8
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "7:7633243427164996469",
-  "lastIndexId": "18:2806348423530971215",
+  "lastEntityId": "8:6933213953463384150",
+  "lastIndexId": "20:2536056969495469719",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,
   "modelVersionParserMinimum": 5,
   "retiredEntityUids": [],
   "retiredIndexUids": [],
-  "retiredPropertyUids": [],
+  "retiredPropertyUids": [
+    7319054283176401521
+  ],
   "retiredRelationUids": [],
   "version": 1
 }

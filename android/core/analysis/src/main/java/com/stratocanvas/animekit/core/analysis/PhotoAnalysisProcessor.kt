@@ -18,9 +18,7 @@ import com.stratocanvas.animekit.core.ml.InferenceException
 import com.stratocanvas.animekit.core.ml.InvalidEmbeddingDimensionException
 import com.stratocanvas.animekit.core.ml.InvalidImageInputException
 import com.stratocanvas.animekit.core.ml.InvalidModelOutputException
-import com.stratocanvas.animekit.core.ml.ClusterHead
 import com.stratocanvas.animekit.core.ml.MlContract
-import com.stratocanvas.animekit.core.ml.OpticsXiClusterer
 import com.stratocanvas.animekit.core.ml.ModelIntegrityException
 import com.stratocanvas.animekit.core.ml.DuplicateImageAsset
 import com.stratocanvas.animekit.core.ml.DuplicateImageDetector
@@ -56,8 +54,9 @@ class PhotoAnalysisProcessor(
     private val imageDecoder: AnalysisImageDecoder,
     private val clock: Clock = Clock.systemUTC(),
     private val headId: () -> String = { UUID.randomUUID().toString() },
-    private val unresolvedClusterer: OpticsXiClusterer = OpticsXiClusterer(),
     private val duplicateHasher: PhotoDuplicateHasher = PhotoDuplicateHasher(PdqHasher::hash),
+    private val reviewRefresher: UnresolvedReviewRefresher =
+        UnresolvedReviewRefresher(repository, inference),
 ) {
     suspend fun process(
         runId: String,
@@ -102,23 +101,7 @@ class PhotoAnalysisProcessor(
     }
 
     private suspend fun refreshUnresolvedGroups() {
-        val heads = repository.unresolvedHeads().sortedBy(DetectedHead::id)
-        if (heads.isEmpty()) {
-            repository.replaceUnresolvedGroups(emptyMap())
-            return
-        }
-        val distances = inference.pairwiseDistances(
-            heads.map { head -> head.embedding.toFloatArray() },
-        )
-        val clusters = unresolvedClusterer.cluster(
-            heads = heads.map { head -> ClusterHead(head.id, head.embedding.toFloatArray()) },
-            distances = distances,
-        )
-        repository.replaceUnresolvedGroups(
-            clusters.flatMap { cluster ->
-                cluster.headIds.map { headId -> headId to cluster.representativeHeadId }
-            }.toMap(),
-        )
+        reviewRefresher.refresh()
     }
 
     private suspend fun processCandidate(

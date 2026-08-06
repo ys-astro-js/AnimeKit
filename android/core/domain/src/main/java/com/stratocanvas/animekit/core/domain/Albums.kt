@@ -28,6 +28,9 @@ data class UnresolvedGroupSummary(
     val id: String,
     val representative: AlbumHeadSummary,
     val members: List<AlbumHeadSummary>,
+    val recommendedCharacterId: Long? = null,
+    val recommendedCharacterName: String? = null,
+    val matchPercentage: Int? = null,
 )
 
 data class DuplicateGroupSummary(

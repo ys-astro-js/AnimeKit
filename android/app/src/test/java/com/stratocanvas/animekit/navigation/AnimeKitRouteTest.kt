@@ -12,14 +12,25 @@ class AnimeKitRouteTest {
         val routes: List<AnimeKitRoute> = listOf(
             AlbumsRoute,
             UnresolvedRoute,
-            UnresolvedClusterRoute(clusterId = "group-41"),
+            UnresolvedClusterRoute(
+                sourceGroupId = "group-41",
+                anchorHeadIds = listOf("head-1", "head-2"),
+            ),
             DuplicateImagesRoute,
             CharacterDetailRoute(characterId = 42),
             SettingsRoute,
             AnalysisStatusRoute,
             AnalysisUnresolvedClusterRoute(clusterId = "group-43"),
-            CharacterAssignmentRoute(selectionId = "selection-44"),
-            NewCharacterRoute(selectionId = "selection-44"),
+            CharacterAssignmentRoute(
+                headIds = listOf("head-1", "head-2"),
+                purpose = CharacterAssignmentPurpose.AddUnresolved,
+                sourceGroupId = "group-44",
+            ),
+            NewCharacterRoute(
+                headIds = listOf("head-1", "head-2"),
+                purpose = CharacterAssignmentPurpose.AddUnresolved,
+                sourceGroupId = "group-44",
+            ),
             PhotoViewerRoute(photoId = "photo-45"),
         )
 

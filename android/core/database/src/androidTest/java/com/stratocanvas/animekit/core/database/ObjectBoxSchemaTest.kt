@@ -24,6 +24,7 @@ class ObjectBoxSchemaTest {
             assertNotNull(store.boxFor(DuplicateHashEntity::class.java))
             assertNotNull(store.boxFor(DuplicateGroupEntity::class.java))
             assertNotNull(store.boxFor(AnalysisRunEntity::class.java))
+            assertNotNull(store.boxFor(UnresolvedGroupEntity::class.java))
         } finally {
             store.close()
         }

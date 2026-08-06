@@ -16,7 +16,15 @@ data object AlbumsRoute : MainRoute
 data object UnresolvedRoute : MainRoute
 
 @Serializable
-data class UnresolvedClusterRoute(val clusterId: String) : MainRoute
+data class UnresolvedClusterRoute(
+    val sourceGroupId: String,
+    val anchorHeadIds: List<String>,
+) : MainRoute {
+    init {
+        require(sourceGroupId.isNotBlank())
+        require(anchorHeadIds.isNotEmpty() && anchorHeadIds == anchorHeadIds.distinct().sorted())
+    }
+}
 
 @Serializable
 data object DuplicateImagesRoute : MainRoute
@@ -37,10 +45,36 @@ data object AnalysisStatusRoute : ModalRoute
 data class AnalysisUnresolvedClusterRoute(val clusterId: String) : ModalRoute
 
 @Serializable
-data class CharacterAssignmentRoute(val selectionId: String) : ModalRoute
+data class CharacterAssignmentRoute(
+    val headIds: List<String>,
+    val purpose: CharacterAssignmentPurpose,
+    val sourceGroupId: String? = null,
+) : ModalRoute {
+    init {
+        require(headIds.isNotEmpty() && headIds == headIds.distinct().sorted())
+        require(sourceGroupId == null || sourceGroupId.isNotBlank())
+        require(purpose != CharacterAssignmentPurpose.AddUnresolved || sourceGroupId != null)
+    }
+}
 
 @Serializable
-data class NewCharacterRoute(val selectionId: String) : ModalRoute
+data class NewCharacterRoute(
+    val headIds: List<String>,
+    val purpose: CharacterAssignmentPurpose,
+    val sourceGroupId: String? = null,
+) : ModalRoute {
+    init {
+        require(headIds.isNotEmpty() && headIds == headIds.distinct().sorted())
+        require(sourceGroupId == null || sourceGroupId.isNotBlank())
+        require(purpose != CharacterAssignmentPurpose.AddUnresolved || sourceGroupId != null)
+    }
+}
+
+@Serializable
+enum class CharacterAssignmentPurpose {
+    AddUnresolved,
+    Reassign,
+}
 
 @Serializable
 data class PhotoViewerRoute(val photoId: String) : ModalRoute

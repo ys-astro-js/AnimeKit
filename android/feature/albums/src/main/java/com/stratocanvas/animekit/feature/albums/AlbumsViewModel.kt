@@ -3,7 +3,7 @@ package com.stratocanvas.animekit.feature.albums
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stratocanvas.animekit.core.analysis.AnalysisCoordinator
-import com.stratocanvas.animekit.core.analysis.CharacterAssignmentService
+import com.stratocanvas.animekit.core.analysis.CharacterOrganizationService
 import com.stratocanvas.animekit.core.domain.AlbumsOverview
 import com.stratocanvas.animekit.core.domain.AlbumsRepository
 import com.stratocanvas.animekit.core.domain.AnimeKitRepository
@@ -70,8 +70,8 @@ class AlbumsViewModel(
     private val mediaSourceRepository: MediaSourceRepository,
     private val mediaLibraryCoordinator: MediaLibraryCoordinator,
     private val analysisCoordinator: AnalysisCoordinator,
-    characterAssignmentService: CharacterAssignmentService? = null,
-    private val characterMutations: CharacterMutations? = characterAssignmentService?.let {
+    characterOrganizationService: CharacterOrganizationService? = null,
+    private val characterMutations: CharacterMutations? = characterOrganizationService?.let {
         ServiceCharacterMutations(it)
     },
 ) : ViewModel() {
@@ -335,14 +335,16 @@ interface CharacterMutations {
 }
 
 private class ServiceCharacterMutations(
-    private val service: CharacterAssignmentService,
+    private val service: CharacterOrganizationService,
 ) : CharacterMutations {
     override suspend fun assignToCharacter(groupId: String, characterId: Long) {
-        service.assignToCharacter(groupId, characterId)
+        val headIds = service.unresolvedGroupHeadIds(groupId)
+        service.assignHeads(service.headStates(headIds), characterId)
     }
 
     override suspend fun createCharacter(groupId: String, label: String) {
-        service.createCharacter(groupId, label)
+        val headIds = service.unresolvedGroupHeadIds(groupId)
+        service.createCharacter(label, service.headStates(headIds))
     }
 }
 

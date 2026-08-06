@@ -1,6 +1,5 @@
 package com.stratocanvas.animekit.feature.analysis
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -300,28 +300,29 @@ private fun AnalysisUnresolvedCard(
     onOpen: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
-    Box(
+    Card(
+        onClick = { onOpen(group.id) },
         modifier = Modifier
             .width(132.dp)
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onOpen(group.id) }
             .testTag("analysis-unresolved-${group.id}"),
     ) {
-        PhotoThumbnail(
-            photo = group.representative.photo,
-            onAvailabilityChanged = { availability ->
-                onPhotoAvailabilityChanged(group.representative.photo.id, availability)
-            },
-            modifier = Modifier.fillMaxSize(),
-            cropBounds = group.representative.bounds,
-        )
-        Badge(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(8.dp),
-        ) {
-            Text(group.members.size.toString())
+        Box(Modifier.fillMaxSize()) {
+            PhotoThumbnail(
+                photo = group.representative.photo,
+                onAvailabilityChanged = { availability ->
+                    onPhotoAvailabilityChanged(group.representative.photo.id, availability)
+                },
+                modifier = Modifier.fillMaxSize(),
+                cropBounds = group.representative.bounds,
+            )
+            Badge(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp),
+            ) {
+                Text(group.members.size.toString())
+            }
         }
     }
 }

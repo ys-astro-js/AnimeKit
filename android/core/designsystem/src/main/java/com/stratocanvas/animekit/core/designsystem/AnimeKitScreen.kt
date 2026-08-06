@@ -44,6 +44,7 @@ fun AnimeKitScreen(
     onNavigateBack: () -> Unit = {},
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit = { padding ->
@@ -77,6 +78,7 @@ fun AnimeKitScreen(
                 )
             }
         },
+        bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         snackbarHost = {
             if (snackbarHostState != null) SnackbarHost(snackbarHostState)

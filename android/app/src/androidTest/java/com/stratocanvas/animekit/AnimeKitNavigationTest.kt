@@ -2,7 +2,9 @@ package com.stratocanvas.animekit
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,7 +32,9 @@ import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
 import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
+import com.stratocanvas.animekit.navigation.CharacterAssignmentPurpose
 import com.stratocanvas.animekit.navigation.NewCharacterRoute
+import com.stratocanvas.animekit.navigation.CharacterDetailRoute
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
 import org.junit.Rule
@@ -47,7 +51,10 @@ class AnimeKitNavigationTest {
             backStack = listOf(
                 AlbumsRoute,
                 UnresolvedRoute,
-                UnresolvedClusterRoute(clusterId = "group-1"),
+                UnresolvedClusterRoute(
+                    sourceGroupId = "group-1",
+                    anchorHeadIds = listOf("head-1"),
+                ),
             ),
         )
 
@@ -75,8 +82,16 @@ class AnimeKitNavigationTest {
         setRestorableContent(
             backStack = listOf(
                 AlbumsRoute,
-                CharacterAssignmentRoute(selectionId = "selection-4"),
-                NewCharacterRoute(selectionId = "selection-4"),
+                CharacterAssignmentRoute(
+                    headIds = listOf("head-4"),
+                    purpose = CharacterAssignmentPurpose.AddUnresolved,
+                    sourceGroupId = "group-4",
+                ),
+                NewCharacterRoute(
+                    headIds = listOf("head-4"),
+                    purpose = CharacterAssignmentPurpose.AddUnresolved,
+                    sourceGroupId = "group-4",
+                ),
             ),
         )
 
@@ -91,7 +106,11 @@ class AnimeKitNavigationTest {
                 AnimeKitNavigation(
                     initialBackStack = listOf(
                         AlbumsRoute,
-                        CharacterAssignmentRoute(selectionId = "selection-4"),
+                        CharacterAssignmentRoute(
+                            headIds = listOf("head-4"),
+                            purpose = CharacterAssignmentPurpose.AddUnresolved,
+                            sourceGroupId = "group-4",
+                        ),
                     ),
                     albumsUiState = AlbumsUiState(
                         overview = AlbumsOverview(
@@ -117,6 +136,166 @@ class AnimeKitNavigationTest {
 
         composeRule.runOnIdle { assertTrue(assignmentRequested) }
         composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
+        composeRule.onNodeWithTag("character-assignment-toolbar").assertIsDisplayed()
+    }
+
+    @Test
+    fun phaseSixSelectionActionsUseFloatingToolbars() {
+        val selectedPhoto = photo("photo-1")
+        val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
+        val character = CharacterAlbumSummary(
+            id = 9,
+            name = "아냐",
+            photos = listOf(selectedPhoto),
+            representativePhoto = selectedPhoto,
+            representativeHeadBounds = head.bounds,
+            heads = listOf(head),
+        )
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, CharacterDetailRoute(9)),
+                    albumsUiState = AlbumsUiState(
+                        overview = AlbumsOverview(
+                            characters = listOf(character),
+                            unresolvedGroupCount = 0,
+                            duplicateGroupCount = 0,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(AlbumsR.string.select_photos),
+        ).performClick()
+        composeRule.onNodeWithTag("character-selection-toolbar").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(AlbumsR.string.close_selection),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(AlbumsR.string.change_character),
+        ).assertIsNotEnabled()
+        composeRule.onNodeWithTag("character-photo-photo-1").performClick()
+
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(AlbumsR.string.change_character),
+        ).assertIsEnabled()
+    }
+
+    @Test
+    fun unresolvedSelectionUsesFloatingToolbar() {
+        val selectedPhoto = photo("photo-1")
+        val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
+        val unresolved = UnresolvedGroupSummary(
+            id = "group-1",
+            representative = head,
+            members = listOf(head),
+        )
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, UnresolvedRoute),
+                    albumsUiState = AlbumsUiState(unresolvedGroups = listOf(unresolved)),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.select_photos,
+            ),
+        ).performClick()
+        composeRule.onNodeWithTag("unresolved-selection-toolbar").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.remove_from_review,
+            ),
+        ).assertIsNotEnabled()
+        composeRule.onNodeWithTag("unresolved-group-group-1").performClick()
+
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.remove_from_review,
+            ),
+        ).assertIsEnabled()
+    }
+
+    @Test
+    fun unresolvedClusterWithoutCharactersDisablesMoveAction() {
+        val selectedPhoto = photo("photo-1")
+        val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
+        val unresolved = UnresolvedGroupSummary(
+            id = "group-1",
+            representative = head,
+            members = listOf(head),
+        )
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        UnresolvedClusterRoute(
+                            sourceGroupId = unresolved.id,
+                            anchorHeadIds = listOf(head.id),
+                        ),
+                    ),
+                    albumsUiState = AlbumsUiState(unresolvedGroups = listOf(unresolved)),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("unresolved-cluster-toolbar").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.move_character,
+            ),
+        ).assertIsNotEnabled()
+    }
+
+    @Test
+    fun recommendedCharacterAcceptanceStaysInTopAppBar() {
+        val selectedPhoto = photo("photo-1")
+        val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
+        val character = CharacterAlbumSummary(
+            id = 9,
+            name = "아냐",
+            photos = emptyList(),
+            representativePhoto = null,
+            representativeHeadBounds = null,
+        )
+        val unresolved = UnresolvedGroupSummary(
+            id = "group-1",
+            representative = head,
+            members = listOf(head),
+            recommendedCharacterId = character.id,
+            recommendedCharacterName = character.name,
+            matchPercentage = 90,
+        )
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        UnresolvedClusterRoute(
+                            sourceGroupId = unresolved.id,
+                            anchorHeadIds = listOf(head.id),
+                        ),
+                    ),
+                    albumsUiState = AlbumsUiState(
+                        overview = AlbumsOverview(
+                            characters = listOf(character),
+                            unresolvedGroupCount = 1,
+                            duplicateGroupCount = 0,
+                        ),
+                        unresolvedGroups = listOf(unresolved),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("accept-suggestion-top-app-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("unresolved-cluster-toolbar").assertIsDisplayed()
     }
 
     @Test
@@ -198,9 +377,12 @@ class AnimeKitNavigationTest {
         composeRule.onNodeWithTag("unresolved").assertIsDisplayed()
         composeRule.onNodeWithTag("unresolved-group-group-1").performClick()
         composeRule.onNodeWithTag("unresolved-cluster").assertIsDisplayed()
-        composeRule.onNodeWithText(composeRule.activity.getString(
-            com.stratocanvas.animekit.feature.review.R.string.assign_character,
-        )).performClick()
+        composeRule.onNodeWithTag("unresolved-cluster-toolbar").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.move_character,
+            ),
+        ).performClick()
         composeRule.onNodeWithTag("assign-character-9").performClick()
         composeRule.runOnIdle { assertTrue(assignment == ("group-1" to 9L)) }
         composeRule.onNodeWithTag("unresolved").assertIsDisplayed()

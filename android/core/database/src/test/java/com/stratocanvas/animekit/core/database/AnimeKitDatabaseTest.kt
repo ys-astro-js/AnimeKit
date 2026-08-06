@@ -4,6 +4,10 @@ import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.AnalysisFailureKind
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAggregate
+import com.stratocanvas.animekit.core.domain.CharacterAggregateUpdate
+import com.stratocanvas.animekit.core.domain.CharacterHeadState
+import com.stratocanvas.animekit.core.domain.CharacterMutationResult
+import com.stratocanvas.animekit.core.domain.CharacterNameConflictException
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
@@ -15,6 +19,7 @@ import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
 import com.stratocanvas.animekit.core.domain.SyncCursor
+import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
 import io.objectbox.BoxStore
 import java.io.ByteArrayInputStream
@@ -39,6 +44,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -762,6 +768,183 @@ class ObjectBoxAnimeKitRepositoryTest {
     }
 
     @Test
+    fun selectedHeadReassignmentUpdatesSourceTargetAndHeadInOneTransaction() = runBlocking {
+        val first = photo("photo-1", 1)
+        val second = photo("photo-2", 2)
+        repository.upsertPhotos(listOf(first, second))
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val sourceId = characterBox.put(character("Source", basisEmbedding(0)))
+        val targetId = characterBox.put(character("Target", basisEmbedding(1)))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id, characterId = sourceId)),
+        )
+        repository.replacePhotoAnalysis(
+            second.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-2", second.id, characterId = targetId)),
+        )
+
+        val result = repository.assignHeads(
+            expectedAssignments = mapOf("head-1" to CharacterHeadState(sourceId, null)),
+            targetCharacterId = targetId,
+            aggregateUpdates = listOf(
+                CharacterAggregateUpdate(sourceId, setOf("head-1"), null),
+                CharacterAggregateUpdate(
+                    targetId,
+                    setOf("head-2"),
+                    CharacterAggregate(basisEmbedding(1), second.id, "head-2"),
+                ),
+            ),
+            updatedAtMillis = 2_000,
+        )
+
+        assertEquals(CharacterMutationResult.Changed(setOf("head-1")), result)
+        assertEquals(emptyList<DetectedHead>(), repository.headsForCharacter(sourceId))
+        assertEquals(setOf("head-1", "head-2"), repository.headsForCharacter(targetId).map {
+            it.id
+        }.toSet())
+        assertNull(characterBox.get(sourceId).mergedEmbedding)
+        assertEquals("head-2", characterBox.get(targetId).representativeHeadUuid)
+    }
+
+    @Test
+    fun staleHeadAssignmentLeavesEveryRelationshipUnchanged() = runBlocking {
+        val first = photo("photo-1", 1)
+        repository.upsertPhotos(listOf(first))
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val sourceId = characterBox.put(character("Source", basisEmbedding(0)))
+        val targetId = characterBox.put(character("Target", basisEmbedding(1)))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id, characterId = sourceId)),
+        )
+
+        val result = repository.assignHeads(
+            expectedAssignments = mapOf("head-1" to CharacterHeadState(null, "old-group")),
+            targetCharacterId = targetId,
+            aggregateUpdates = listOf(
+                CharacterAggregateUpdate(targetId, emptySet(), null),
+            ),
+            updatedAtMillis = 2_000,
+        )
+
+        assertEquals(CharacterMutationResult.Stale, result)
+        assertEquals(setOf("head-1"), repository.headsForCharacter(sourceId).map { it.id }.toSet())
+        assertEquals(emptyList<DetectedHead>(), repository.headsForCharacter(targetId))
+    }
+
+    @Test
+    fun invalidAggregateRollsBackSelectedHeadAndEveryCharacterUpdate() = runBlocking {
+        val first = photo("photo-1", 1)
+        repository.upsertPhotos(listOf(first))
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val sourceId = characterBox.put(character("Source", basisEmbedding(0)))
+        val targetId = characterBox.put(character("Target", basisEmbedding(1)))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id, characterId = sourceId)),
+        )
+
+        val failure = runCatching {
+            repository.assignHeads(
+                expectedAssignments = mapOf("head-1" to CharacterHeadState(sourceId, null)),
+                targetCharacterId = targetId,
+                aggregateUpdates = listOf(
+                    CharacterAggregateUpdate(sourceId, setOf("head-1"), null),
+                    CharacterAggregateUpdate(
+                        targetId,
+                        emptySet(),
+                        CharacterAggregate(basisEmbedding(1), first.id, "missing-head"),
+                    ),
+                ),
+                updatedAtMillis = 2_000,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(setOf("head-1"), repository.headsForCharacter(sourceId).map { it.id }.toSet())
+        assertEquals(emptyList<DetectedHead>(), repository.headsForCharacter(targetId))
+        assertEquals("head-Target", characterBox.get(targetId).representativeHeadUuid)
+    }
+
+    @Test
+    fun renameRejectsCaseAndDiacriticInsensitiveDuplicate() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val firstId = characterBox.put(character("Héro", basisEmbedding(0)).copy(normalizedName = "hero"))
+        val secondId = characterBox.put(character("Other", basisEmbedding(1)).copy(normalizedName = "other"))
+
+        try {
+            repository.renameCharacter(secondId, "  HERO  ", 2_000)
+            fail("Expected duplicate character name to be rejected")
+        } catch (_: CharacterNameConflictException) {
+            assertEquals("Other", characterBox.get(secondId).label)
+            assertEquals("Héro", characterBox.get(firstId).label)
+        }
+    }
+
+    @Test
+    fun deletingCharacterUnassignsHeadsWithoutDeletingPhotosOrUris() = runBlocking {
+        val first = photo("photo-1", 1)
+        repository.upsertPhotos(listOf(first))
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val characterId = characterBox.put(character("Hero", basisEmbedding(0)))
+        repository.replacePhotoAnalysis(
+            first.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-1", first.id, characterId = characterId)),
+        )
+
+        val result = repository.deleteCharacter(characterId)
+
+        assertEquals(CharacterMutationResult.Changed(setOf("head-1")), result)
+        assertNull(characterBox.get(characterId))
+        assertEquals(null, repository.headsForPhoto(first.id).single().characterId)
+        assertEquals(first.contentUri, repository.snapshot().photos.single().contentUri)
+    }
+
+    @Test
+    fun manualGroupMutationAndHeadRemovalPersistAcrossReopen() = runBlocking {
+        val photos = listOf(photo("photo-1", 1), photo("photo-2", 2), photo("photo-3", 3))
+        repository.upsertPhotos(photos)
+        photos.forEachIndexed { index, asset ->
+            repository.replacePhotoAnalysis(
+                asset.id,
+                PhotoProcessingState.Processed,
+                listOf(head("head-${index + 1}", asset.id, unresolvedGroupId = "auto")),
+            )
+        }
+        val expectedIds = setOf("head-1", "head-2", "head-3")
+        val manual = unresolvedReplacement("manual", expectedIds.toList(), isManual = true)
+        assertEquals(
+            CharacterMutationResult.Changed(expectedIds),
+            repository.replaceManualUnresolvedGroups(mapOf("auto" to expectedIds), listOf(manual)),
+        )
+        assertEquals(
+            CharacterMutationResult.Changed(setOf("head-3")),
+            repository.removeUnresolvedHeads(
+                mapOf("head-3" to CharacterHeadState(null, "manual")),
+            ),
+        )
+        val remaining = listOf("head-1", "head-2")
+        repository.replaceUnresolvedGroupMetadata(
+            listOf(unresolvedReplacement("manual", remaining, isManual = true)),
+        )
+
+        store.close()
+        store = openStore(storeDirectory)
+        repository = ObjectBoxAnimeKitRepository(store)
+
+        assertEquals(setOf("manual"), repository.manualUnresolvedGroupIds())
+        assertEquals(remaining, repository.unresolvedGroups.first().single().members.map { it.id })
+        assertEquals(emptyList<DetectedHead>(), repository.headsForPhoto("photo-3"))
+        assertEquals(3, repository.snapshot().photos.size)
+    }
+
+    @Test
     fun objectBoxStoreAndCoordinatorRestoreAllPhotoAccessStates() = runBlocking {
         verifyCoordinatorRestart(
             name = "full",
@@ -905,6 +1088,21 @@ class ObjectBoxAnimeKitRepositoryTest {
     private fun basisEmbedding(index: Int): FloatArray = FloatArray(EMBEDDING_DIMENSION).apply {
         this[index] = 1f
     }
+
+    private fun unresolvedReplacement(
+        id: String,
+        headIds: List<String>,
+        isManual: Boolean,
+    ) = UnresolvedGroupReplacement(
+        id = id,
+        isManual = isManual,
+        headIds = headIds,
+        representativeHeadId = headIds.first(),
+        mergedEmbedding = basisEmbedding(0),
+        recommendedCharacterId = null,
+        matchPercentage = null,
+        displayOrder = 0,
+    )
 
     private companion object {
         const val FLOW_UPDATE_COUNT = 70

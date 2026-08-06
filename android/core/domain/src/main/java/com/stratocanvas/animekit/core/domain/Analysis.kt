@@ -132,7 +132,7 @@ data class DuplicateGroupReplacement(
 class PhotoUnavailableDuringAnalysisException(photoId: String) :
     IllegalStateException("Photo became unavailable during analysis: $photoId")
 
-interface AnalysisRepository {
+interface AnalysisRepository : UnresolvedReviewRepository {
     val latestAnalysisRun: Flow<AnalysisRun?>
 
     suspend fun beginOrResumeRun(
@@ -195,7 +195,7 @@ interface AnalysisRepository {
 
     suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>)
 
-    suspend fun unresolvedHeads(): List<DetectedHead>
+    override suspend fun unresolvedHeads(): List<DetectedHead>
 
     suspend fun replaceUnresolvedGroups(assignments: Map<String, String>)
 
@@ -216,4 +216,8 @@ interface AnalysisRepository {
     ): Long
 }
 
-interface AnimeKitDataRepository : AnimeKitRepository, AnalysisRepository, AlbumsRepository
+interface AnimeKitDataRepository :
+    AnimeKitRepository,
+    AnalysisRepository,
+    AlbumsRepository,
+    CharacterOrganizationRepository

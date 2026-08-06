@@ -1,10 +1,14 @@
 package com.stratocanvas.animekit
 
 import android.content.Context
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import com.stratocanvas.animekit.core.analysis.AnalysisCoordinator
 import com.stratocanvas.animekit.core.analysis.AndroidAnalysisImageDecoder
+import com.stratocanvas.animekit.core.analysis.CharacterOrganizationService
 import com.stratocanvas.animekit.core.analysis.PhotoAnalysisProcessor
 import com.stratocanvas.animekit.core.analysis.WorkManagerAnalysisCoordinator
 import com.stratocanvas.animekit.core.database.AnimeKitStoreFactory
@@ -16,6 +20,17 @@ import com.stratocanvas.animekit.core.ml.AndroidInferenceEngine
 import com.stratocanvas.animekit.core.ml.InferenceEngine
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
+import com.stratocanvas.animekit.feature.albums.CharacterDetailViewModel
+import com.stratocanvas.animekit.feature.review.AssignmentViewModel
+import com.stratocanvas.animekit.feature.review.ReviewViewModel
+
+interface DestinationViewModelFactories {
+    fun characterDetail(characterId: Long): ViewModelProvider.Factory
+
+    fun review(anchorHeadIds: Set<String> = emptySet()): ViewModelProvider.Factory
+
+    fun assignment(headIds: Set<String>): ViewModelProvider.Factory
+}
 
 interface AppContainer {
     val initialBackStack: List<AnimeKitRoute>
@@ -24,6 +39,8 @@ interface AppContainer {
     val mediaLibraryCoordinator: MediaLibraryCoordinator
     val inferenceEngine: InferenceEngine
     val analysisCoordinator: AnalysisCoordinator
+    val characterOrganizationService: CharacterOrganizationService
+    val destinationViewModelFactories: DestinationViewModelFactories
     val workerFactory: WorkerFactory
 }
 
@@ -53,6 +70,45 @@ class DefaultAppContainer(context: Context) : AppContainer {
             repository,
         )
     }
+    override val characterOrganizationService: CharacterOrganizationService by lazy {
+        CharacterOrganizationService(repository, inferenceEngine)
+    }
+    override val destinationViewModelFactories: DestinationViewModelFactories =
+        object : DestinationViewModelFactories {
+            override fun characterDetail(characterId: Long): ViewModelProvider.Factory =
+                viewModelFactory {
+                    initializer {
+                        CharacterDetailViewModel(
+                            characterId = characterId,
+                            albumsRepository = repository,
+                            organizationService = characterOrganizationService,
+                        )
+                    }
+                }
+
+            override fun review(anchorHeadIds: Set<String>): ViewModelProvider.Factory =
+                viewModelFactory {
+                    initializer {
+                        ReviewViewModel(
+                            albumsRepository = repository,
+                            organizationService = characterOrganizationService,
+                            anchorHeadIds = anchorHeadIds,
+                            latestAnalysisRun = repository.latestAnalysisRun,
+                        )
+                    }
+                }
+
+            override fun assignment(headIds: Set<String>): ViewModelProvider.Factory =
+                viewModelFactory {
+                    initializer {
+                        AssignmentViewModel(
+                            headIds = headIds,
+                            albumsRepository = repository,
+                            organizationService = characterOrganizationService,
+                        )
+                    }
+                }
+        }
     override val workerFactory: WorkerFactory = AnimeKitWorkerFactory(
         repository = repository,
         processor = { analysisProcessor },

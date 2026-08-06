@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.navigation3.ui)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.viewmodel.navigation3)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.work.runtime)
 
