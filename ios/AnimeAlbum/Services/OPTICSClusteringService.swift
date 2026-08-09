@@ -3,22 +3,26 @@ import Foundation
 actor OPTICSClusteringService: ClusteringService {
     let maxEpsilon: Float
     let minimumSamples: Int
+    let minimumClusterSize: Int
     let xi: Float
     nonisolated let persistenceVersion: String
 
     init(
         maxEpsilon: Float = AppConstants.opticsMaxEpsilon,
         minimumSamples: Int = AppConstants.opticsMinimumSamples,
+        minimumClusterSize: Int = AppConstants.opticsMinimumClusterSize,
         xi: Float = AppConstants.opticsXi
     ) {
         self.maxEpsilon = maxEpsilon
         self.minimumSamples = minimumSamples
+        self.minimumClusterSize = minimumClusterSize
         self.xi = xi
         persistenceVersion = UnresolvedClustering.persistenceVersion(
             clusteringConfiguration: [
                 "optics-xi",
                 String(maxEpsilon),
                 String(minimumSamples),
+                String(minimumClusterSize),
                 String(xi),
             ].joined(separator: ":")
         )
@@ -48,7 +52,7 @@ actor OPTICSClusteringService: ClusteringService {
                 label: "",
                 headIDs: indices.map { heads[$0].id },
                 representativeHeadID: heads[medoid].id,
-                mergedEmbedding: VectorMath.mergeCCIP(indices.map { heads[$0].embedding })
+                mergedEmbedding: VectorMath.mergedEmbedding(indices.map { heads[$0].embedding })
             )
         }
     }
@@ -233,7 +237,7 @@ actor OPTICSClusteringService: ClusteringService {
                 guard let corrected = corrected(start: clusterStart, end: clusterEnd) else { continue }
                 clusterStart = corrected.0
                 clusterEnd = corrected.1
-                guard clusterEnd - clusterStart + 1 >= minimumSamples,
+                guard clusterEnd - clusterStart + 1 >= minimumClusterSize,
                       clusterStart <= area.end,
                       clusterEnd >= upwardStart else { continue }
                 upwardClusters.append((clusterStart, clusterEnd))

@@ -1,4 +1,3 @@
-import Accelerate
 @preconcurrency import CoreML
 import Foundation
 import onnxruntime_objc
@@ -7,11 +6,10 @@ import UIKit
 actor ONNXInferenceEngine: InferenceEngine {
     private let detectorModel: MLModel
     private let featureRunner: ORTModelRunner
-    private let metricRunner: ORTModelRunner
     private var detectorB1IsWarmed = false
     private var featureB1IsWarmed = false
     private let imageSize = 640
-    private let featureSize = 384
+    private let featureSize = AppConstants.embeddingInputSize
 
     init(bundle: Bundle = .main) throws {
         guard MLComputeDevice.allComputeDevices.contains(where: { device in
@@ -25,16 +23,13 @@ actor ONNXInferenceEngine: InferenceEngine {
         detectorModel = try Self.makeDetectorModel(bundle: bundle)
         featureRunner = try Self.makeSession(
             environment: environment,
-            path: Self.modelURL("ccip_caformer_24_feat", bundle: bundle).path,
+            path: Self.modelURL(
+                "tiny_gap_single_arcface_stage3x1_fp16",
+                bundle: bundle
+            ).path,
             coreMLCacheDirectory: coreMLCacheDirectory,
-            requiresStaticInputShapes: true,
+            requiresStaticInputShapes: false,
             computeUnits: "CPUAndGPU"
-        )
-        metricRunner = try Self.makeSession(
-            environment: environment,
-            path: Self.modelURL("ccip_caformer_24_metrics", bundle: bundle).path,
-            coreMLCacheDirectory: coreMLCacheDirectory,
-            requiresStaticInputShapes: false
         )
     }
 
@@ -71,7 +66,7 @@ actor ONNXInferenceEngine: InferenceEngine {
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float] {
         let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
         try autoreleasepool {
-            try ImageTensorFactory.ccipTensor(
+            try ImageTensorFactory.embeddingTensor(
                 image: image,
                 normalizedBox: detection.box,
                 size: featureSize,
@@ -87,29 +82,28 @@ actor ONNXInferenceEngine: InferenceEngine {
         guard !embeddings.isEmpty else {
             return DistanceMatrix(dimension: 0, values: [])
         }
-        let values = try validateAndFlatten(embeddings)
-        let outputs = try await metricRunner.run(
-            inputValues: values,
-            inputShape: [embeddings.count, AppConstants.embeddingDimensions],
-            inputName: "input",
-            outputNames: ["output"]
-        )
-        guard let output = outputs["output"] else {
-            throw AnalysisError.invalidModelOutput("CCIP metric output")
+        try validate(embeddings)
+        let dimension = embeddings.count
+        var values = [Float](repeating: 0, count: dimension * dimension)
+        for row in 0..<dimension {
+            for column in (row + 1)..<dimension {
+                let distance = VectorMath.embeddingDistance(
+                    embeddings[row],
+                    embeddings[column]
+                )
+                values[row * dimension + column] = distance
+                values[column * dimension + row] = distance
+            }
         }
-        guard output.values.count == embeddings.count * embeddings.count else {
-            throw AnalysisError.invalidModelOutput("CCIP 거리 행렬")
-        }
-        return DistanceMatrix(
-            dimension: embeddings.count,
-            values: output.values
-        )
+        return DistanceMatrix(dimension: dimension, values: values)
     }
 
     func distances(query: [Float], candidates: [[Float]]) async throws -> [Float] {
         guard !candidates.isEmpty else { return [] }
-        let matrix = try await pairwiseDistances(for: [query] + candidates)
-        return Array(matrix.row(0).dropFirst())
+        try validate([query] + candidates)
+        return candidates.map {
+            VectorMath.embeddingDistance(query, $0)
+        }
     }
 
     func prepareModels() async throws {
@@ -127,7 +121,7 @@ actor ONNXInferenceEngine: InferenceEngine {
                 ),
                 inputShape: [1, 3, featureSize, featureSize],
                 inputName: "input",
-                outputNames: ["output"]
+                outputNames: ["embedding"]
             )
             featureB1IsWarmed = true
         }
@@ -162,14 +156,17 @@ actor ONNXInferenceEngine: InferenceEngine {
             inputBuffer: inputBuffer,
             inputShape: [1, 3, featureSize, featureSize],
             inputName: "input",
-            outputNames: ["output"]
+            outputNames: ["embedding"]
         )
-        guard let output = outputs["output"] else {
-            throw AnalysisError.invalidModelOutput("CCIP output")
+        guard let output = outputs["embedding"] else {
+            throw AnalysisError.invalidModelOutput("Tiny-GAP output")
         }
         let embedding = output.values
         guard embedding.count == AppConstants.embeddingDimensions else {
             throw AnalysisError.invalidEmbeddingDimension(embedding.count)
+        }
+        guard embedding.allSatisfy(\.isFinite) else {
+            throw AnalysisError.invalidModelOutput("Tiny-GAP embedding values")
         }
         return embedding
     }
@@ -197,11 +194,13 @@ actor ONNXInferenceEngine: InferenceEngine {
         }
     }
 
-    private func validateAndFlatten(_ embeddings: [[Float]]) throws -> [Float] {
+    private func validate(_ embeddings: [[Float]]) throws {
         for embedding in embeddings where embedding.count != AppConstants.embeddingDimensions {
             throw AnalysisError.invalidEmbeddingDimension(embedding.count)
         }
-        return embeddings.flatMap { $0 }
+        guard embeddings.allSatisfy({ $0.allSatisfy(\.isFinite) }) else {
+            throw AnalysisError.invalidModelOutput("embedding distance input")
+        }
     }
 
     private static func makeSession(

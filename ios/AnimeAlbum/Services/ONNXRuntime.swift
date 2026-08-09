@@ -19,8 +19,8 @@ final class SendableORTSession: @unchecked Sendable {
     }
 }
 
-/// Owns the backing bytes for one ORT tensor. Image preprocessing writes into
-/// this storage directly, and ownership is then handed to an ORT runner.
+/// Owns the Float32 backing bytes accepted by ONNX Runtime Objective-C.
+/// Image preprocessing writes here before ownership moves to an ORT runner.
 final class ORTFloatTensorBuffer: @unchecked Sendable {
     let data: NSMutableData
     let count: Int
@@ -115,5 +115,3 @@ actor ORTModelRunner {
         return result
     }
 }
-
-

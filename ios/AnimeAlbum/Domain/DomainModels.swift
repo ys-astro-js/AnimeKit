@@ -4,20 +4,24 @@ import Foundation
 enum AppConstants {
     static let analysisMaxPixelDimension: CGFloat = 2_048
     static let embeddingDimensions = 768
+    static let embeddingInputSize = 256
     static let detectorConfidence: Float = 0.365
     static let detectorIoU: Float = 0.7
-    static let headPaddingRatio: CGFloat = 0.10
-    static let ccipThreshold: Float = 0.17847511429108218
-    static let opticsMaxEpsilon: Float = 0.1836453739562513
-    static let opticsMinimumSamples = 5
-    static let opticsXi: Float = 0.05
+    static let headPaddingRatio: CGFloat = 0.125
+    static let headToHeadThreshold: Float = 0.3150740862
+    static let headToCharacterMergedThreshold: Float = 0.2907310724
+    static let clusterMergedToCharacterMergedThreshold: Float = 0.2862105966
+    static let opticsMaxEpsilon: Float = 0.3210796118
+    static let opticsMinimumSamples = 4
+    static let opticsMinimumClusterSize = 2
+    static let opticsXi: Float = 0.01
     static let nearestCandidateCount = 5
     static let detectorRevision = "06604feee81983792a57c21081e539c0ae229833"
-    static let ccipRevision = "eb2acdd29af1703388d3d0c04221add322bc9110"
-    static let ccipModel = "ccip-caformer-24-randaug-pruned"
-    static let ccipModelVersion = "\(ccipRevision)/\(ccipModel)"
-    static let preprocessingVersion = "rgb-top-left-v2"
-    static let modelVersion = "\(detectorRevision):\(ccipModelVersion):\(preprocessingVersion)"
+    static let embeddingRevision = "39c7bb32f83c11bbb13cb23058f8852a4dac88ed"
+    static let embeddingModel = "tiny-gap-single-arcface-stage3x1"
+    static let embeddingModelVersion = "\(embeddingRevision)/\(embeddingModel)"
+    static let preprocessingVersion = "rgb-top-left-dinov3-256-head-1.25-v1"
+    static let modelVersion = "\(detectorRevision):\(embeddingModelVersion):\(preprocessingVersion)"
 }
 
 struct DistanceMatrix: Sendable {

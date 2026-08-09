@@ -20,6 +20,7 @@ enum UnresolvedClustering {
             "optics-xi",
             String(AppConstants.opticsMaxEpsilon),
             String(AppConstants.opticsMinimumSamples),
+            String(AppConstants.opticsMinimumClusterSize),
             String(AppConstants.opticsXi),
         ].joined(separator: ":")
     )
@@ -30,7 +31,7 @@ enum UnresolvedClustering {
         [
             "v1",
             AppConstants.modelVersion,
-            String(AppConstants.ccipThreshold),
+            String(AppConstants.clusterMergedToCharacterMergedThreshold),
             clusteringConfiguration,
         ].joined(separator: ":")
     }
@@ -51,7 +52,7 @@ enum UnresolvedClustering {
                 let distance: Float
                 if !centerEmbedding.isEmpty,
                    member.embedding.count == centerEmbedding.count {
-                    let candidate = VectorMath.ccipDistance(
+                    let candidate = VectorMath.embeddingDistance(
                         member.embedding,
                         centerEmbedding
                     )
@@ -86,7 +87,7 @@ enum UnresolvedClustering {
                   VectorMath.l2Norm(embedding) > .ulpOfOne else {
                 return nil
             }
-            let distance = VectorMath.ccipDistance(clusterEmbedding, embedding)
+            let distance = VectorMath.embeddingDistance(clusterEmbedding, embedding)
             guard distance.isFinite else { return nil }
             return (character, distance)
         }.min {
@@ -97,12 +98,13 @@ enum UnresolvedClustering {
         }
 
         guard let nearest,
-              nearest.distance <= AppConstants.ccipThreshold else {
+              nearest.distance
+                <= AppConstants.clusterMergedToCharacterMergedThreshold else {
             return nil
         }
         return ClusterCharacterMatch(
             characterID: nearest.character.id,
-            matchPercentage: VectorMath.ccipMatchPercentage(
+            matchPercentage: VectorMath.matchPercentage(
                 for: nearest.distance
             )
         )
@@ -179,7 +181,7 @@ enum UnresolvedClustering {
               rhs.mergedEmbedding.count == AppConstants.embeddingDimensions else {
             return .infinity
         }
-        let distance = VectorMath.ccipDistance(
+        let distance = VectorMath.embeddingDistance(
             lhs.mergedEmbedding,
             rhs.mergedEmbedding
         )

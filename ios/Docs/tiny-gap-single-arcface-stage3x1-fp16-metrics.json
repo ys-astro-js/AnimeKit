@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "model": {
+    "name": "tiny-gap-single-arcface-stage3x1",
+    "precision": "fp16",
+    "dynamic_batch": true,
+    "production_onnx_sha256": "d04f109267fcbdeea345c63fda95b50f1e2f96ee15c9c5943a52b610fe21ea4b",
+    "source_onnx_sha256": "5c68c706fd63f354917a1505f73421a743a4e8a92cb4171b58e400de3af84954"
+  },
+  "input": {
+    "size": 256,
+    "crop": "detected_1.25x_head_crop",
+    "mean": [0.485, 0.456, 0.406],
+    "standard_deviation": [0.229, 0.224, 0.225]
+  },
+  "distance": "(1 - cosine_similarity) / 2 over L2-normalized embeddings",
+  "head_to_head": {
+    "threshold": 0.3150740862,
+    "f1": 0.8674329501915709,
+    "precision": 0.9363110008271298,
+    "recall": 0.807994289793005,
+    "true_positive": 2264,
+    "false_positive": 154,
+    "false_negative": 538,
+    "ordered_pair_count": 114244
+  },
+  "head_to_character_merged": {
+    "threshold": 0.2907310724
+  },
+  "cluster_merged_to_character_merged": {
+    "threshold": 0.2862105966
+  },
+  "optics": {
+    "max_eps": 0.3210796118,
+    "min_samples": 4,
+    "min_cluster_size": 2,
+    "xi": 0.01,
+    "adjusted_rand_index": 0.7481848123
+  }
+}

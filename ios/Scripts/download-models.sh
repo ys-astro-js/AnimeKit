@@ -52,6 +52,19 @@ verify "01c63f47d6dec4fb3880a8fe63344585a6ad6d2839a6733033507077a3e0be45" "head_
 PYTHONPATH="$ONNX_TOOLS" python3 "$ROOT/Scripts/convert-ccip-feature-fp16.py" "$DEST"
 verify "8d553d789d1e4e9213fb2d63eef1d437b1a7d06f90dcdade8bc457ef010010a3" "ccip_caformer_24_feat.onnx"
 
+TINY_GAP_OUTPUT="tiny_gap_single_arcface_stage3x1_fp16.onnx"
+if [ -n "${TINY_GAP_MODEL_SOURCE:-}" ]; then
+  PYTHONPATH="$ONNX_TOOLS" python3 \
+    "$ROOT/Scripts/prepare-tiny-gap-coreml-onnx.py" \
+    "$TINY_GAP_MODEL_SOURCE" \
+    "$DEST/$TINY_GAP_OUTPUT"
+elif [ ! -f "$DEST/$TINY_GAP_OUTPUT" ]; then
+  echo "Tiny-GAP source model is required." >&2
+  echo "Set TINY_GAP_MODEL_SOURCE to model_fp16.onnx and run this script again." >&2
+  exit 1
+fi
+verify "d04f109267fcbdeea345c63fda95b50f1e2f96ee15c9c5943a52b610fe21ea4b" "$TINY_GAP_OUTPUT"
+
 if [ -n "${COREML_PYTHON:-}" ]; then
   coreml_python="$COREML_PYTHON"
 elif command -v python3.13 >/dev/null 2>&1; then

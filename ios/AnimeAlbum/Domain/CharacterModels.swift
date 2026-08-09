@@ -99,7 +99,7 @@ struct CharacterDataArchive: Codable, Sendable {
     init(characters: [CharacterRecord]) {
         typeIdentifier = Self.expectedTypeIdentifier
         formatVersion = Self.currentFormatVersion
-        embeddingModelVersion = AppConstants.ccipModelVersion
+        embeddingModelVersion = AppConstants.embeddingModelVersion
         self.characters = characters
             .sorted {
                 $0.label.localizedStandardCompare($1.label)
@@ -134,7 +134,7 @@ struct CharacterDataArchive: Codable, Sendable {
                 formatVersion
             )
         }
-        guard embeddingModelVersion == AppConstants.ccipModelVersion else {
+        guard embeddingModelVersion == AppConstants.embeddingModelVersion else {
             throw CharacterDataArchiveError.incompatibleEmbeddingModel
         }
 
@@ -273,7 +273,7 @@ enum CharacterListSorter {
             CharacterListRanking(
                 character: character,
                 matchPercentage: distancesByCharacterID[character.id].map {
-                    VectorMath.ccipMatchPercentage(for: $0)
+                    VectorMath.matchPercentage(for: $0)
                 }
             )
         }
@@ -283,7 +283,7 @@ enum CharacterListSorter {
         let embeddings = heads
             .map(\.embedding)
             .filter { $0.count == AppConstants.embeddingDimensions }
-        return VectorMath.mergeCCIP(embeddings)
+        return VectorMath.mergedEmbedding(embeddings)
     }
 
     static func rankings(
@@ -310,7 +310,7 @@ enum CharacterListSorter {
               VectorMath.l2Norm(candidateEmbedding) > .ulpOfOne else {
             return nil
         }
-        let distance = VectorMath.ccipDistance(
+        let distance = VectorMath.embeddingDistance(
             referenceEmbedding,
             candidateEmbedding
         )

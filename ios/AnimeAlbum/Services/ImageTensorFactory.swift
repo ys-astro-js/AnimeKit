@@ -55,14 +55,14 @@ enum ImageTensorFactory {
         ) { _ in }
     }
 
-    static func ccipTensor(
+    static func embeddingTensor(
         image: UIImage,
         normalizedBox: NormalizedBox,
         size: Int,
         into destination: UnsafeMutablePointer<Float>
     ) throws {
         let crop = try croppedImage(image: image, normalizedBox: normalizedBox)
-        try ccipTensor(croppedImage: crop, size: size, into: destination)
+        try embeddingTensor(croppedImage: crop, size: size, into: destination)
     }
 
     static func croppedImage(image: UIImage, normalizedBox: NormalizedBox) throws -> UIImage {
@@ -75,7 +75,7 @@ enum ImageTensorFactory {
         return UIImage(cgImage: crop, scale: 1, orientation: .up)
     }
 
-    static func ccipTensor(
+    static func embeddingTensor(
         croppedImage: UIImage,
         size: Int,
         into destination: UnsafeMutablePointer<Float>
@@ -85,8 +85,8 @@ enum ImageTensorFactory {
             context.interpolationQuality = .medium
             context.draw(crop, in: CGRect(x: 0, y: 0, width: size, height: size))
         }
-        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
-        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+        let mean: [Float] = [0.485, 0.456, 0.406]
+        let standardDeviation: [Float] = [0.229, 0.224, 0.225]
         let minimum = zip(mean, standardDeviation).map { -$0 / $1 }
         let maximum = zip(mean, standardDeviation).map { (1 - $0) / $1 }
         try normalizedPlanarRGB(

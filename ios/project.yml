@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "6.0"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     DEVELOPMENT_TEAM: 99KWDBSGCG
-    CURRENT_PROJECT_VERSION: 3
+    CURRENT_PROJECT_VERSION: 4
     MARKETING_VERSION: 0.2.0
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
 targets:
@@ -21,6 +21,9 @@ targets:
         excludes:
           - Resources/Models/README.md
           - Resources/Models/head_detect_v2.0_n.onnx
+          - Resources/Models/ccip_caformer_24_feat.onnx
+          - Resources/Models/ccip_caformer_24_metrics.onnx
+          - Resources/Models/ccip_caformer_24_feat_native_*
           - Services/PDQBridge.mm
       - path: AnimeAlbum/Services/PDQBridge.mm
         compilerFlags: "-Wno-documentation -O3"

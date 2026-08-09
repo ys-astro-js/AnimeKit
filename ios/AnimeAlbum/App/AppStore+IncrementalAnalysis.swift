@@ -43,7 +43,7 @@ extension AppStore {
                 let nearestCharacter = best.map { approximate[$0].0 }
                 let nearestDistance = best.map { exact[$0] }
                 let isMatched = nearestDistance.map {
-                    $0 <= AppConstants.ccipThreshold
+                    $0 <= AppConstants.headToCharacterMergedThreshold
                 } ?? false
                 var matchedAlbumID: String?
                 if isMatched, var nearestCharacter {
@@ -144,7 +144,7 @@ extension AppStore {
             try await repository.deleteCharacter(characterID)
             return
         }
-        character.mergedEmbedding = VectorMath.mergeCCIP(members.map(\.embedding))
+        character.mergedEmbedding = VectorMath.mergedEmbedding(members.map(\.embedding))
         let distances = try await inference.pairwiseDistances(for: members.map(\.embedding))
         let medoid = VectorMath.medoidIndex(in: Array(members.indices), distances: distances)
         character.representativeHeadID = members[medoid].id

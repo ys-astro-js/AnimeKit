@@ -47,21 +47,21 @@ enum VectorMath {
         return 1 - dot / denominator
     }
 
-    /// The official CCIP metrics graph maps cosine similarity to [0, 1]
+    /// Tiny-GAP's metric contract maps cosine similarity to [0, 1]
     /// with `(1 - similarity) / 2`.
-    static func ccipDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
+    static func embeddingDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
         min(1, max(0, cosineDistance(lhs, rhs) / 2))
     }
 
-    static func ccipMatchPercentage(for distance: Float) -> Int {
+    static func matchPercentage(for distance: Float) -> Int {
         Int(((1 - distance) * 100).rounded())
     }
 
-    static func ccipMatchPercentage(forSimilarity similarity: Float) -> Int {
-        ccipMatchPercentage(for: 1 - similarity)
+    static func matchPercentage(forSimilarity similarity: Float) -> Int {
+        matchPercentage(for: 1 - similarity)
     }
 
-    static func mergeCCIP(_ embeddings: [[Float]]) -> [Float] {
+    static func mergedEmbedding(_ embeddings: [[Float]]) -> [Float] {
         guard let first = embeddings.first else { return [] }
         let lengths = embeddings.map(l2Norm)
         var meanDirection = [Float](repeating: 0, count: first.count)

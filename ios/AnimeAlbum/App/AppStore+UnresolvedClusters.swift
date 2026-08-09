@@ -242,7 +242,7 @@ extension AppStore {
                 label: label,
                 representativeAssetIdentifier: representative.assetIdentifier,
                 representativeHeadID: representative.id,
-                mergedEmbedding: VectorMath.mergeCCIP(
+                mergedEmbedding: VectorMath.mergedEmbedding(
                     members.map(\.embedding)
                 ),
                 albumIdentifier: albumID,
@@ -322,7 +322,7 @@ extension AppStore {
             label: "",
             headIDs: members.map(\.id),
             representativeHeadID: representative.id,
-            mergedEmbedding: VectorMath.mergeCCIP(members.map(\.embedding))
+            mergedEmbedding: VectorMath.mergedEmbedding(members.map(\.embedding))
         )
     }
 
