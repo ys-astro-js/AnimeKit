@@ -27,6 +27,12 @@ import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
+import com.stratocanvas.animekit.core.domain.PhotoViewerAnnotationHead
+import com.stratocanvas.animekit.core.domain.PhotoViewerItem
+import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
+import com.stratocanvas.animekit.core.domain.PhotoViewerSnapshot
+import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
+import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
@@ -142,6 +148,29 @@ internal class ObjectBoxAnimeKitRepository(
     }
         .buffer(Channel.CONFLATED)
         .map { readDuplicateGroups() }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
+
+    override fun observe(source: PhotoViewerSourceKey): Flow<PhotoViewerSnapshot> = callbackFlow {
+        fun notifyChanged() {
+            val result = trySend(Unit)
+            check(result.isSuccess || result.isClosed) {
+                "Photo viewer flow rejected the latest change"
+            }
+        }
+
+        val subscriptions = listOf(
+            photoBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            headBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            characterBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            unresolvedGroupBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            runBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+        )
+        notifyChanged()
+        awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
+    }
+        .buffer(Channel.CONFLATED)
+        .map { readPhotoViewerSnapshot(source) }
         .flowOn(Dispatchers.IO)
         .distinctUntilChanged()
 
@@ -276,6 +305,37 @@ internal class ObjectBoxAnimeKitRepository(
         ).sorted().joinToString("\n")
         runBox.put(activeRun)
         activeRun.toDomain()
+    }
+
+    override suspend fun requestReanalysisRun(
+        photoId: String,
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): ReanalysisRequestResult = store.callInTx {
+        val activeRun = runBox.all
+            .maxByOrNull(AnalysisRunEntity::objectBoxId)
+            ?.takeIf { it.stateRaw in CLAIMABLE_RUN_STATES }
+        if (activeRun != null) {
+            return@callInTx ReanalysisRequestResult.AnalysisAlreadyActive
+        }
+        val photo = photoBox.findUnique(PhotoAssetEntity_.assetIdentifier.equal(photoId))
+            ?: return@callInTx ReanalysisRequestResult.PhotoMissing
+        if (photo.availabilityRaw != PhotoAvailability.Available.name) {
+            return@callInTx ReanalysisRequestResult.PhotoUnavailable
+        }
+        photo.analysisRunIdentifier = runId
+        photo.processingStateRaw = PhotoProcessingState.Pending.name
+        photoBox.put(photo)
+        val run = AnalysisRunEntity(
+            runIdentifier = runId,
+            revision = revision,
+            stateRaw = AnalysisRunState.Queued.name,
+            createdAtMillis = createdAtMillis,
+            totalPhotos = 1,
+        )
+        runBox.put(run)
+        ReanalysisRequestResult.Enqueued(run.toDomain())
     }
 
     override suspend fun run(runId: String): AnalysisRun? =
@@ -902,6 +962,151 @@ internal class ObjectBoxAnimeKitRepository(
         DetectedHeadEntity_.assetIdentifier.equal(photoId),
     ).map(DetectedHeadEntity::toDomain)
 
+    private fun readPhotoViewerSnapshot(source: PhotoViewerSourceKey): PhotoViewerSnapshot =
+        store.callInReadTx {
+            val photosById = photoBox.all
+                .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
+                .associateBy(PhotoAssetEntity::assetIdentifier)
+            val heads = headBox.all
+            val headsByPhotoId = heads.groupBy(DetectedHeadEntity::assetIdentifier)
+            val characterNamesById = characterBox.all.associate { character ->
+                character.id to character.label
+            }
+            val registeredCharacterCount = characterBox.count().toInt()
+            val analysisIsActive = runBox.all
+                .maxByOrNull(AnalysisRunEntity::objectBoxId)
+                ?.stateRaw in CLAIMABLE_RUN_STATES
+            when (source) {
+                is PhotoViewerSourceKey.Character -> characterViewerSnapshot(
+                    characterId = source.characterId,
+                    photosById = photosById,
+                    heads = heads,
+                    headsByPhotoId = headsByPhotoId,
+                    characterNamesById = characterNamesById,
+                    registeredCharacterCount = registeredCharacterCount,
+                    analysisIsActive = analysisIsActive,
+                    source = source,
+                )
+                is PhotoViewerSourceKey.Unresolved -> unresolvedViewerSnapshot(
+                    source = source,
+                    registeredCharacterCount = registeredCharacterCount,
+                    analysisIsActive = analysisIsActive,
+                )
+            }
+        }
+
+    private fun characterViewerSnapshot(
+        characterId: Long,
+        photosById: Map<String, PhotoAssetEntity>,
+        heads: List<DetectedHeadEntity>,
+        headsByPhotoId: Map<String, List<DetectedHeadEntity>>,
+        characterNamesById: Map<Long, String>,
+        registeredCharacterCount: Int,
+        analysisIsActive: Boolean,
+        source: PhotoViewerSourceKey.Character,
+    ): PhotoViewerSnapshot {
+        val characterName = characterNamesById[characterId]
+        if (characterName == null) {
+            return PhotoViewerSnapshot(
+                source = source,
+                title = "",
+                items = emptyList(),
+                registeredCharacterCount = registeredCharacterCount,
+                analysisIsActive = analysisIsActive,
+            )
+        }
+        val characterPhotoIds = heads
+            .asSequence()
+            .filter { head -> head.characterId == characterId && head.assetIdentifier in photosById }
+            .map(DetectedHeadEntity::assetIdentifier)
+            .distinct()
+            .toList()
+        val items = characterPhotoIds.mapNotNull { photoId ->
+            val photo = photosById[photoId] ?: return@mapNotNull null
+            val photoHeads = headsByPhotoId[photoId].orEmpty()
+            val actionHeadIds = photoHeads
+                .filter { head -> head.characterId == characterId }
+                .map(DetectedHeadEntity::uuid)
+            if (actionHeadIds.isEmpty()) return@mapNotNull null
+            PhotoViewerItem(
+                id = photoId,
+                photo = photo.toDomain(),
+                title = characterName,
+                actionHeadIds = actionHeadIds,
+                annotationHeads = photoHeads.map { head ->
+                    head.toAnnotation(
+                        characterNamesById = characterNamesById,
+                        highlightedCharacterId = characterId,
+                    )
+                },
+                highlightedCharacterId = characterId,
+                canDeleteOriginal = photo.hasMediaStoreIdentity(),
+                removeAction = PhotoViewerRemoveAction.RemoveFromAlbum,
+            )
+        }
+        return PhotoViewerSnapshot(
+            source = source,
+            title = characterName,
+            items = items,
+            registeredCharacterCount = registeredCharacterCount,
+            analysisIsActive = analysisIsActive,
+        )
+    }
+
+    private fun unresolvedViewerSnapshot(
+        source: PhotoViewerSourceKey.Unresolved,
+        registeredCharacterCount: Int,
+        analysisIsActive: Boolean,
+    ): PhotoViewerSnapshot {
+        val groups = readUnresolvedGroups()
+        val activeGroup = groups.mostOverlapping(source.anchorHeadIds.toSet())
+            ?: groups.firstOrNull { group -> group.id == source.sourceGroupId }
+        val items = activeGroup?.members.orEmpty().map { member ->
+            PhotoViewerItem(
+                id = member.id,
+                photo = member.photo,
+                title = UNRESOLVED_VIEWER_TITLE,
+                actionHeadIds = listOf(member.id),
+                annotationHeads = listOf(
+                    PhotoViewerAnnotationHead(
+                        id = member.id,
+                        bounds = member.bounds,
+                        characterId = null,
+                        characterName = null,
+                        isHighlighted = true,
+                    ),
+                ),
+                highlightedCharacterId = null,
+                canDeleteOriginal = false,
+                removeAction = PhotoViewerRemoveAction.RemoveFromReview,
+            )
+        }
+        return PhotoViewerSnapshot(
+            source = source,
+            title = UNRESOLVED_VIEWER_TITLE,
+            items = items,
+            registeredCharacterCount = registeredCharacterCount,
+            analysisIsActive = analysisIsActive,
+        )
+    }
+
+    private fun DetectedHeadEntity.toAnnotation(
+        characterNamesById: Map<Long, String>,
+        highlightedCharacterId: Long?,
+    ): PhotoViewerAnnotationHead {
+        val assignedCharacterId = characterId.takeUnless { id -> id == 0L }
+        return PhotoViewerAnnotationHead(
+            id = uuid,
+            bounds = HeadBounds(left, top, right, bottom),
+            characterId = assignedCharacterId,
+            characterName = assignedCharacterId?.let(characterNamesById::get),
+            isHighlighted = assignedCharacterId != null && assignedCharacterId == highlightedCharacterId,
+        )
+    }
+
+    private fun PhotoAssetEntity.hasMediaStoreIdentity(): Boolean =
+        mediaStoreVolume != null && mediaStoreId != null
+
     private fun readAlbumsOverview(): AlbumsOverview = store.callInReadTx {
         val photos = photoQuery.find()
             .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
@@ -1518,6 +1723,15 @@ private val TERMINAL_RUN_STATES = setOf(
     AnalysisRunState.Cancelled.name,
 )
 
+private fun List<UnresolvedGroupSummary>.mostOverlapping(
+    anchorHeadIds: Set<String>,
+): UnresolvedGroupSummary? = map { group ->
+    group to group.members.count { member -> member.id in anchorHeadIds }
+}.filter { (_, overlap) -> overlap > 0 }
+    .maxByOrNull { (_, overlap) -> overlap }
+    ?.first
+
 private val COMBINING_MARKS = "\\p{M}+".toRegex()
 private const val PDQ_FINGERPRINT_WORDS = 4
 private const val PDQ_FINGERPRINT_BYTES = PDQ_FINGERPRINT_WORDS * Long.SIZE_BYTES
+private const val UNRESOLVED_VIEWER_TITLE = "검토 필요"

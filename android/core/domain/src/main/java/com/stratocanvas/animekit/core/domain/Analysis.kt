@@ -147,6 +147,13 @@ interface AnalysisRepository : UnresolvedReviewRepository {
         createdAtMillis: Long,
     ): AnalysisRun
 
+    suspend fun requestReanalysisRun(
+        photoId: String,
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): ReanalysisRequestResult
+
     suspend fun run(runId: String): AnalysisRun?
 
     suspend fun claimNextPhoto(runId: String, startedAtMillis: Long): AnalysisCandidate?
@@ -220,4 +227,5 @@ interface AnimeKitDataRepository :
     AnimeKitRepository,
     AnalysisRepository,
     AlbumsRepository,
-    CharacterOrganizationRepository
+    CharacterOrganizationRepository,
+    PhotoViewerRepository

@@ -282,7 +282,15 @@ class AlbumsViewModel(
         message.value = AlbumsMessage.DuplicateDeletionUnavailable
     }
 
+    fun onOriginalDeletionUnavailable() {
+        onDuplicateDeletionUnavailable()
+    }
+
     fun onDuplicateDeletionConfirmed(photoIds: List<String>) {
+        onOriginalDeletionConfirmed(photoIds)
+    }
+
+    fun onOriginalDeletionConfirmed(photoIds: List<String>) {
         viewModelScope.launch {
             try {
                 photoRepository.updateAvailability(

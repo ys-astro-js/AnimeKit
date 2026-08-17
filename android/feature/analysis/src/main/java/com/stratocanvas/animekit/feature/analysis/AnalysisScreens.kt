@@ -2,6 +2,7 @@
 
 package com.stratocanvas.animekit.feature.analysis
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBoundsKey
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
@@ -67,7 +70,10 @@ fun AnalysisStatusScreen(
     unresolvedGroups: List<UnresolvedGroupSummary>,
     characters: List<CharacterAlbumSummary>,
     onOpenUnresolvedGroup: (String) -> Unit,
+    onOpenCurrentPhoto: (String) -> Unit,
+    onOpenCharacterPhoto: (Long, String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
+    currentPhotoViewerItemId: String?,
     modifier: Modifier = Modifier,
 ) {
     AnimeKitBottomSheetContent(
@@ -128,7 +134,19 @@ fun AnalysisStatusScreen(
                         .fillMaxWidth()
                         .padding(top = 20.dp)
                         .aspectRatio(1.25f)
+                        .then(
+                            if (currentPhotoViewerItemId != null) {
+                                Modifier.animeKitContainerTransform(
+                                    key = photoViewerSharedBoundsKey(currentPhotoViewerItemId),
+                                    state = AnimeKitContainerTransformState.Collapsed,
+                                    collapsedCornerRadius = 20.dp,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
                         .clip(RoundedCornerShape(20.dp))
+                        .clickable { onOpenCurrentPhoto(currentPhoto.id) }
                         .testTag("analysis-current-photo"),
                     contentScale = ContentScale.Crop,
                 )
@@ -162,6 +180,7 @@ fun AnalysisStatusScreen(
             characters.forEach { character ->
                 AnalysisCharacterResults(
                     character = character,
+                    onOpenPhoto = { photoId -> onOpenCharacterPhoto(character.id, photoId) },
                     onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
                 )
             }
@@ -180,6 +199,7 @@ fun AnalysisStatusScreen(
 @Composable
 private fun AnalysisCharacterResults(
     character: CharacterAlbumSummary,
+    onOpenPhoto: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
     Text(
@@ -204,6 +224,11 @@ private fun AnalysisCharacterResults(
             },
             modifier = Modifier
                 .fillMaxSize()
+                .animeKitContainerTransform(
+                    key = photoViewerSharedBoundsKey(head.photo.id),
+                    state = AnimeKitContainerTransformState.Collapsed,
+                )
+                .clickable { onOpenPhoto(head.photo.id) }
                 .maskClip(AnimeKitMediaGridDefaults.AlbumItemShape),
             cropBounds = head.bounds,
         )
@@ -225,6 +250,7 @@ private fun statusTitle(state: AnalysisRunState?): String = when (state) {
 fun AnalysisUnresolvedClusterScreen(
     group: UnresolvedGroupSummary?,
     onNavigateBack: () -> Unit,
+    onOpenPhoto: (String, UnresolvedGroupSummary) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -270,6 +296,10 @@ fun AnalysisUnresolvedClusterScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
+                        .photoViewerSharedBounds(
+                            itemId = head.id,
+                            state = AnimeKitContainerTransformState.Collapsed,
+                        )
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
@@ -284,7 +314,9 @@ fun AnalysisUnresolvedClusterScreen(
                                     },
                                 )
                             } else {
-                                Modifier
+                                Modifier.clickable {
+                                    group?.let { onOpenPhoto(head.id, it) }
+                                }
                             },
                         ),
                 ) {

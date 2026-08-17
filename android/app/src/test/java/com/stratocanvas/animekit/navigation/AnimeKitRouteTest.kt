@@ -1,5 +1,6 @@
 package com.stratocanvas.animekit.navigation
 
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBoundsKey
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,11 +32,27 @@ class AnimeKitRouteTest {
                 purpose = CharacterAssignmentPurpose.AddUnresolved,
                 sourceGroupId = "group-44",
             ),
-            PhotoViewerRoute(photoId = "photo-45"),
+            PhotoViewerRoute(
+                source = PhotoViewerSource.Character(characterId = 45),
+                initialItemId = "photo-45",
+            ),
+            PhotoViewerRoute(
+                source = PhotoViewerSource.Unresolved(
+                    sourceGroupId = "group-46",
+                    anchorHeadIds = listOf("head-1", "head-2"),
+                ),
+                initialItemId = "head-1",
+            ),
         )
 
         val encoded = Json.encodeToString(routes)
 
         assertEquals(routes, Json.decodeFromString<List<AnimeKitRoute>>(encoded))
+    }
+
+    @Test
+    fun photoViewerSharedBoundsKeyIsStableForRestoredItemId() {
+        assertEquals("photo-viewer-photo-45", photoViewerSharedBoundsKey("photo-45"))
+        assertEquals("photo-viewer-head-1", photoViewerSharedBoundsKey("head-1"))
     }
 }

@@ -64,12 +64,61 @@ fun AnimeKitSharedTransitionProvider(
     )
 }
 
+fun photoViewerSharedBoundsKey(itemId: String): String = "photo-viewer-$itemId"
+
+private const val AnimeKitSharedTransitionChromeZIndex = 1f
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.photoViewerSharedBounds(
+    itemId: String,
+    state: AnimeKitContainerTransformState,
+): Modifier = animeKitContainerTransform(
+    key = photoViewerSharedBoundsKey(itemId),
+    state = state,
+    collapsedCornerRadius = 0.dp,
+)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun animeKitSharedTransitionActive(): Boolean =
+    LocalAnimeKitSharedTransitionContext.current
+        ?.sharedTransitionScope
+        ?.isTransitionActive
+        ?: false
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.animeKitSharedTransitionOverlay(
+    zIndexInOverlay: Float = AnimeKitSharedTransitionChromeZIndex,
+): Modifier {
+    val context = LocalAnimeKitSharedTransitionContext.current ?: return this
+    val fadeSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    val enterExit = context.animatedVisibilityScope.transition
+    return with(context.sharedTransitionScope) {
+        with(context.animatedVisibilityScope) {
+            renderInSharedTransitionScopeOverlay(
+                zIndexInOverlay = zIndexInOverlay,
+                renderInOverlay = {
+                    isTransitionActive ||
+                        enterExit.currentState != EnterExitState.Visible ||
+                        enterExit.targetState != EnterExitState.Visible
+                },
+            ).animateEnterExit(
+                enter = fadeIn(animationSpec = fadeSpec),
+                exit = fadeOut(animationSpec = fadeSpec),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.animeKitContainerTransform(
     key: String,
     state: AnimeKitContainerTransformState,
     scale: AnimeKitContainerTransformScale = AnimeKitContainerTransformScale.FullScreen,
+    collapsedCornerRadius: Dp = AnimeKitMediaGridDefaults.AlbumItemCornerRadius,
 ): Modifier {
     val context = LocalAnimeKitSharedTransitionContext.current ?: return this
     val motionScheme = MaterialTheme.motionScheme
@@ -92,12 +141,12 @@ fun Modifier.animeKitContainerTransform(
         transitionSpec = { cornerSpec },
         label = "container corner radius $key",
     ) { visibility ->
-        state.cornerRadius(visibility)
+        state.cornerRadius(visibility, collapsedCornerRadius)
     }
     val shape = RoundedCornerShape(
         cornerRadius.coerceIn(
             minimumValue = 0.dp,
-            maximumValue = AnimeKitMediaGridDefaults.AlbumItemCornerRadius,
+            maximumValue = maxOf(collapsedCornerRadius, AnimeKitMediaGridDefaults.AlbumItemCornerRadius),
         ),
     )
     return with(context.sharedTransitionScope) {
@@ -116,15 +165,16 @@ fun Modifier.animeKitContainerTransform(
     }
 }
 
-private fun AnimeKitContainerTransformState.cornerRadius(visibility: EnterExitState): Dp = when (this) {
+private fun AnimeKitContainerTransformState.cornerRadius(
+    visibility: EnterExitState,
+    collapsedCornerRadius: Dp,
+): Dp = when (this) {
     AnimeKitContainerTransformState.Collapsed -> when (visibility) {
         EnterExitState.PreEnter, EnterExitState.PostExit -> 0.dp
-        EnterExitState.Visible -> AnimeKitMediaGridDefaults.AlbumItemCornerRadius
+        EnterExitState.Visible -> collapsedCornerRadius
     }
     AnimeKitContainerTransformState.Expanded -> when (visibility) {
-        EnterExitState.PreEnter, EnterExitState.PostExit -> {
-            AnimeKitMediaGridDefaults.AlbumItemCornerRadius
-        }
+        EnterExitState.PreEnter, EnterExitState.PostExit -> collapsedCornerRadius
         EnterExitState.Visible -> 0.dp
     }
 }

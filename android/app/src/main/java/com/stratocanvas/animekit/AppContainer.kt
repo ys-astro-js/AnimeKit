@@ -18,11 +18,13 @@ import com.stratocanvas.animekit.core.media.AndroidMediaSourceRepository
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
 import com.stratocanvas.animekit.core.ml.AndroidInferenceEngine
 import com.stratocanvas.animekit.core.ml.InferenceEngine
+import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
 import com.stratocanvas.animekit.feature.albums.CharacterDetailViewModel
 import com.stratocanvas.animekit.feature.review.AssignmentViewModel
 import com.stratocanvas.animekit.feature.review.ReviewViewModel
+import com.stratocanvas.animekit.feature.viewer.PhotoViewerViewModel
 
 interface DestinationViewModelFactories {
     fun characterDetail(characterId: Long): ViewModelProvider.Factory
@@ -30,6 +32,8 @@ interface DestinationViewModelFactories {
     fun review(anchorHeadIds: Set<String> = emptySet()): ViewModelProvider.Factory
 
     fun assignment(headIds: Set<String>): ViewModelProvider.Factory
+
+    fun photoViewer(source: PhotoViewerSourceKey): ViewModelProvider.Factory
 }
 
 interface AppContainer {
@@ -105,6 +109,18 @@ class DefaultAppContainer(context: Context) : AppContainer {
                             headIds = headIds,
                             albumsRepository = repository,
                             organizationService = characterOrganizationService,
+                        )
+                    }
+                }
+
+            override fun photoViewer(source: PhotoViewerSourceKey): ViewModelProvider.Factory =
+                viewModelFactory {
+                    initializer {
+                        PhotoViewerViewModel(
+                            source = source,
+                            repository = repository,
+                            organizationService = characterOrganizationService,
+                            analysisCoordinator = analysisCoordinator,
                         )
                     }
                 }

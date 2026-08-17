@@ -1,6 +1,7 @@
 package com.stratocanvas.animekit.navigation
 
 import androidx.navigation3.runtime.NavKey
+import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -77,4 +78,33 @@ enum class CharacterAssignmentPurpose {
 }
 
 @Serializable
-data class PhotoViewerRoute(val photoId: String) : ModalRoute
+data class PhotoViewerRoute(
+    val source: PhotoViewerSource,
+    val initialItemId: String,
+) : MainRoute {
+    init {
+        require(initialItemId.isNotBlank())
+    }
+}
+
+@Serializable
+sealed interface PhotoViewerSource {
+    @Serializable
+    data class Character(val characterId: Long) : PhotoViewerSource
+
+    @Serializable
+    data class Unresolved(
+        val sourceGroupId: String,
+        val anchorHeadIds: List<String>,
+    ) : PhotoViewerSource {
+        init {
+            require(sourceGroupId.isNotBlank())
+            require(anchorHeadIds.isNotEmpty() && anchorHeadIds == anchorHeadIds.distinct().sorted())
+        }
+    }
+}
+
+fun PhotoViewerSource.toDomain(): PhotoViewerSourceKey = when (this) {
+    is PhotoViewerSource.Character -> PhotoViewerSourceKey.Character(characterId)
+    is PhotoViewerSource.Unresolved -> PhotoViewerSourceKey.Unresolved(sourceGroupId, anchorHeadIds)
+}

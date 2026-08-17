@@ -15,6 +15,7 @@ import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
+import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
 import com.stratocanvas.animekit.core.ml.DistanceMatrix
 import com.stratocanvas.animekit.core.ml.HeadDetectionResult
@@ -267,6 +268,13 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
         revision: String,
         createdAtMillis: Long,
     ): AnalysisRun = currentRun
+
+    override suspend fun requestReanalysisRun(
+        photoId: String,
+        runId: String,
+        revision: String,
+        createdAtMillis: Long,
+    ): ReanalysisRequestResult = ReanalysisRequestResult.Enqueued(currentRun)
 
     override suspend fun run(runId: String): AnalysisRun = currentRun
 

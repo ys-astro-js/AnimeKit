@@ -1,5 +1,6 @@
 package com.stratocanvas.animekit.core.analysis
 
+import androidx.work.ExistingWorkPolicy
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import org.junit.Assert.assertEquals
@@ -23,6 +24,12 @@ class AnalysisCoordinatorTest {
     fun zeroPhotoProgressOnlyCompletesForCompletedRun() {
         assertEquals(0f, run("queued", AnalysisRunState.Queued, totalPhotos = 0).progressFraction)
         assertEquals(1f, run("completed", AnalysisRunState.Completed, totalPhotos = 0).progressFraction)
+    }
+
+    @Test
+    fun reanalysisSerializesOnTheExistingUniqueAnalysisChain() {
+        assertEquals("animekit.analysis.chain", ANALYSIS_CHAIN_NAME)
+        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, ANALYSIS_WORK_POLICY)
     }
 
     private fun run(

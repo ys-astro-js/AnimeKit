@@ -2,15 +2,21 @@ package com.stratocanvas.animekit
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
 import com.stratocanvas.animekit.core.domain.AlbumsOverview
 import com.stratocanvas.animekit.core.domain.AlbumHeadSummary
@@ -35,9 +41,12 @@ import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
 import com.stratocanvas.animekit.navigation.CharacterAssignmentPurpose
 import com.stratocanvas.animekit.navigation.NewCharacterRoute
 import com.stratocanvas.animekit.navigation.CharacterDetailRoute
+import com.stratocanvas.animekit.navigation.PhotoViewerRoute
+import com.stratocanvas.animekit.navigation.PhotoViewerSource
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
 import com.stratocanvas.animekit.navigation.UnresolvedRoute
 import org.junit.Rule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -479,6 +488,208 @@ class AnimeKitNavigationTest {
         composeRule.onNodeWithTag("analysis-character-9").assertIsDisplayed()
     }
 
+    @Test
+    fun characterGridTapOpensPhotoViewer() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, CharacterDetailRoute(9)),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("character-photo-photo-1").performClick()
+
+        composeRule.onNodeWithTag("photo-viewer").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("1/2")
+    }
+
+    @Test
+    fun characterSelectionTapDoesNotOpenPhotoViewer() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, CharacterDetailRoute(9)),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(AlbumsR.string.select_photos),
+        ).performClick()
+        composeRule.onNodeWithTag("character-photo-photo-1").performClick()
+
+        composeRule.onAllNodesWithTag("photo-viewer").assertCountEquals(0)
+        composeRule.onNodeWithTag("character-photo-photo-1").assertIsOn()
+    }
+
+    @Test
+    fun photoViewerPagerSwipeUpdatesPositionSemantics() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Character(9),
+                            initialItemId = "photo-1",
+                        ),
+                    ),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("1/2")
+        composeRule.onNodeWithTag("photo-viewer-page-photo-1").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("2/2")
+    }
+
+    @Test
+    fun photoViewerSingleTapTogglesChrome() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Character(9),
+                            initialItemId = "photo-1",
+                        ),
+                    ),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("viewer-chrome-top").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo-viewer-page-photo-1").performClick()
+        composeRule.onAllNodesWithTag("viewer-chrome-top").assertCountEquals(0)
+        composeRule.onNodeWithTag("photo-viewer-page-photo-1").performClick()
+        composeRule.onNodeWithTag("viewer-chrome-top").assertIsDisplayed()
+    }
+
+    @Test
+    fun photoViewerRestoresAfterAssignmentSheetCloses() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Character(9),
+                            initialItemId = "photo-1",
+                        ),
+                    ),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.viewer.R.string.change_character,
+            ),
+        ).performClick()
+        composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
+        pressBackAndAssert("photo-viewer")
+    }
+
+    @Test
+    fun photoViewerMovesToAdjacentItemWhenCurrentItemLeavesSource() {
+        val albumsState = mutableStateOf(characterAlbumState())
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Character(9),
+                            initialItemId = "photo-1",
+                        ),
+                    ),
+                    albumsUiState = albumsState.value,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("1/2")
+        composeRule.runOnIdle {
+            val remaining = photo("photo-2")
+            albumsState.value = characterAlbumState(
+                photos = listOf(remaining),
+                heads = listOf(AlbumHeadSummary("head-2", remaining, HeadBounds(0f, 0f, 1f, 1f))),
+            )
+        }
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("1/1")
+        composeRule.onNodeWithTag("photo-viewer-page-photo-2").assertIsDisplayed()
+    }
+
+    @Test
+    fun photoViewerDeleteDialogCancelDoesNotRequestDeletion() {
+        var deletionRequests = 0
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(
+                        AlbumsRoute,
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Character(9),
+                            initialItemId = "photo-1",
+                        ),
+                    ),
+                    albumsUiState = characterAlbumState(),
+                    onRequestOriginalDeletion = { deletionRequests += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.viewer.R.string.delete,
+            ),
+        ).performClick()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.viewer.R.string.confirm_remove_or_delete,
+            ),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.viewer.R.string.cancel,
+            ),
+        ).performClick()
+
+        composeRule.onNodeWithTag("photo-viewer").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo-viewer-page-photo-1").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, deletionRequests) }
+    }
+
+    @Test
+    fun photoViewerBackStackRestoresSourceAndCurrentItem() {
+        setRestorableContent(
+            backStack = listOf(
+                AlbumsRoute,
+                CharacterDetailRoute(9),
+                PhotoViewerRoute(
+                    source = PhotoViewerSource.Character(9),
+                    initialItemId = "photo-1",
+                ),
+            ),
+            albumsUiState = characterAlbumState(),
+        )
+
+        composeRule.onNodeWithTag("photo-viewer-page-photo-1").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("2/2")
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithTag("photo-viewer").assertIsDisplayed()
+        composeRule.onNodeWithTag("viewer-position").assertTextEquals("2/2")
+    }
+
     private fun analysisRun() = AnalysisRun(
         id = "run-1",
         revision = "revision",
@@ -515,13 +726,42 @@ class AnimeKitNavigationTest {
 
     private fun setRestorableContent(
         backStack: List<AnimeKitRoute> = listOf(AlbumsRoute),
+        albumsUiState: AlbumsUiState = AlbumsUiState(),
     ) {
         restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
             AnimeKitTheme {
-                AnimeKitNavigation(initialBackStack = backStack)
+                AnimeKitNavigation(
+                    initialBackStack = backStack,
+                    albumsUiState = albumsUiState,
+                )
             }
         }
+    }
+
+    private fun characterAlbumState(
+        photos: List<PhotoAsset> = listOf(photo("photo-1"), photo("photo-2")),
+        heads: List<AlbumHeadSummary> = photos.mapIndexed { index, asset ->
+            AlbumHeadSummary("head-${index + 1}", asset, HeadBounds(0f, 0f, 1f, 1f))
+        },
+    ): AlbumsUiState {
+        val representative = photos.first()
+        return AlbumsUiState(
+            overview = AlbumsOverview(
+                characters = listOf(
+                    CharacterAlbumSummary(
+                        id = 9,
+                        name = "아냐",
+                        photos = photos,
+                        representativePhoto = representative,
+                        representativeHeadBounds = HeadBounds(0f, 0f, 1f, 1f),
+                        heads = heads,
+                    ),
+                ),
+                unresolvedGroupCount = 0,
+                duplicateGroupCount = 0,
+            ),
+        )
     }
 
     private fun restoreStateAndAssert(expectedTag: String) {

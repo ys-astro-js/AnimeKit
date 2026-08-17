@@ -1,5 +1,6 @@
 package com.stratocanvas.animekit.feature.review
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
@@ -257,6 +259,7 @@ fun UnresolvedClusterScreen(
     onAcceptSuggestion: () -> Unit,
     onSplit: (Set<String>) -> Unit,
     onRemove: (Set<String>) -> Unit,
+    onOpenPhoto: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onNoticeShown: () -> Unit,
     modifier: Modifier = Modifier,
@@ -457,6 +460,10 @@ fun UnresolvedClusterScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
+                        .photoViewerSharedBounds(
+                            itemId = head.id,
+                            state = AnimeKitContainerTransformState.Collapsed,
+                        )
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
@@ -471,9 +478,10 @@ fun UnresolvedClusterScreen(
                                     },
                                 )
                             } else {
-                                Modifier
+                                Modifier.clickable { onOpenPhoto(head.id) }
                             },
-                        ),
+                        )
+                        .testTag("unresolved-photo-${head.id}"),
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         PhotoThumbnail(

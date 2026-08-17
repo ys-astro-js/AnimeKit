@@ -11,6 +11,7 @@ import androidx.work.await
 import androidx.work.workDataOf
 import com.stratocanvas.animekit.core.domain.AnalysisRepository
 import com.stratocanvas.animekit.core.domain.AnalysisStatus
+import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.ml.MlContract
 import java.time.Clock
 import java.time.Duration
@@ -25,6 +26,8 @@ interface AnalysisCoordinator {
     val status: Flow<AnalysisStatus>
 
     suspend fun requestAnalysis()
+
+    suspend fun requestReanalysis(photoId: String): ReanalysisRequestResult
 
     suspend fun cancel()
 
@@ -63,6 +66,30 @@ class WorkManagerAnalysisCoordinator(
             )
         }
     }
+
+    override suspend fun requestReanalysis(photoId: String): ReanalysisRequestResult =
+        operationMutex.withLock {
+            val result = repository.requestReanalysisRun(
+                photoId = photoId,
+                runId = runId(),
+                revision = MlContract.ANALYSIS_REVISION,
+                createdAtMillis = clock.millis(),
+            )
+            if (result is ReanalysisRequestResult.Enqueued) {
+                val request = OneTimeWorkRequestBuilder<AnalysisWorker>()
+                    .setInputData(workDataOf(AnalysisWorker.RUN_ID_KEY to result.run.id))
+                    .setConstraints(analysisConstraints())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, INITIAL_BACKOFF)
+                    .addTag(ANALYSIS_WORK_TAG)
+                    .build()
+                workManager.enqueueUniqueWork(
+                    ANALYSIS_CHAIN_NAME,
+                    ANALYSIS_WORK_POLICY,
+                    request,
+                )
+            }
+            result
+        }
 
     override suspend fun cancel() {
         operationMutex.withLock {

@@ -1,5 +1,6 @@
 package com.stratocanvas.animekit.feature.albums
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,11 +48,13 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
+import com.stratocanvas.animekit.core.media.hasMediaStoreIdentity
 
 data class CharacterDetailUiState(
     val character: CharacterAlbumSummary? = null,
@@ -101,6 +104,8 @@ fun CharacterDetailScreen(
     onDeleteCharacter: () -> Unit,
     onOpenAssignment: (Set<String>) -> Unit,
     onRemoveFromAlbum: (Set<String>) -> Unit,
+    onDeleteOriginal: (List<String>) -> Unit,
+    onOpenPhoto: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onNoticeShown: () -> Unit,
     modifier: Modifier = Modifier,
@@ -198,6 +203,7 @@ fun CharacterDetailScreen(
                 selectedPhotoIds + photoId
             }
         },
+        onOpenPhoto = onOpenPhoto,
         onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
         modifier = containerTransformCharacterId?.let { characterId ->
             modifier.animeKitContainerTransform(
@@ -253,10 +259,24 @@ fun CharacterDetailScreen(
         )
     }
     if (isRemoveDialogVisible) {
+        val selectedPhotos = photos.filter { photo -> photo.id in selectedPhotoIds }
+        val canDeleteOriginal = selectedPhotos.any(PhotoAsset::hasMediaStoreIdentity)
         AlertDialog(
             onDismissRequest = { if (!uiState.isBusy) isRemoveDialogVisible = false },
-            title = { Text(stringResource(R.string.confirm_remove_from_album)) },
+            title = { Text(stringResource(R.string.confirm_remove_or_delete)) },
             confirmButton = {
+                if (canDeleteOriginal) {
+                    TextButton(
+                        onClick = {
+                            onDeleteOriginal(
+                                selectedPhotos.filter(PhotoAsset::hasMediaStoreIdentity)
+                                    .map(PhotoAsset::id),
+                            )
+                            isRemoveDialogVisible = false
+                        },
+                        enabled = selectedPhotoIds.isNotEmpty() && !uiState.isBusy,
+                    ) { Text(stringResource(R.string.delete)) }
+                }
                 TextButton(
                     onClick = { onRemoveFromAlbum(selectedHeadIds) },
                     enabled = selectedHeadIds.isNotEmpty() && !uiState.isBusy,
@@ -291,6 +311,7 @@ private fun CharacterDetailContent(
     onOpenAssignment: () -> Unit,
     onShowRemove: () -> Unit,
     onTogglePhoto: (String) -> Unit,
+    onOpenPhoto: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier,
 ) {
@@ -435,6 +456,23 @@ private fun CharacterDetailContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1.5f)
+                                .then(
+                                    if (photos.none { it.id == representative.id }) {
+                                        Modifier.photoViewerSharedBounds(
+                                            itemId = representative.id,
+                                            state = AnimeKitContainerTransformState.Collapsed,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .then(
+                                    if (isSelecting) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clickable { onOpenPhoto(representative.id) }
+                                    },
+                                )
                                 .testTag("character-hero"),
                             contentScale = ContentScale.Crop,
                             cropBounds = character.representativeHeadBounds,
@@ -453,6 +491,10 @@ private fun CharacterDetailContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
+                        .photoViewerSharedBounds(
+                            itemId = photo.id,
+                            state = AnimeKitContainerTransformState.Collapsed,
+                        )
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
@@ -461,7 +503,7 @@ private fun CharacterDetailContent(
                                     onValueChange = { onTogglePhoto(photo.id) },
                                 )
                             } else {
-                                Modifier
+                                Modifier.clickable { onOpenPhoto(photo.id) }
                             },
                         )
                         .testTag("character-photo-${photo.id}"),

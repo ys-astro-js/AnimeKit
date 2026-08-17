@@ -18,6 +18,9 @@ import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
+import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
+import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
+import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupReplacement
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
@@ -598,6 +601,143 @@ class ObjectBoxAnimeKitRepositoryTest {
 
         assertNull(withTimeout(5_000) { unavailableOverview.await() }
             .characters.first().representativePhoto)
+    }
+
+    @Test
+    fun characterViewerMergesHeadsOnTheSamePhoto() = runBlocking {
+        val characterBox = store.boxFor(CharacterEntity::class.java)
+        val current = characterBox.put(character("A", basisEmbedding(0)))
+        val other = characterBox.put(character("B", basisEmbedding(1)))
+        val shared = photo("photo-shared", 1)
+        val missing = photo("photo-missing", 2).copy(availability = PhotoAvailability.Missing)
+        repository.upsertPhotos(listOf(shared, missing))
+        repository.replacePhotoAnalysis(
+            shared.id,
+            PhotoProcessingState.Processed,
+            listOf(
+                head("head-a-1", shared.id, current),
+                head("head-a-2", shared.id, current),
+                head("head-b", shared.id, other),
+            ),
+        )
+        repository.replacePhotoAnalysis(
+            missing.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-missing", missing.id, current)),
+        )
+
+        val snapshot = withTimeout(5_000) {
+            repository.observe(PhotoViewerSourceKey.Character(current)).first { emitted ->
+                emitted.items.size == 1
+            }
+        }
+
+        val item = snapshot.items.single()
+        assertEquals(shared.id, item.id)
+        assertEquals(setOf("head-a-1", "head-a-2"), item.actionHeadIds.toSet())
+        assertEquals(
+            setOf("head-a-1", "head-a-2", "head-b"),
+            item.annotationHeads.map { it.id }.toSet(),
+        )
+        assertEquals(PhotoViewerRemoveAction.RemoveFromAlbum, item.removeAction)
+        assertTrue(item.canDeleteOriginal)
+        assertEquals(2, snapshot.registeredCharacterCount)
+    }
+
+    @Test
+    fun unresolvedViewerFollowsTheMostOverlappingGroupAfterReclustering() = runBlocking {
+        val photoA = photo("photo-a", 1)
+        repository.upsertPhotos(listOf(photoA))
+        repository.replacePhotoAnalysis(
+            photoA.id,
+            PhotoProcessingState.Processed,
+            listOf(
+                head("head-1", photoA.id, unresolvedGroupId = "group-a"),
+                head("head-2", photoA.id, unresolvedGroupId = "group-a"),
+                head("head-3", photoA.id, unresolvedGroupId = "group-a"),
+            ),
+        )
+        val source = PhotoViewerSourceKey.Unresolved(
+            sourceGroupId = "group-a",
+            anchorHeadIds = listOf("head-1", "head-2", "head-3"),
+        )
+        val initial = withTimeout(5_000) {
+            repository.observe(source).first { emitted -> emitted.items.size == 3 }
+        }
+        assertEquals(setOf("head-1", "head-2", "head-3"), initial.items.map { it.id }.toSet())
+        assertTrue(initial.items.all { item -> !item.canDeleteOriginal })
+        assertEquals(PhotoViewerRemoveAction.RemoveFromReview, initial.items.first().removeAction)
+
+        repository.replaceUnresolvedGroups(
+            mapOf(
+                "head-1" to "group-b",
+                "head-2" to "group-b",
+                "head-3" to "group-a",
+            ),
+        )
+
+        val reclustering = withTimeout(5_000) {
+            repository.observe(source).first { emitted ->
+                emitted.items.map { it.id }.toSet() == setOf("head-1", "head-2")
+            }
+        }
+        assertEquals(listOf("head-1"), reclustering.items.single { it.id == "head-1" }.actionHeadIds)
+        assertEquals(listOf("head-1"), reclustering.items.single { it.id == "head-1" }.annotationHeads.map { it.id })
+    }
+
+    @Test
+    fun reanalysisKeepsExistingHeadsUntilCheckpoint() = runBlocking {
+        assertEquals(
+            ReanalysisRequestResult.PhotoMissing,
+            repository.requestReanalysisRun(
+                photoId = "missing",
+                runId = "reanalysis-missing",
+                revision = "revision",
+                createdAtMillis = 1,
+            ),
+        )
+        val photoA = photo("photo-keep", 1)
+        repository.upsertPhotos(listOf(photoA.copy(availability = PhotoAvailability.Missing)))
+        assertEquals(
+            ReanalysisRequestResult.PhotoUnavailable,
+            repository.requestReanalysisRun(
+                photoId = photoA.id,
+                runId = "reanalysis-unavailable",
+                revision = "revision",
+                createdAtMillis = 2,
+            ),
+        )
+        repository.updateAvailability(mapOf(photoA.id to PhotoAvailability.Available))
+        repository.replacePhotoAnalysis(
+            photoA.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-keep", photoA.id)),
+        )
+
+        val enqueued = repository.requestReanalysisRun(
+            photoId = photoA.id,
+            runId = "reanalysis-run",
+            revision = "revision",
+            createdAtMillis = 3,
+        )
+        assertTrue(enqueued is ReanalysisRequestResult.Enqueued)
+        assertEquals(
+            listOf("head-keep"),
+            repository.headsForPhoto(photoA.id).map { it.id },
+        )
+        assertEquals(
+            PhotoProcessingState.Pending,
+            repository.photos.first().single().processingState,
+        )
+        assertEquals(
+            ReanalysisRequestResult.AnalysisAlreadyActive,
+            repository.requestReanalysisRun(
+                photoId = photoA.id,
+                runId = "reanalysis-run-2",
+                revision = "revision",
+                createdAtMillis = 4,
+            ),
+        )
     }
 
     @Test

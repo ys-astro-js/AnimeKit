@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_position">%1$d/%2$d</string>
+    <string name="reanalyze">다시 분석</string>
+    <string name="change_character">캐릭터 변경</string>
+    <string name="remove_from_album">앨범에서 제거</string>
+    <string name="remove_from_review">검토 목록에서 제거</string>
+    <string name="delete">삭제</string>
+    <string name="remove">제거</string>
+    <string name="cancel">취소</string>
+    <string name="open_overflow">메뉴</string>
+    <string name="confirm_remove_or_delete">이 사진을 삭제할까요, 아니면 이 앨범에서 제거할까요?</string>
+    <string name="confirm_remove_from_review">선택한 항목을 검토 목록에서 제거할까요?</string>
+    <string name="character_changed_elsewhere">캐릭터 정보가 변경되었습니다</string>
+    <string name="review_changed_elsewhere">검토 항목이 변경되었습니다</string>
+    <string name="viewer_review_refresh_failed">변경은 저장됐지만 검토 목록을 갱신하지 못했습니다</string>
+    <string name="viewer_mutation_failed">변경하지 못했습니다</string>
+    <string name="viewer_original_unavailable">기기에 저장된 원본 이미지를 가져올 수 없습니다.</string>
+    <string name="viewer_reanalysis_failed">사진 다시 분석 실패</string>
+</resources>

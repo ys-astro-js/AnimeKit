@@ -21,6 +21,7 @@ import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
+import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
@@ -585,6 +586,8 @@ private class FakeAnalysisCoordinator(status: Flow<AnalysisStatus>? = null) : An
     }
 
     override suspend fun requestAnalysis() = Unit
+    override suspend fun requestReanalysis(photoId: String) =
+        ReanalysisRequestResult.PhotoMissing
     var cancelCount = 0
     var cancelFailure: Throwable? = null
 
