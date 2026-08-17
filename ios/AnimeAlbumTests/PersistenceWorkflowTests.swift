@@ -936,6 +936,34 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(snapshot.photos.map(\.id), ["inaccessible-asset"])
     }
 
+    func testInactiveSceneDefersPhotoSync() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let image = UIGraphicsImageRenderer(
+            size: CGSize(width: 1, height: 1)
+        ).image { _ in }
+        let store = AppStore(
+            inference: DeletedAssetTestInferenceEngine(),
+            clustering: DeletedAssetTestClusteringService(),
+            repository: repository,
+            photos: PDQHashCachingTestPhotoLibrary(
+                assetIdentifiers: [],
+                modificationDate: nil,
+                image: image
+            )
+        )
+        store.isPreparingInitialContent = false
+        store.setSceneActive(false)
+
+        await store.syncNewAssets()
+
+        XCTAssertTrue(store.syncRequestedWhileBusy)
+        XCTAssertNil(store.activeSyncTask)
+        XCTAssertFalse(store.isSyncing)
+    }
+
     func testRepositoryRestoresCharacterRelationshipsAcrossReopen() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
@@ -1168,24 +1196,27 @@ final class PersistenceWorkflowTests: XCTestCase {
         XCTAssertEqual(factoryCounter.value, 1)
     }
 
-    func testDeferredInferenceEngineKeepsFactoryFailureVisible() async {
+    func testDeferredInferenceEngineRetriesFactoryAfterFailure() async throws {
         let factoryCounter = DeferredServiceFactoryCounter()
         let engine = DeferredInferenceEngine {
             factoryCounter.increment()
-            throw DeferredServiceTestError.initializationFailed
-        }
-
-        for _ in 0..<2 {
-            do {
-                try await engine.prepareModels()
-                XCTFail("초기화 실패가 호출자에게 전달되어야 합니다.")
-            } catch DeferredServiceTestError.initializationFailed {
-            } catch {
-                XCTFail("예상하지 못한 오류: \(error)")
+            if factoryCounter.value == 1 {
+                throw DeferredServiceTestError.initializationFailed
             }
+            return DeferredServiceTestInferenceEngine()
         }
 
-        XCTAssertEqual(factoryCounter.value, 1)
+        do {
+            try await engine.prepareModels()
+            XCTFail("초기화 실패가 호출자에게 전달되어야 합니다.")
+        } catch DeferredServiceTestError.initializationFailed {
+        } catch {
+            XCTFail("예상하지 못한 오류: \(error)")
+        }
+
+        try await engine.prepareModels()
+
+        XCTAssertEqual(factoryCounter.value, 2)
     }
 }
 

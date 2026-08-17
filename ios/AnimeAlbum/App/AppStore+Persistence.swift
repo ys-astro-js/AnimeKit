@@ -427,6 +427,7 @@ extension AppStore {
 
     func scheduleQueuedSyncIfNeeded() {
         guard !isPreparingInitialContent else { return }
+        guard isSceneActive else { return }
         guard syncRequestedWhileBusy else { return }
         syncRequestedWhileBusy = false
         Task { @MainActor [weak self] in

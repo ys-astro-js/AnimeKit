@@ -52,6 +52,7 @@ final class AppStore {
         category: "PhotoSync"
     )
     var hasStarted = false
+    var isSceneActive = true
     var syncRequestedWhileBusy = false
     var headsByAssetIdentifier: [String: [HeadDetection]] = [:]
     @ObservationIgnored var duplicateImageScanGeneration = 0
@@ -96,6 +97,25 @@ final class AppStore {
         )
     }
 
+    func setSceneActive(_ isActive: Bool) {
+        guard isSceneActive != isActive else {
+            if isActive {
+                scheduleQueuedSyncIfNeeded()
+            }
+            return
+        }
+
+        isSceneActive = isActive
+        if isActive {
+            scheduleQueuedSyncIfNeeded()
+        } else {
+            if activeSyncTask != nil || isSyncing {
+                syncRequestedWhileBusy = true
+            }
+            activeSyncTask?.cancel()
+        }
+    }
+
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
@@ -108,7 +128,7 @@ final class AppStore {
         await establishSyncBaselineIfNeeded()
         await photos.startObservingChanges { [weak self] in
             Task { @MainActor in
-                await self?.syncNewAssets()
+                self?.requestPhotoSync()
             }
         }
         if unresolvedClusters.isEmpty,

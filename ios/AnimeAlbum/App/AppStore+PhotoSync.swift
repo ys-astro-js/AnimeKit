@@ -7,6 +7,10 @@ extension AppStore {
     func syncNewAssets(
         allowDuringInitialPreparation: Bool = false
     ) async {
+        guard isSceneActive else {
+            syncRequestedWhileBusy = true
+            return
+        }
         guard allowDuringInitialPreparation
                 || !isPreparingInitialContent else {
             syncRequestedWhileBusy = true
@@ -28,6 +32,10 @@ extension AppStore {
     }
 
     private func performSyncNewAssets() async {
+        guard isSceneActive, !Task.isCancelled else {
+            syncRequestedWhileBusy = true
+            return
+        }
         let latestAccess = await photos.authorizationStatus()
         access = latestAccess
         guard latestAccess == .full else { return }
@@ -50,15 +58,29 @@ extension AppStore {
             guard !Task.isCancelled else { return }
             shouldRefreshDuplicateImages = try await syncNewAssetsOnce()
         } catch is CancellationError {
-            syncRequestedWhileBusy = false
+            syncRequestedWhileBusy = !isSceneActive
         } catch {
+            guard isSceneActive, !Task.isCancelled else {
+                syncRequestedWhileBusy = true
+                return
+            }
             syncLogger.error("새 사진 동기화에 실패했습니다. error=\(error.localizedDescription, privacy: .public)")
             errorMessage = "새 사진 동기화 실패: \(error.localizedDescription)"
         }
     }
 
+    func requestPhotoSync() {
+        guard isSceneActive else {
+            syncRequestedWhileBusy = true
+            return
+        }
+        Task { @MainActor [weak self] in
+            await self?.syncNewAssets()
+        }
+    }
+
     func syncNewAssetsOnce() async throws -> Bool {
-        guard !Task.isCancelled else { return false }
+        try ensureForegroundAnalysisAllowed()
         try await reconcileDeletedAssets()
         var didProcessPhotos = false
 
@@ -86,7 +108,7 @@ extension AppStore {
         }
 
         while true {
-            guard !Task.isCancelled else { return didProcessPhotos }
+            try ensureForegroundAnalysisAllowed()
             let assets = try await photos.assetsCreated(
                 after: cursor
             )
@@ -235,10 +257,13 @@ extension AppStore {
         var albumRemovals: [String: Set<String>] = [:]
         var affectedCharacterIDs = Set<UInt64>()
         var analysisUpdates: [PhotoAnalysisUpdate] = []
+        try ensureForegroundAnalysisAllowed()
         try await inference.prepareModels()
+        try ensureForegroundAnalysisAllowed()
         analysisPhase = .organizing
         try await analysisPipeline.analyzeAssetWindows(pending) { window in
             for result in window.assets {
+                try ensureForegroundAnalysisAllowed()
                 let outcome = await processIncrementalAnalyzedAsset(result)
                 matchedHeadCount += outcome.matchedHeadCount
                 unresolvedHeadCount += outcome.unresolvedHeadCount
@@ -272,6 +297,7 @@ extension AppStore {
                 await Task.yield()
             }
         }
+        try ensureForegroundAnalysisAllowed()
         for (albumID, identifiers) in albumAdditions {
             try await photos.addAssets(identifiers, toAlbum: albumID)
             albumRemovals[albumID]?.subtract(identifiers)
@@ -296,6 +322,11 @@ extension AppStore {
             hasNewReviewItems: unresolvedHeadCount > 0
         )
         return !analysisUpdates.isEmpty
+    }
+
+    private func ensureForegroundAnalysisAllowed() throws {
+        guard isSceneActive else { throw CancellationError() }
+        try Task.checkCancellation()
     }
 
     private func scheduleDuplicateImageRefreshAfterPhotoProcessing() {

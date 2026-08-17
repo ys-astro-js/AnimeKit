@@ -74,6 +74,7 @@ actor ORTModelRunner {
         inputName: String,
         outputNames: [String]
     ) throws -> [String: ORTModelOutput] {
+        try Task.checkCancellation()
         guard inputShape.reduce(1, *) == inputBuffer.count else {
             throw AnalysisError.invalidModelOutput("ORT input shape \(inputShape)")
         }

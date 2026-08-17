@@ -34,9 +34,11 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        try Task.checkCancellation()
         let prepared = try autoreleasepool {
             try ImageTensorFactory.yoloPixelBuffer(image: image, size: imageSize)
         }
+        try Task.checkCancellation()
         let output = try detectorOutput(pixelBuffer: prepared.pixelBuffer)
         let predictions = try decodeYOLO(
             values: output.values,
@@ -64,6 +66,7 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     func embedding(for image: UIImage, detection: HeadDetection) async throws -> [Float] {
+        try Task.checkCancellation()
         let input = ORTFloatTensorBuffer(count: 3 * featureSize * featureSize)
         try autoreleasepool {
             try ImageTensorFactory.embeddingTensor(
@@ -73,6 +76,7 @@ actor ONNXInferenceEngine: InferenceEngine {
                 into: input.mutablePointer
             )
         }
+        try Task.checkCancellation()
         return try await featureEmbedding(from: input)
     }
 
@@ -107,12 +111,14 @@ actor ONNXInferenceEngine: InferenceEngine {
     }
 
     func prepareModels() async throws {
+        try Task.checkCancellation()
         if !detectorB1IsWarmed {
             let pixelBuffer = try ImageTensorFactory.blankYOLOPixelBuffer(size: imageSize)
             _ = try detectorOutput(pixelBuffer: pixelBuffer)
             detectorB1IsWarmed = true
         }
 
+        try Task.checkCancellation()
         if !featureB1IsWarmed {
             _ = try await featureRunner.run(
                 inputValues: [Float](

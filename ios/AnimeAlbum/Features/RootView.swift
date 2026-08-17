@@ -12,10 +12,12 @@ struct RootView: View {
                 PermissionView(store: store)
             }
         }
-        .task { await store.start() }
+        .task {
+            store.setSceneActive(scenePhase == .active)
+            await store.start()
+        }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task { await store.syncNewAssets() }
+            store.setSceneActive(phase == .active)
         }
         .sensoryFeedback(
             .impact(weight: .medium),

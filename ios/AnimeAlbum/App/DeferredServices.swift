@@ -3,23 +3,40 @@ import UIKit
 private actor DeferredDependency<Service: Sendable> {
     typealias Factory = @Sendable () throws -> Service
 
+    private struct PendingService: Sendable {
+        let id: UUID
+        let task: Task<Service, Error>
+    }
+
     private let factory: Factory
-    private var serviceTask: Task<Service, Error>?
+    private var pendingService: PendingService?
 
     init(factory: @escaping Factory) {
         self.factory = factory
     }
 
     func resolve() async throws -> Service {
-        if let serviceTask {
-            return try await serviceTask.value
+        if let pendingService {
+            return try await value(from: pendingService)
         }
         let factory = self.factory
         let task = Task.detached(priority: .userInitiated) {
             try factory()
         }
-        serviceTask = task
-        return try await task.value
+        let pendingService = PendingService(id: UUID(), task: task)
+        self.pendingService = pendingService
+        return try await value(from: pendingService)
+    }
+
+    private func value(from pendingService: PendingService) async throws -> Service {
+        do {
+            return try await pendingService.task.value
+        } catch {
+            if self.pendingService?.id == pendingService.id {
+                self.pendingService = nil
+            }
+            throw error
+        }
     }
 }
 
@@ -33,7 +50,9 @@ struct DeferredInferenceEngine: InferenceEngine {
     }
 
     func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        try Task.checkCancellation()
         let engine = try await dependency.resolve()
+        try Task.checkCancellation()
         return try await engine.detectHeads(in: image)
     }
 
@@ -41,14 +60,18 @@ struct DeferredInferenceEngine: InferenceEngine {
         for image: UIImage,
         detection: HeadDetection
     ) async throws -> [Float] {
+        try Task.checkCancellation()
         let engine = try await dependency.resolve()
+        try Task.checkCancellation()
         return try await engine.embedding(for: image, detection: detection)
     }
 
     func pairwiseDistances(
         for embeddings: [[Float]]
     ) async throws -> DistanceMatrix {
+        try Task.checkCancellation()
         let engine = try await dependency.resolve()
+        try Task.checkCancellation()
         return try await engine.pairwiseDistances(for: embeddings)
     }
 
@@ -56,7 +79,9 @@ struct DeferredInferenceEngine: InferenceEngine {
         query: [Float],
         candidates: [[Float]]
     ) async throws -> [Float] {
+        try Task.checkCancellation()
         let engine = try await dependency.resolve()
+        try Task.checkCancellation()
         return try await engine.distances(
             query: query,
             candidates: candidates
@@ -64,7 +89,9 @@ struct DeferredInferenceEngine: InferenceEngine {
     }
 
     func prepareModels() async throws {
+        try Task.checkCancellation()
         let engine = try await dependency.resolve()
+        try Task.checkCancellation()
         try await engine.prepareModels()
     }
 }
