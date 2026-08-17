@@ -5,6 +5,7 @@ struct AnalysisPreviewView: View {
     let assetIdentifier: String
     let heads: [HeadDetection]
     let onSelectHead: ((HeadDetection) -> Void)?
+    private let scalingMode: ImageGeometry.ScalingMode
     private let classificationsByID: [UUID: LiveHeadClassification]
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
@@ -16,12 +17,14 @@ struct AnalysisPreviewView: View {
         assetIdentifier: String,
         heads: [HeadDetection],
         classifications: [LiveHeadClassification] = [],
+        scalingMode: ImageGeometry.ScalingMode = .fit,
         onSelectHead: ((HeadDetection) -> Void)? = nil
     ) {
         self.photos = photos
         self.assetIdentifier = assetIdentifier
         self.heads = heads
         self.onSelectHead = onSelectHead
+        self.scalingMode = scalingMode
         classificationsByID = Dictionary(
             uniqueKeysWithValues: classifications.map { ($0.id, $0) }
         )
@@ -29,6 +32,7 @@ struct AnalysisPreviewView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let containerRect = CGRect(origin: .zero, size: proxy.size)
             let request = PhotoThumbnailRequest(
                 assetIdentifier: assetIdentifier,
                 viewSize: proxy.size,
@@ -37,9 +41,21 @@ struct AnalysisPreviewView: View {
             ZStack {
                 Rectangle().fill(Color(uiColor: .systemBackground))
                 if let image {
+                    let imageRect = ImageGeometry.scaledRect(
+                        imageSize: image.size,
+                        containerSize: proxy.size,
+                        mode: scalingMode
+                    )
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFit()
+                        .frame(
+                            width: imageRect.width,
+                            height: imageRect.height
+                        )
+                        .position(
+                            x: imageRect.midX,
+                            y: imageRect.midY
+                        )
                     ForEach(heads) { head in
                         let classification = classificationsByID[head.id]
                         let isRegistered = classification?.isMatched
@@ -49,57 +65,70 @@ struct AnalysisPreviewView: View {
                         )
                         let boxRect = ImageGeometry.displayedRect(
                             for: head.box,
-                            imageSize: image.size,
-                            containerSize: proxy.size
+                            in: imageRect
                         )
-                        if let onSelectHead {
-                            Button {
-                                onSelectHead(head)
-                            } label: {
+                        if boxRect.intersects(containerRect) {
+                            if let onSelectHead {
+                                Button {
+                                    onSelectHead(head)
+                                } label: {
+                                    headOutline(
+                                        size: boxRect.size,
+                                        color: annotationColor
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .position(
+                                    x: boxRect.midX,
+                                    y: boxRect.midY
+                                )
+                                .accessibilityLabel(
+                                    "\(classificationsByID[head.id]?.matchedLabel ?? "검토 필요") 캐릭터 변경"
+                                )
+                            } else {
                                 headOutline(
                                     size: boxRect.size,
                                     color: annotationColor
                                 )
+                                .position(
+                                    x: boxRect.midX,
+                                    y: boxRect.midY
+                                )
                             }
-                            .buttonStyle(.plain)
-                            .position(x: boxRect.midX, y: boxRect.midY)
-                            .accessibilityLabel(
-                                "\(classificationsByID[head.id]?.matchedLabel ?? "검토 필요") 캐릭터 변경"
-                            )
-                        } else {
-                            headOutline(
-                                size: boxRect.size,
-                                color: annotationColor
-                            )
-                                .position(x: boxRect.midX, y: boxRect.midY)
-                        }
 
-                        if let matchedLabel = classification?.matchedLabel {
-                            let labelX = min(max(boxRect.midX, 65), proxy.size.width - 65)
-                            let labelY = min(
-                                boxRect.maxY + CharacterAnnotationStyle.labelCenterOffset,
-                                proxy.size.height - CharacterAnnotationStyle.labelCenterOffset
-                            )
-                            Text(matchedLabel)
-                                .font(.caption.bold())
-                                .foregroundStyle(.black)
-                                .lineLimit(1)
-                                .padding(
-                                    .horizontal,
-                                    CharacterAnnotationStyle.labelHorizontalPadding
+                            if let matchedLabel = classification?.matchedLabel {
+                                let labelX = min(
+                                    max(boxRect.midX, 65),
+                                    proxy.size.width - 65
                                 )
-                                .padding(
-                                    .vertical,
-                                    CharacterAnnotationStyle.labelVerticalPadding
+                                let labelY = min(
+                                    boxRect.maxY
+                                        + CharacterAnnotationStyle.labelCenterOffset,
+                                    proxy.size.height
+                                        - CharacterAnnotationStyle.labelCenterOffset
                                 )
-                                .background(
-                                    annotationColor,
-                                    in: RoundedRectangle(
-                                        cornerRadius: CharacterAnnotationStyle.cornerRadius
+                                Text(matchedLabel)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.black)
+                                    .lineLimit(1)
+                                    .padding(
+                                        .horizontal,
+                                        CharacterAnnotationStyle.labelHorizontalPadding
                                     )
-                                )
-                                .position(x: labelX, y: labelY)
-                                .allowsHitTesting(false)
+                                    .padding(
+                                        .vertical,
+                                        CharacterAnnotationStyle.labelVerticalPadding
+                                    )
+                                    .background(
+                                        annotationColor,
+                                        in: RoundedRectangle(
+                                            cornerRadius:
+                                                CharacterAnnotationStyle.cornerRadius
+                                        )
+                                    )
+                                    .position(x: labelX, y: labelY)
+                                    .allowsHitTesting(false)
+                            }
                         }
                     }
                 } else if isLoading {
@@ -110,6 +139,7 @@ struct AnalysisPreviewView: View {
                         .foregroundStyle(.primary)
                 }
             }
+            .clipped()
             .task(
                 id: PhotoImageLoadTaskID(
                     request: request,

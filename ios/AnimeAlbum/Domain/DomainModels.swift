@@ -117,10 +117,26 @@ struct NormalizedBox: Codable, Hashable, Sendable {
 }
 
 enum ImageGeometry {
-    static func aspectFitRect(imageSize: CGSize, containerSize: CGSize) -> CGRect {
+    enum ScalingMode {
+        case fit
+        case fill
+    }
+
+    static func scaledRect(
+        imageSize: CGSize,
+        containerSize: CGSize,
+        mode: ScalingMode = .fit
+    ) -> CGRect {
         guard imageSize.width > 0, imageSize.height > 0,
               containerSize.width > 0, containerSize.height > 0 else { return .zero }
-        let scale = min(containerSize.width / imageSize.width, containerSize.height / imageSize.height)
+        let widthScale = containerSize.width / imageSize.width
+        let heightScale = containerSize.height / imageSize.height
+        let scale = switch mode {
+        case .fit:
+            min(widthScale, heightScale)
+        case .fill:
+            max(widthScale, heightScale)
+        }
         let fittedSize = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
         return CGRect(
             x: (containerSize.width - fittedSize.width) / 2,
@@ -130,14 +146,30 @@ enum ImageGeometry {
         )
     }
 
-    static func displayedRect(for box: NormalizedBox, imageSize: CGSize, containerSize: CGSize) -> CGRect {
-        let imageRect = aspectFitRect(imageSize: imageSize, containerSize: containerSize)
+    static func displayedRect(
+        for box: NormalizedBox,
+        imageSize: CGSize,
+        containerSize: CGSize,
+        mode: ScalingMode = .fit
+    ) -> CGRect {
+        let imageRect = scaledRect(
+            imageSize: imageSize,
+            containerSize: containerSize,
+            mode: mode
+        )
+        return displayedRect(for: box, in: imageRect)
+    }
+
+    static func displayedRect(
+        for box: NormalizedBox,
+        in imageRect: CGRect
+    ) -> CGRect {
         return CGRect(
             x: imageRect.minX + CGFloat(box.minX) * imageRect.width,
             y: imageRect.minY + CGFloat(box.minY) * imageRect.height,
             width: CGFloat(box.maxX - box.minX) * imageRect.width,
             height: CGFloat(box.maxY - box.minY) * imageRect.height
-        ).intersection(CGRect(origin: .zero, size: containerSize))
+        )
     }
 }
 

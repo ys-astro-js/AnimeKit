@@ -32,7 +32,10 @@ struct AnalysisReviewSnapshotBuilder {
             return AnalysisReviewCard(
                 assetIdentifier: result.assetIdentifier,
                 heads: heads,
-                classifications: classifications
+                classifications: classifications,
+                aspectRatio: input.assetAspectRatiosByIdentifier[
+                    result.assetIdentifier
+                ] ?? AnalysisCarouselLayout.defaultAspectRatio
             )
         }
         let reviewHeads = cards.flatMap(\.heads)

@@ -23,6 +23,7 @@ struct CharacterResultStrip: View {
             }
             .scrollTargetLayout()
         }
+        .analysisStatusHorizontalScrollViewport()
         .scrollPosition(id: $browserScrollTargetID, anchor: .center)
     }
 }
@@ -126,8 +127,14 @@ struct ReviewHeadThumbnail: View {
 }
 
 struct AnalysisAssetGrid: View {
+    enum ThumbnailStyle: Equatable {
+        case fullPhoto
+        case croppedHead
+    }
+
     let photos: any PhotoThumbnailProviding
     let assets: [CharacterAlbumAsset]
+    let thumbnailStyle: ThumbnailStyle
     let width: CGFloat
     let displayScale: CGFloat
     @Binding var browserScrollTargetID: UUID?
@@ -178,13 +185,26 @@ struct AnalysisAssetGrid: View {
     private func photoButtonContent(
         for asset: CharacterAlbumAsset
     ) -> some View {
-        SquarePhotoTransitionButton(
-            photos: photos,
-            assetIdentifier: asset.assetIdentifier,
-            sourceID: asset.sourceHeadID,
-            accessibilityLabel: itemAccessibilityLabel
-        ) { image in
-            onOpen(asset, image)
+        Group {
+            switch thumbnailStyle {
+            case .fullPhoto:
+                SquarePhotoTransitionButton(
+                    photos: photos,
+                    assetIdentifier: asset.assetIdentifier,
+                    sourceID: asset.sourceHeadID,
+                    accessibilityLabel: itemAccessibilityLabel
+                ) { image in
+                    onOpen(asset, image)
+                }
+            case .croppedHead:
+                AnalysisCroppedHeadTransitionButton(
+                    photos: photos,
+                    head: asset.sourceHead,
+                    accessibilityLabel: itemAccessibilityLabel
+                ) { image in
+                    onOpen(asset, image)
+                }
+            }
         }
     }
 
@@ -193,11 +213,37 @@ struct AnalysisAssetGrid: View {
             PhotoThumbnailPreheatTarget.square(
                 id: asset.id,
                 assetIdentifier: asset.assetIdentifier,
+                crop: thumbnailStyle == .croppedHead
+                    ? asset.sourceHead.box
+                    : nil,
                 geometry: gridGeometry,
                 containerWidth: width,
                 displayScale: displayScale
             )
         }
+    }
+}
+
+private struct AnalysisCroppedHeadTransitionButton: View {
+    let photos: any PhotoThumbnailProviding
+    let head: HeadDetection
+    let accessibilityLabel: String
+    let onOpen: (UIImage?) -> Void
+    @State private var sourceImage: UIImage?
+
+    var body: some View {
+        Button {
+            onOpen(sourceImage)
+        } label: {
+            SquareCroppedHeadThumbnailView(
+                photos: photos,
+                head: head,
+                transitionSourceID: head.id,
+                onSourceImageLoaded: { sourceImage = $0 }
+            )
+        }
+        .buttonStyle(NoAnimationSelectionButtonStyle())
+        .accessibilityLabel(accessibilityLabel)
     }
 }
 
@@ -295,6 +341,7 @@ struct AnalysisCharacterGridView: View {
             AnalysisAssetGrid(
                 photos: store.photos,
                 assets: assets,
+                thumbnailStyle: .croppedHead,
                 width: proxy.size.width,
                 displayScale: displayScale,
                 browserScrollTargetID: $browserScrollTargetID,

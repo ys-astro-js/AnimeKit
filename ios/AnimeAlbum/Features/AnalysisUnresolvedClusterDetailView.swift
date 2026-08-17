@@ -30,6 +30,7 @@ struct AnalysisUnresolvedClusterDetailView: View {
             AnalysisAssetGrid(
                 photos: store.photos,
                 assets: memberAssets,
+                thumbnailStyle: .fullPhoto,
                 width: proxy.size.width,
                 displayScale: displayScale,
                 browserScrollTargetID: $browserScrollTargetID,

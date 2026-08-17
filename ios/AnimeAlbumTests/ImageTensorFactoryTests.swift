@@ -33,6 +33,30 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(rect.height, 100, accuracy: 0.001)
     }
 
+    func testBoundingBoxMappingPreservesGeometryBeforeAspectFillClipping() {
+        let box = NormalizedBox(
+            minX: 0.1,
+            minY: 0.2,
+            maxX: 0.3,
+            maxY: 0.8
+        )
+        let imageRect = ImageGeometry.scaledRect(
+            imageSize: CGSize(width: 200, height: 100),
+            containerSize: CGSize(width: 100, height: 100),
+            mode: .fill
+        )
+        let rect = ImageGeometry.displayedRect(for: box, in: imageRect)
+
+        XCTAssertEqual(imageRect.minX, -50, accuracy: 0.001)
+        XCTAssertEqual(imageRect.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(imageRect.width, 200, accuracy: 0.001)
+        XCTAssertEqual(imageRect.height, 100, accuracy: 0.001)
+        XCTAssertEqual(rect.minX, -30, accuracy: 0.001)
+        XCTAssertEqual(rect.minY, 20, accuracy: 0.001)
+        XCTAssertEqual(rect.width, 40, accuracy: 0.001)
+        XCTAssertEqual(rect.height, 60, accuracy: 0.001)
+    }
+
     func testTensorRendererKeepsTopScanlineAtTop() throws {
         let sourcePixels: [UInt8] = [
             255, 0, 0, 255, 255, 0, 0, 255,

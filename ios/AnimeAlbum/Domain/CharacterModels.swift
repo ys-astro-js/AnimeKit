@@ -2,6 +2,7 @@ import Foundation
 
 struct CharacterAlbumAsset: Identifiable, Hashable, Sendable {
     var id: String { assetIdentifier }
+    var sourceHead: HeadDetection { heads[0] }
     let assetIdentifier: String
     let heads: [HeadDetection]
     let sourceHeadID: UUID

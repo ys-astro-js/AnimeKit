@@ -146,7 +146,8 @@ final class DomainModelTests: XCTestCase {
                 ],
                 characterLabelsByID: [:],
                 unresolvedClusters: [cluster],
-                characters: []
+                characters: [],
+                assetAspectRatiosByIdentifier: [:]
             )
         )
 
@@ -157,6 +158,106 @@ final class DomainModelTests: XCTestCase {
             snapshot.unresolvedGroups[0].assignmentHeadIDs,
             [previousHead.id, currentHead.id]
         )
+    }
+
+    func testAnalysisReviewSnapshotPreservesPhotoAspectRatios() {
+        let identifiers = [
+            "portrait",
+            "landscape",
+            "square",
+            "panorama",
+            "missing",
+        ]
+        let expectedAspectRatios: [String: CGFloat] = [
+            "portrait": AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 3,
+                pixelHeight: 4
+            ),
+            "landscape": AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 4,
+                pixelHeight: 3
+            ),
+            "square": AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 1,
+                pixelHeight: 1
+            ),
+            "panorama": AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 32,
+                pixelHeight: 9
+            ),
+        ]
+        let snapshot = AnalysisReviewSnapshotBuilder.make(
+            input: AnalysisReviewSnapshotInput(
+                results: identifiers.map {
+                    LiveAssetClassificationResult(
+                        assetIdentifier: $0,
+                        heads: [],
+                        classifications: []
+                    )
+                },
+                currentAssetIdentifier: nil,
+                currentHeads: [],
+                currentClassifications: [],
+                headsByID: [:],
+                characterLabelsByID: [:],
+                unresolvedClusters: [],
+                characters: [],
+                assetAspectRatiosByIdentifier: expectedAspectRatios
+            )
+        )
+
+        XCTAssertEqual(
+            snapshot.cards.map(\.aspectRatio),
+            [3.0 / 4.0, 4.0 / 3.0, 1, 32.0 / 9.0, 1]
+        )
+    }
+
+    func testAnalysisCarouselLayoutFitsWideCardsAndKeepsNeighborPeek() {
+        XCTAssertEqual(
+            AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 0,
+                pixelHeight: 100
+            ),
+            1
+        )
+        XCTAssertEqual(
+            AnalysisCarouselLayout.aspectRatio(
+                pixelWidth: 100,
+                pixelHeight: 0
+            ),
+            1
+        )
+        let parentContentWidth: CGFloat = 361
+        let maximumCardWidth = AnalysisCarouselLayout.maximumCardWidth(
+            parentContentWidth: parentContentWidth
+        )
+        let viewportWidth = parentContentWidth
+            + (AnalysisCarouselLayout.horizontalMargin * 2)
+        XCTAssertEqual(maximumCardWidth, 345)
+        XCTAssertEqual(
+            AnalysisCarouselLayout.horizontalMargin
+                + maximumCardWidth
+                + AnalysisCarouselLayout.itemSpacing
+                + AnalysisCarouselLayout.neighborPeek,
+            viewportWidth
+        )
+
+        let panoramaSize = AnalysisCarouselLayout.cardSize(
+            aspectRatio: 32.0 / 9.0,
+            maximumWidth: maximumCardWidth
+        )
+        XCTAssertEqual(panoramaSize.width, maximumCardWidth)
+        XCTAssertEqual(
+            panoramaSize.height,
+            AnalysisCarouselLayout.cardHeight
+        )
+
+        let portraitSize = AnalysisCarouselLayout.cardSize(
+            aspectRatio: 3.0 / 4.0,
+            maximumWidth: maximumCardWidth
+        )
+        XCTAssertEqual(portraitSize.width, 210)
+        XCTAssertEqual(portraitSize.height, 280)
     }
 
     func testAnalysisReviewSnapshotOrdersClusterMembersFarthestFromCenter() {
@@ -206,7 +307,8 @@ final class DomainModelTests: XCTestCase {
                 ),
                 characterLabelsByID: [:],
                 unresolvedClusters: [cluster],
-                characters: []
+                characters: [],
+                assetAspectRatiosByIdentifier: [:]
             )
         )
 

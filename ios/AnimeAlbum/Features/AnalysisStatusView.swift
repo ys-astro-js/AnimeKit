@@ -3,14 +3,11 @@ import SwiftUI
 struct AnalysisStatusView: View {
     let store: AppStore
     @Environment(\.dismiss) private var dismiss
-    @State private var visibleAssetIdentifier: String?
     @State private var assignmentRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var browserScrollTargetID: UUID?
     @State private var unresolvedClusterRequest: UnresolvedClusterDetailRequest?
     @State private var reviewSnapshot = AnalysisReviewSnapshot.empty
-    private let carouselSpacing: CGFloat = 12
-    private let carouselNeighborPeek: CGFloat = 20
 
     private var currentAssetIdentifier: String? {
         store.isAnalyzingAssets
@@ -118,24 +115,38 @@ struct AnalysisStatusView: View {
             .padding(.top, 48)
         } else {
             GeometryReader { geometry in
-                let sideInset = carouselNeighborPeek + carouselSpacing
-                let cardWidth = max(geometry.size.width - (sideInset * 2), 1)
+                let maximumCardWidth =
+                    AnalysisCarouselLayout.maximumCardWidth(
+                        parentContentWidth: geometry.size.width
+                    )
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: carouselSpacing) {
+                    LazyHStack(
+                        alignment: .top,
+                        spacing: AnalysisCarouselLayout.itemSpacing
+                    ) {
                         ForEach(cards) { card in
+                            let cardSize = AnalysisCarouselLayout.cardSize(
+                                aspectRatio: card.aspectRatio,
+                                maximumWidth: maximumCardWidth
+                            )
+
                             AnalysisPreviewView(
                                 photos: store.photos,
                                 assetIdentifier: card.assetIdentifier,
                                 heads: card.heads,
-                                classifications: card.classifications
+                                classifications: card.classifications,
+                                scalingMode: .fill
                             ) { head in
                                 assignmentRequest = CharacterAssignmentRequest(
                                     headIDs: [head.id],
                                     purpose: .changeCharacter
                                 )
                             }
-                            .frame(width: cardWidth, height: 280)
+                            .frame(
+                                width: cardSize.width,
+                                height: cardSize.height
+                            )
                             .clipShape(RoundedRectangle(cornerRadius: 20))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 20)
@@ -144,17 +155,12 @@ struct AnalysisStatusView: View {
                                         lineWidth: 1
                                     )
                             }
-                            .id(card.id)
                         }
                     }
-                    .scrollTargetLayout()
                 }
-                .contentMargins(.horizontal, sideInset, for: .scrollContent)
-                .scrollClipDisabled()
-                .scrollTargetBehavior(CenteredViewAlignedScrollTargetBehavior())
-                .scrollPosition(id: $visibleAssetIdentifier, anchor: .center)
+                .analysisStatusHorizontalScrollViewport()
             }
-            .frame(height: 280)
+            .frame(height: AnalysisCarouselLayout.cardHeight)
         }
     }
 
@@ -264,6 +270,7 @@ struct AnalysisStatusView: View {
                     }
                 }
             }
+            .analysisStatusHorizontalScrollViewport()
         }
     }
 
@@ -280,6 +287,33 @@ struct AnalysisStatusView: View {
 
     private func updateReviewSnapshot() async {
         guard !store.isAnalyzingAssets else { return }
+        let assetIdentifiers = Array(
+            Set(store.syncResults.map(\.assetIdentifier))
+        ).sorted()
+        let aspectRatiosByIdentifier: [String: CGFloat]
+        do {
+            let details = try await store.photos.assetDetails(
+                identifiers: assetIdentifiers
+            )
+            aspectRatiosByIdentifier = Dictionary(
+                uniqueKeysWithValues: details.map {
+                    (
+                        $0.assetIdentifier,
+                        AnalysisCarouselLayout.aspectRatio(
+                            pixelWidth: $0.pixelWidth,
+                            pixelHeight: $0.pixelHeight
+                        )
+                    )
+                }
+            )
+        } catch {
+            store.logRecoveryFailure(
+                "분석 결과 사진 비율 조회",
+                error: error
+            )
+            aspectRatiosByIdentifier = [:]
+        }
+        guard !Task.isCancelled else { return }
         let input = AnalysisReviewSnapshotInput(
             results: store.syncResults,
             currentAssetIdentifier: currentAssetIdentifier,
@@ -288,7 +322,8 @@ struct AnalysisStatusView: View {
             headsByID: store.headsByID,
             characterLabelsByID: store.characterLabelsByID,
             unresolvedClusters: store.unresolvedClusters,
-            characters: store.characters
+            characters: store.characters,
+            assetAspectRatiosByIdentifier: aspectRatiosByIdentifier
         )
         let nextSnapshot = await Task.detached(priority: .userInitiated) {
             AnalysisReviewSnapshotBuilder.make(input: input)

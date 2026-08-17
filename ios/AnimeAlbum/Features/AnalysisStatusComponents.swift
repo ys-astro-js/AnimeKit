@@ -119,6 +119,54 @@ struct AnalysisReviewCard: Identifiable, Sendable {
     let assetIdentifier: String
     let heads: [HeadDetection]
     let classifications: [LiveHeadClassification]
+    let aspectRatio: CGFloat
+}
+
+enum AnalysisCarouselLayout {
+    static let cardHeight: CGFloat = 280
+    static let horizontalMargin: CGFloat = 16
+    static let itemSpacing: CGFloat = 12
+    static let neighborPeek: CGFloat = 20
+    static let defaultAspectRatio: CGFloat = 1
+
+    static func aspectRatio(pixelWidth: Int, pixelHeight: Int) -> CGFloat {
+        guard pixelWidth > 0, pixelHeight > 0 else {
+            return defaultAspectRatio
+        }
+        return CGFloat(pixelWidth) / CGFloat(pixelHeight)
+    }
+
+    static func maximumCardWidth(parentContentWidth: CGFloat) -> CGFloat {
+        max(
+            parentContentWidth
+                + horizontalMargin
+                - itemSpacing
+                - neighborPeek,
+            1
+        )
+    }
+
+    static func cardSize(
+        aspectRatio: CGFloat,
+        maximumWidth: CGFloat
+    ) -> CGSize {
+        let width = min(
+            cardHeight * aspectRatio,
+            maximumWidth
+        )
+        return CGSize(width: width, height: cardHeight)
+    }
+}
+
+extension View {
+    func analysisStatusHorizontalScrollViewport() -> some View {
+        contentMargins(
+            .horizontal,
+            AnalysisCarouselLayout.horizontalMargin,
+            for: .scrollContent
+        )
+        .padding(.horizontal, -AnalysisCarouselLayout.horizontalMargin)
+    }
 }
 
 struct AnalysisReviewSnapshot: Sendable {
@@ -146,21 +194,10 @@ struct AnalysisReviewSnapshotInput: Sendable {
     let characterLabelsByID: [UInt64: String]
     let unresolvedClusters: [ClusterResult]
     let characters: [CharacterRecord]
+    let assetAspectRatiosByIdentifier: [String: CGFloat]
 }
 
 struct AnalysisReviewSnapshotTaskID: Hashable {
     let dataRevision: Int
     let lifecycleEvent: AnalysisLifecycleEvent
-}
-
-struct CenteredViewAlignedScrollTargetBehavior: ScrollTargetBehavior {
-    private let base = ViewAlignedScrollTargetBehavior(limitBehavior: .always)
-
-    func updateTarget(
-        _ target: inout ScrollTarget,
-        context: TargetContext
-    ) {
-        base.updateTarget(&target, context: context)
-        target.anchor = .center
-    }
 }
