@@ -2,6 +2,24 @@ import OSLog
 import SwiftUI
 import UIKit
 
+struct LoadingSkeleton: View {
+    var cornerRadius: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color(uiColor: .tertiarySystemFill))
+            .phaseAnimator(reduceMotion ? [false] : [false, true]) {
+                content,
+                isDimmed in
+                content.opacity(isDimmed ? 0.55 : 1)
+            } animation: { _ in
+                .easeInOut(duration: 0.9)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 struct PhotoThumbnailRequest: Hashable, Sendable {
     let assetIdentifier: String
     let pixelWidth: Int
@@ -70,9 +88,28 @@ struct PhotoThumbnailRequest: Hashable, Sendable {
     }
 }
 
-struct PhotoThumbnailPreheatTarget<ID: Hashable> {
+struct PhotoThumbnailPreheatTarget<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let request: PhotoThumbnailCacheRequest
+
+    static func sized(
+        id: ID,
+        assetIdentifier: String,
+        crop: NormalizedBox? = nil,
+        viewSize: CGSize,
+        displayScale: CGFloat
+    ) -> Self? {
+        guard let request = PhotoThumbnailRequest(
+            assetIdentifier: assetIdentifier,
+            viewSize: viewSize,
+            displayScale: displayScale
+        ) else {
+            return nil
+        }
+        let cacheRequest = crop.map(request.cacheRequest(for:))
+            ?? request.cacheRequest
+        return Self(id: id, request: cacheRequest)
+    }
 
     static func square(
         id: ID,
@@ -85,28 +122,51 @@ struct PhotoThumbnailPreheatTarget<ID: Hashable> {
         let itemLength = geometry.itemLength(
             containerWidth: containerWidth
         )
-        guard let request = PhotoThumbnailRequest(
+        return sized(
+            id: id,
             assetIdentifier: assetIdentifier,
+            crop: crop,
             viewSize: CGSize(width: itemLength, height: itemLength),
             displayScale: displayScale
-        ) else {
-            return nil
-        }
-        let cacheRequest = crop.map(request.cacheRequest(for:))
-            ?? request.cacheRequest
-        return Self(id: id, request: cacheRequest)
+        )
     }
 }
 
 @MainActor
 private final class PhotoThumbnailPreheatCoordinator {
     private var activeRequests = Set<PhotoThumbnailCacheRequest>()
+    private var lastVisibleIDs: [AnyHashable] = []
 
-    func update<ID: Hashable>(
-        visibleIDs: [ID],
+    func updateVisibleIDs<ID: Hashable & Sendable>(
+        _ visibleIDs: [ID],
         targets: [PhotoThumbnailPreheatTarget<ID>],
         photos: any PhotoThumbnailProviding
     ) {
+        lastVisibleIDs = visibleIDs.map(AnyHashable.init)
+        apply(targets: targets, photos: photos)
+    }
+
+    func updateTargets<ID: Hashable & Sendable>(
+        _ targets: [PhotoThumbnailPreheatTarget<ID>],
+        photos: any PhotoThumbnailProviding
+    ) {
+        apply(targets: targets, photos: photos)
+    }
+
+    func stop(photos: any PhotoThumbnailProviding) {
+        guard !activeRequests.isEmpty else { return }
+        let requests = activeRequests
+        activeRequests.removeAll()
+        Task {
+            await photos.stopCachingThumbnails(Array(requests))
+        }
+    }
+
+    private func apply<ID: Hashable & Sendable>(
+        targets: [PhotoThumbnailPreheatTarget<ID>],
+        photos: any PhotoThumbnailProviding
+    ) {
+        let visibleIDs = lastVisibleIDs.compactMap { $0.base as? ID }
         guard !visibleIDs.isEmpty, !targets.isEmpty else {
             stop(photos: photos)
             return
@@ -143,18 +203,11 @@ private final class PhotoThumbnailPreheatCoordinator {
             }
         }
     }
-
-    func stop(photos: any PhotoThumbnailProviding) {
-        guard !activeRequests.isEmpty else { return }
-        let requests = activeRequests
-        activeRequests.removeAll()
-        Task {
-            await photos.stopCachingThumbnails(Array(requests))
-        }
-    }
 }
 
-private struct PhotoThumbnailPreheatingModifier<ID: Hashable>: ViewModifier {
+private struct PhotoThumbnailPreheatingModifier<
+    ID: Hashable & Sendable
+>: ViewModifier {
     let targets: [PhotoThumbnailPreheatTarget<ID>]
     let photos: any PhotoThumbnailProviding
     @State private var coordinator = PhotoThumbnailPreheatCoordinator()
@@ -162,11 +215,14 @@ private struct PhotoThumbnailPreheatingModifier<ID: Hashable>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollTargetVisibilityChange(idType: ID.self) { visibleIDs in
-                coordinator.update(
-                    visibleIDs: visibleIDs,
+                coordinator.updateVisibleIDs(
+                    visibleIDs,
                     targets: targets,
                     photos: photos
                 )
+            }
+            .onChange(of: targets) { _, newTargets in
+                coordinator.updateTargets(newTargets, photos: photos)
             }
             .onDisappear {
                 coordinator.stop(photos: photos)
@@ -175,7 +231,7 @@ private struct PhotoThumbnailPreheatingModifier<ID: Hashable>: ViewModifier {
 }
 
 extension View {
-    func preheatPhotoThumbnails<ID: Hashable>(
+    func preheatPhotoThumbnails<ID: Hashable & Sendable>(
         targets: [PhotoThumbnailPreheatTarget<ID>],
         photos: any PhotoThumbnailProviding
     ) -> some View {

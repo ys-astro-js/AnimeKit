@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 struct AlbumsView: View {
     @Environment(AppStore.self) private var store
@@ -7,10 +8,16 @@ struct AlbumsView: View {
     @State private var navigationPath = NavigationPath()
     @State private var presentedSheet: AlbumsSheetDestination?
     @State private var isAnalysisStatusDismissed = false
+    @State private var hydratedCharacterThumbnails:
+        [CharacterAlbumThumbnailRequest: UIImage] = [:]
+    @State private var hydratedCharacterThumbnailRequests:
+        [CharacterAlbumThumbnailRequest] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var characterTransitionNamespace
     @Namespace private var analysisStatusTransitionNamespace
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16)]
     private static let analysisStatusTransitionID = "analysis-status"
+    private static let initialThumbnailCount = 10
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -107,10 +114,29 @@ struct AlbumsView: View {
             Section {
                 characterAlbumsGrid
             }
+            .animation(
+                characterAlbumsTransitionAnimation,
+                value: showsCharacterAlbumsSkeleton
+            )
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
+        .task(id: characterThumbnailPreheatTaskID) {
+            let requests = initialCharacterThumbnailRequests
+            let cachedImages = await CharacterAlbumThumbnailCache.shared
+                .cachedImages(for: requests)
+            guard !Task.isCancelled else { return }
+            hydratedCharacterThumbnails = cachedImages
+            hydratedCharacterThumbnailRequests = requests
+
+            await CharacterAlbumThumbnailCache.shared.preheat(
+                requests,
+                keeping: characterThumbnailRequests,
+                photos: store.photos,
+                removesObsoleteFiles: !store.isPreparingInitialContent
+            )
+        }
         .refreshable {
             await refreshAlbums()
         }
@@ -153,11 +179,17 @@ struct AlbumsView: View {
 
     @ViewBuilder
     private var characterAlbumsGrid: some View {
-        if store.isPreparingInitialContent {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 320)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+        if showsCharacterAlbumsSkeleton {
+            LazyVGrid(columns: columns, spacing: 18) {
+                ForEach(0..<characterAlbumsSkeletonCount, id: \.self) { _ in
+                    LoadingSkeleton(cornerRadius: 16)
+                        .frame(height: 180)
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(characterAlbumsGridInsets)
+            .transition(.opacity)
         } else if store.characters.isEmpty {
             ContentUnavailableView(
                 "아직 앨범이 없습니다",
@@ -179,7 +211,10 @@ struct AlbumsView: View {
                             character: character,
                             representativeHead: store.headsByID[
                                 character.representativeHeadID
-                            ]
+                            ],
+                            preloadedImage: preloadedThumbnail(
+                                for: character
+                            )
                         )
                         .matchedTransitionSource(
                             id: character.id,
@@ -191,15 +226,80 @@ struct AlbumsView: View {
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(
-                EdgeInsets(
-                    top: 0,
-                    leading: 0,
-                    bottom: 0,
-                    trailing: 0
-                )
+            .listRowInsets(characterAlbumsGridInsets)
+            .transition(.opacity)
+        }
+    }
+
+    private var showsCharacterAlbumsSkeleton: Bool {
+        if store.characters.isEmpty {
+            return store.isPreparingInitialContent
+        }
+        return hydratedCharacterThumbnailRequests
+            != initialCharacterThumbnailRequests
+    }
+
+    private var characterAlbumsTransitionAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.25)
+    }
+
+    private var characterAlbumsSkeletonCount: Int {
+        guard !store.characters.isEmpty else {
+            return Self.initialThumbnailCount
+        }
+        return min(store.characters.count, Self.initialThumbnailCount)
+    }
+
+    private var characterAlbumsGridInsets: EdgeInsets {
+        EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+    }
+
+    private var characterThumbnailRequests: [CharacterAlbumThumbnailRequest] {
+        store.characters.compactMap { character in
+            let representativeHead = store.headsByID[
+                character.representativeHeadID
+            ]
+            return CharacterAlbumThumbnailRequest(
+                character: character,
+                representativeHead: representativeHead
             )
         }
+    }
+
+    private var initialCharacterThumbnailRequests:
+        [CharacterAlbumThumbnailRequest] {
+        store.characters.prefix(Self.initialThumbnailCount).compactMap {
+            character in
+            CharacterAlbumThumbnailRequest(
+                character: character,
+                representativeHead: store.headsByID[
+                    character.representativeHeadID
+                ]
+            )
+        }
+    }
+
+    private func preloadedThumbnail(
+        for character: CharacterRecord
+    ) -> UIImage? {
+        guard let request = CharacterAlbumThumbnailRequest(
+            character: character,
+            representativeHead: store.headsByID[
+                character.representativeHeadID
+            ]
+        ) else {
+            return nil
+        }
+        return hydratedCharacterThumbnails[request]
+    }
+
+    private var characterThumbnailPreheatTaskID:
+        CharacterAlbumThumbnailPreheatTaskID {
+        CharacterAlbumThumbnailPreheatTaskID(
+            initialRequests: initialCharacterThumbnailRequests,
+            validRequests: characterThumbnailRequests,
+            removesObsoleteFiles: !store.isPreparingInitialContent
+        )
     }
 
     private var reviewNavigationItems: [ReviewNavigationItem] {
@@ -268,6 +368,12 @@ struct AlbumsView: View {
     private func resetAlbums() async {
         await store.resetCharacterAlbums()
     }
+}
+
+private struct CharacterAlbumThumbnailPreheatTaskID: Hashable {
+    let initialRequests: [CharacterAlbumThumbnailRequest]
+    let validRequests: [CharacterAlbumThumbnailRequest]
+    let removesObsoleteFiles: Bool
 }
 
 private enum AlbumsSheetDestination: Identifiable {
