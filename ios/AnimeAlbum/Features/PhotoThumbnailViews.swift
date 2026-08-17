@@ -192,7 +192,9 @@ struct PhotoThumbnailView: View {
     let photos: any PhotoThumbnailProviding
     let assetIdentifier: String
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var image: UIImage?
+    @State private var isLoading = true
 
     var body: some View {
         Group {
@@ -209,24 +211,47 @@ struct PhotoThumbnailView: View {
                         Rectangle().fill(.quaternary)
                         if let image {
                             Image(uiImage: image).resizable().scaledToFill()
-                        } else {
+                        } else if isLoading {
                             ProgressView()
+                        } else {
+                            Image(systemName: "photo")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .task(id: request) {
+                    .task(
+                        id: PhotoImageLoadTaskID(
+                            request: request,
+                            scenePhase: scenePhase
+                        )
+                    ) {
+                        guard scenePhase == .active else { return }
                         guard let request else {
                             image = nil
+                            isLoading = false
                             return
                         }
-                        image = await photos.thumbnail(
+                        if image == nil {
+                            isLoading = true
+                        }
+                        let loaded = await photos.thumbnail(
                             for: request.assetIdentifier,
                             size: request.size
                         )
+                        applyLoadedThumbnail(loaded)
                     }
                 }
             }
         }
         .clipped()
+    }
+
+    @MainActor
+    private func applyLoadedThumbnail(_ loaded: UIImage?) {
+        guard !Task.isCancelled else { return }
+        if let loaded {
+            image = loaded
+        }
+        isLoading = false
     }
 }
 
@@ -247,6 +272,7 @@ struct CroppedHeadThumbnailView: View {
     var onSourceImageLoaded: ((UIImage) -> Void)? = nil
     var onCroppedImageLoaded: ((UIImage) -> Void)? = nil
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var image: UIImage?
     @State private var isLoading = true
     private static let croppedImageCache: NSCache<NSString, UIImage> = {
@@ -280,13 +306,23 @@ struct CroppedHeadThumbnailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .task(id: request) {
+            .task(
+                id: PhotoImageLoadTaskID(
+                    request: request,
+                    scenePhase: scenePhase
+                )
+            ) {
+                guard scenePhase == .active else { return }
                 guard let request else {
                     image = nil
                     isLoading = false
                     return
                 }
                 await loadImage(request: request)
+            }
+            .onChange(of: request) { _, _ in
+                image = nil
+                isLoading = true
             }
         }
         .clipped()
@@ -295,20 +331,24 @@ struct CroppedHeadThumbnailView: View {
 
     @MainActor
     private func loadImage(request: PhotoThumbnailRequest) async {
-        image = nil
-        isLoading = true
         let cacheKey = request.cacheKey(for: head.id)
         if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
             image = cached
             onCroppedImageLoaded?(cached)
             isLoading = false
             guard onSourceImageLoaded != nil else { return }
+        } else if image == nil {
+            isLoading = true
         }
-        guard let source = await photos.thumbnail(
+        let source = await photos.thumbnail(
             for: request.assetIdentifier,
             size: request.sourceSize(for: head.box)
-        ), !Task.isCancelled else {
-            isLoading = false
+        )
+        guard !Task.isCancelled else { return }
+        guard let source else {
+            if image == nil {
+                isLoading = false
+            }
             return
         }
         onSourceImageLoaded?(source)
@@ -331,8 +371,8 @@ struct CroppedHeadThumbnailView: View {
         }
         let croppedImage = await cropTask.value
         guard !Task.isCancelled else { return }
-        image = croppedImage
         if let croppedImage {
+            image = croppedImage
             let cost = croppedImage.cgImage.map {
                 $0.bytesPerRow * $0.height
             } ?? 0
@@ -351,7 +391,9 @@ struct DetectedHeadThumbnailView: View {
     let photos: any PhotoThumbnailProviding
     let head: HeadDetection
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var image: UIImage?
+    @State private var isLoading = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -390,23 +432,46 @@ struct DetectedHeadThumbnailView: View {
                         .frame(width: boxRect.width, height: boxRect.height)
                         .position(x: boxRect.midX, y: boxRect.midY)
                         .shadow(color: .black.opacity(0.8), radius: 1)
-                } else {
+                } else if isLoading {
                     ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "photo")
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
-            .task(id: request) {
+            .task(
+                id: PhotoImageLoadTaskID(
+                    request: request,
+                    scenePhase: scenePhase
+                )
+            ) {
+                guard scenePhase == .active else { return }
                 guard let request else {
                     image = nil
+                    isLoading = false
                     return
                 }
-                image = await photos.thumbnail(
+                if image == nil {
+                    isLoading = true
+                }
+                let loaded = await photos.thumbnail(
                     for: request.assetIdentifier,
                     size: request.size
                 )
+                guard !Task.isCancelled else { return }
+                if let loaded {
+                    image = loaded
+                }
+                isLoading = false
             }
         }
         .clipped()
         .accessibilityLabel("감지된 캐릭터")
     }
 
+}
+
+struct PhotoImageLoadTaskID: Hashable {
+    var request: PhotoThumbnailRequest?
+    var scenePhase: ScenePhase
 }

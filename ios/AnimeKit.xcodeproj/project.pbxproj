@@ -113,7 +113,7 @@
 		0F6DD5CC97B6A40B03A6D67B /* AnimeKitApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimeKitApp.swift; sourceTree = "<group>"; };
 		10052C4FCE7741A9E4445683 /* DeferredServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeferredServices.swift; sourceTree = "<group>"; };
 		108FD394F9063712B3E4A1EC /* AppStore+AnalysisPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+AnalysisPipeline.swift"; sourceTree = "<group>"; };
-		1494715F2C4D79F02C4160C9 /* tiny_gap_single_arcface_stage3x1_fp16.onnx */ = {isa = PBXFileReference; path = tiny_gap_single_arcface_stage3x1_fp16.onnx; sourceTree = "<group>"; };
+		1494715F2C4D79F02C4160C9 /* tiny_gap_single_arcface_stage3x1_fp16.onnx */ = {isa = PBXFileReference; lastKnownFileType = file; path = tiny_gap_single_arcface_stage3x1_fp16.onnx; sourceTree = "<group>"; };
 		14D615A2EF1186B870316BC1 /* DuplicateImageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateImageModels.swift; sourceTree = "<group>"; };
 		18B2F9DCE466FA66E2BEED64 /* ImageTensorFactoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageTensorFactoryTests.swift; sourceTree = "<group>"; };
 		1A6D94DAE1D23249630699BC /* PDQBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PDQBridge.h; sourceTree = "<group>"; };
@@ -177,7 +177,7 @@
 		C9B09DCD2801C6D91BEBDE0E /* CharacterDetailToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterDetailToolbar.swift; sourceTree = "<group>"; };
 		CA4C47F451D51D587AF38879 /* Pods-AnimeKitTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AnimeKitTests.debug.xcconfig"; path = "Target Support Files/Pods-AnimeKitTests/Pods-AnimeKitTests.debug.xcconfig"; sourceTree = "<group>"; };
 		CBFAB8656AE8701345C8942C /* AnalysisReviewHeadComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisReviewHeadComponents.swift; sourceTree = "<group>"; };
-		D272077D81D08AC5A24AFEEB /* AnimeKit.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AnimeKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D272077D81D08AC5A24AFEEB /* AnimeKit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AnimeKit.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D55D2F4E468B9BC652EA514C /* UnresolvedTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnresolvedTiles.swift; sourceTree = "<group>"; };
 		D7CD9C30900738F54121B026 /* AppStoreModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreModels.swift; sourceTree = "<group>"; };
 		D8484B37DCE9476867CC5C7F /* VectorMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorMath.swift; sourceTree = "<group>"; };
@@ -185,7 +185,7 @@
 		DD946AC656C44C566B87CFC8 /* ModelLicenses.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ModelLicenses.md; sourceTree = "<group>"; };
 		DF5EABE7ABA2F5CA220DCBE1 /* PhotoBrowserController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBrowserController.swift; sourceTree = "<group>"; };
 		E006E76810730435D3CFDB57 /* ObjectBoxEntities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectBoxEntities.swift; sourceTree = "<group>"; };
-		E0E72D7DED6EB18857AB5707 /* AnimeKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AnimeKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E0E72D7DED6EB18857AB5707 /* AnimeKitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AnimeKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E26296250BBC305CC8EB2ECE /* PDQHasher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDQHasher.swift; sourceTree = "<group>"; };
 		E55410A176B804A89A359980 /* AnalysisStatusComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisStatusComponents.swift; sourceTree = "<group>"; };
 		E5AC2625738E1B7177CE64DD /* CharacterAssignmentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterAssignmentSheet.swift; sourceTree = "<group>"; };
@@ -195,7 +195,7 @@
 		F8B4AA23E8BE55EFB22DEB9A /* CharacterModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterModels.swift; sourceTree = "<group>"; };
 		F9BB905FCABB45D18B1EB7C8 /* NavigationPopGestureControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationPopGestureControl.swift; sourceTree = "<group>"; };
 		FA7CD940E770F996CCB01CD9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		FB6940FA70217B81BBD579E9 /* head_detect_v2.0_n_yv11.mlpackage */ = {isa = PBXFileReference; path = head_detect_v2.0_n_yv11.mlpackage; sourceTree = "<group>"; };
+		FB6940FA70217B81BBD579E9 /* head_detect_v2.0_n_yv11.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = head_detect_v2.0_n_yv11.mlpackage; sourceTree = "<group>"; };
 		FE076030CA958BEDA0A806AC /* PhotoBrowserTitleContrast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoBrowserTitleContrast.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -329,7 +329,6 @@
 				CA4C47F451D51D587AF38879 /* Pods-AnimeKitTests.debug.xcconfig */,
 				2A9A666D2E93E7898BDC69D0 /* Pods-AnimeKitTests.release.xcconfig */,
 			);
-			name = Pods;
 			path = Pods;
 			sourceTree = "<group>";
 		};
@@ -493,7 +492,6 @@
 						DevelopmentTeam = 99KWDBSGCG;
 					};
 					8515EE4B32E930C6A0B5BCC2 = {
-						DevelopmentTeam = 99KWDBSGCG;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -603,9 +601,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-AnimeKit/Pods-AnimeKit-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-AnimeKit/Pods-AnimeKit-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

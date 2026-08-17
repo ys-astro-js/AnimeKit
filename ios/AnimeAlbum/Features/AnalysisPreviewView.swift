@@ -7,6 +7,7 @@ struct AnalysisPreviewView: View {
     let onSelectHead: ((HeadDetection) -> Void)?
     private let classificationsByID: [UUID: LiveHeadClassification]
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var image: UIImage?
     @State private var isLoading = true
 
@@ -109,20 +110,35 @@ struct AnalysisPreviewView: View {
                         .foregroundStyle(.primary)
                 }
             }
-            .task(id: request) {
-                image = nil
-                isLoading = true
+            .task(
+                id: PhotoImageLoadTaskID(
+                    request: request,
+                    scenePhase: scenePhase
+                )
+            ) {
+                guard scenePhase == .active else { return }
                 guard let request else {
-                    isLoading = false
+                    if image == nil {
+                        isLoading = false
+                    }
                     return
+                }
+                if image == nil {
+                    isLoading = true
                 }
                 let loadedImage = await photos.thumbnail(
                     for: request.assetIdentifier,
                     size: request.size
                 )
                 guard !Task.isCancelled else { return }
-                image = loadedImage
+                if let loadedImage {
+                    image = loadedImage
+                }
                 isLoading = false
+            }
+            .onChange(of: request) { _, _ in
+                image = nil
+                isLoading = true
             }
         }
     }

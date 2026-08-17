@@ -48,6 +48,7 @@ extension View {
 private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
     let photos: any PhotoThumbnailProviding
     @Binding var request: PhotoBrowserRequest?
+    @Environment(\.scenePhase) private var scenePhase
     private let makeActionSheetPresenter: ((
         Set<UUID>,
         @escaping (Set<UUID>) -> Void,
@@ -117,6 +118,7 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
         context: Context
     ) {
         context.coordinator.parent = self
+        context.coordinator.updateScenePhase(scenePhase)
         context.coordinator.presentIfNeeded(from: controller)
     }
 
@@ -151,7 +153,12 @@ private struct PhotoBrowserPresentationHost: UIViewControllerRepresentable {
                 self.parent.request = nil
             }
             self.presenter = presenter
+            presenter.handleScenePhase(parent.scenePhase)
             presenter.present(from: controller)
+        }
+
+        func updateScenePhase(_ phase: ScenePhase) {
+            presenter?.handleScenePhase(phase)
         }
     }
 }
@@ -353,6 +360,7 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
     private var pendingCharacterChange: PendingCharacterChange?
     private var isPerformingItemAction = false
     private var screenSizedItemIDs = Set<UUID>()
+    private var scenePhase: ScenePhase = .active
 
     fileprivate init(
         photos: any PhotoThumbnailProviding,
@@ -698,6 +706,50 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         cell.imageView.image = cachedImage
         reviewBrowser?.prepareZoomComparison(for: cell)
         reviewBrowser?.updateChromeContrast(for: cell)
+        startLoadingImage(into: cell, item: item, in: browser)
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        let previous = scenePhase
+        scenePhase = phase
+        guard previous != phase else { return }
+        if phase == .active {
+            reloadVisibleImages()
+        } else {
+            cancelVisibleImageLoads()
+        }
+    }
+
+    private func cancelVisibleImageLoads() {
+        guard let browser else { return }
+        browser.collectionView.visibleCells
+            .compactMap { $0 as? ReviewPhotoBrowserCell }
+            .forEach { cell in
+                cell.loadTask?.cancel()
+                cell.loadTask = nil
+            }
+        browser.chromeOverlay?.cancelVisibleScrubberLoads()
+    }
+
+    private func reloadVisibleImages() {
+        guard let browser else { return }
+        for cell in browser.collectionView.visibleCells {
+            guard let cell = cell as? ReviewPhotoBrowserCell,
+                  let itemID = cell.representedItemID,
+                  let item = items.first(where: { $0.id == itemID }) else {
+                continue
+            }
+            startLoadingImage(into: cell, item: item, in: browser)
+        }
+        browser.chromeOverlay?.reloadVisibleScrubberThumbnails()
+    }
+
+    private func startLoadingImage(
+        into cell: ReviewPhotoBrowserCell,
+        item: PhotoBrowserItem,
+        in browser: JXPhotoBrowserViewController
+    ) {
+        guard scenePhase == .active else { return }
         guard let thumbnailRequest = PhotoThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             viewSize: browser.view.bounds.size,
@@ -705,20 +757,24 @@ final class ReviewPhotoBrowserPresenter: NSObject, @preconcurrency JXPhotoBrowse
         ) else {
             return
         }
-        if cachedImage != nil, screenSizedItemIDs.contains(item.id) {
+        if loadedImage(for: item.id) != nil,
+           screenSizedItemIDs.contains(item.id) {
             return
         }
         let previewRequest = ReviewPhotoBrowserScrubberView.makeThumbnailRequest(
             assetIdentifier: item.assetIdentifier,
             displayScale: browser.traitCollection.displayScale
         )
+        let displayedImage = cell.imageView.image
+        let reviewBrowser = browser as? ReviewPhotoBrowserController
+        cell.loadTask?.cancel()
         cell.loadTask = Task {
             [weak self, weak cell, weak reviewBrowser, photos] in
             async let screenImage = photos.thumbnail(
                 for: thumbnailRequest.assetIdentifier,
                 size: thumbnailRequest.size
             )
-            if cachedImage == nil, let previewRequest {
+            if displayedImage == nil, let previewRequest {
                 let previewImage = await photos.thumbnail(
                     for: previewRequest.assetIdentifier,
                     size: previewRequest.size

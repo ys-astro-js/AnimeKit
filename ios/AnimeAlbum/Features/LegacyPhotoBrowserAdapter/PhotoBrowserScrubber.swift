@@ -205,6 +205,35 @@ final class ReviewPhotoBrowserScrubberView: UIView {
         collectionView.reloadData()
     }
 
+    func cancelVisibleLoadTasks() {
+        collectionView.visibleCells
+            .compactMap { $0 as? ReviewPhotoBrowserScrubberCell }
+            .forEach { $0.cancelLoading() }
+    }
+
+    func reloadVisibleThumbnails() {
+        for indexPath in collectionView.indexPathsForVisibleItems {
+            guard let cell = collectionView.cellForItem(at: indexPath)
+                    as? ReviewPhotoBrowserScrubberCell,
+                  items.indices.contains(indexPath.item),
+                  let request = thumbnailRequest(at: indexPath.item) else {
+                continue
+            }
+            let item = items[indexPath.item]
+            cell.cancelLoading()
+            cell.loadTask = Task { [weak cell, photos] in
+                let image = await photos.thumbnail(
+                    for: request.assetIdentifier,
+                    size: request.size
+                )
+                guard !Task.isCancelled,
+                      cell?.representedItemID == item.id,
+                      let image else { return }
+                cell?.setImage(image)
+            }
+        }
+    }
+
     private func setScrubbing(_ scrubbing: Bool, animated: Bool = true) {
         guard isScrubbing != scrubbing else { return }
         isScrubbing = scrubbing
@@ -356,7 +385,9 @@ extension ReviewPhotoBrowserScrubberView:
             )
             guard !Task.isCancelled,
                   cell?.representedItemID == item.id else { return }
-            cell?.setImage(image)
+            if let image {
+                cell?.setImage(image)
+            }
         }
         return cell
     }

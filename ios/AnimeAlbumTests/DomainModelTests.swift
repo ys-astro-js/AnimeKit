@@ -242,10 +242,23 @@ final class DomainModelTests: XCTestCase {
     func testConstantsMatchPinnedModelContract() {
         XCTAssertEqual(AppConstants.embeddingDimensions, 768)
         XCTAssertEqual(AppConstants.detectorConfidence, 0.365)
-        XCTAssertEqual(AppConstants.ccipThreshold, 0.1784751, accuracy: 0.000001)
-        XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.1836454, accuracy: 0.000001)
-        XCTAssertEqual(AppConstants.opticsMinimumSamples, 5)
-        XCTAssertEqual(AppConstants.opticsXi, 0.05)
+        XCTAssertEqual(AppConstants.embeddingInputSize, 256)
+        XCTAssertEqual(AppConstants.headPaddingRatio, 0.125)
+        XCTAssertEqual(AppConstants.headToHeadThreshold, 0.3150741, accuracy: 0.000001)
+        XCTAssertEqual(
+            AppConstants.headToCharacterMergedThreshold,
+            0.2907311,
+            accuracy: 0.000001
+        )
+        XCTAssertEqual(
+            AppConstants.clusterMergedToCharacterMergedThreshold,
+            0.2862106,
+            accuracy: 0.000001
+        )
+        XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.3210796, accuracy: 0.000001)
+        XCTAssertEqual(AppConstants.opticsMinimumSamples, 4)
+        XCTAssertEqual(AppConstants.opticsMinimumClusterSize, 2)
+        XCTAssertEqual(AppConstants.opticsXi, 0.01)
     }
 
     func testDuplicateCharacterRegistrationAssignsHeadsToExistingCharacter() async throws {
@@ -374,6 +387,31 @@ final class DomainModelTests: XCTestCase {
             for: basisEmbedding(at: 0),
             among: [
                 makeCharacter(id: 1, label: "Far", embeddingIndex: 1)
+            ]
+        )
+
+        XCTAssertNil(match)
+    }
+
+    func testUnresolvedClusterUsesClusterToCharacterMergedThreshold() {
+        let distance = (
+            AppConstants.clusterMergedToCharacterMergedThreshold
+                + AppConstants.headToCharacterMergedThreshold
+        ) / 2
+        let match = UnresolvedClustering.characterMatch(
+            for: basisEmbedding(at: 0),
+            among: [
+                CharacterRecord(
+                    id: 1,
+                    label: "Between thresholds",
+                    representativeAssetIdentifier: "asset-1",
+                    representativeHeadID: UUID(),
+                    mergedEmbedding: embedding(
+                        atDistanceFromFirstBasis: distance
+                    ),
+                    albumIdentifier: nil,
+                    memberHeadIDs: []
+                )
             ]
         )
 
@@ -533,7 +571,7 @@ final class DomainModelTests: XCTestCase {
         let archive = CharacterDataArchive(
             typeIdentifier: "com.example.unrelated-data",
             formatVersion: CharacterDataArchive.currentFormatVersion,
-            embeddingModelVersion: AppConstants.ccipModelVersion,
+            embeddingModelVersion: AppConstants.embeddingModelVersion,
             characters: []
         )
 
@@ -619,6 +657,19 @@ final class DomainModelTests: XCTestCase {
             annotationHeads: [],
             transitionCropRect: nil
         )
+    }
+
+    private func embedding(
+        atDistanceFromFirstBasis distance: Float
+    ) -> [Float] {
+        let cosine = 1 - 2 * distance
+        var embedding = [Float](
+            repeating: 0,
+            count: AppConstants.embeddingDimensions
+        )
+        embedding[0] = cosine
+        embedding[1] = sqrt(1 - cosine * cosine)
+        return embedding
     }
 }
 

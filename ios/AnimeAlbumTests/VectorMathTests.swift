@@ -2,8 +2,8 @@ import XCTest
 @testable import AnimeKit
 
 final class VectorMathTests: XCTestCase {
-    func testCCIPMergePreservesAverageMagnitudeAndDirection() {
-        let merged = VectorMath.mergeCCIP([[2, 0], [0, 2]])
+    func testEmbeddingMergePreservesAverageMagnitudeAndDirection() {
+        let merged = VectorMath.mergedEmbedding([[2, 0], [0, 2]])
         XCTAssertEqual(merged[0], sqrt(2), accuracy: 0.0001)
         XCTAssertEqual(merged[1], sqrt(2), accuracy: 0.0001)
         XCTAssertEqual(VectorMath.l2Norm(merged), 2, accuracy: 0.0001)
@@ -14,10 +14,10 @@ final class VectorMathTests: XCTestCase {
         XCTAssertEqual(VectorMath.cosineDistance([1, 0], [0, 1]), 1, accuracy: 0.0001)
     }
 
-    func testCCIPDistanceMatchesOfficialMetricMapping() {
-        XCTAssertEqual(VectorMath.ccipDistance([1, 0], [1, 0]), 0, accuracy: 0.0001)
-        XCTAssertEqual(VectorMath.ccipDistance([1, 0], [0, 1]), 0.5, accuracy: 0.0001)
-        XCTAssertEqual(VectorMath.ccipDistance([1, 0], [-1, 0]), 1, accuracy: 0.0001)
+    func testEmbeddingDistanceMatchesModelMetricMapping() {
+        XCTAssertEqual(VectorMath.embeddingDistance([1, 0], [1, 0]), 0, accuracy: 0.0001)
+        XCTAssertEqual(VectorMath.embeddingDistance([1, 0], [0, 1]), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(VectorMath.embeddingDistance([1, 0], [-1, 0]), 1, accuracy: 0.0001)
     }
 
     func testMedoidUsesMinimumTotalDistance() {

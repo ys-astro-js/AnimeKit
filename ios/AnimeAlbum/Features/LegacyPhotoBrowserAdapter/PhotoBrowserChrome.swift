@@ -392,6 +392,14 @@ final class ReviewPhotoBrowserChromeOverlay: UIView, @preconcurrency JXPhotoBrow
         scrubber?.finishFollowingPageSwipe(at: index)
     }
 
+    func cancelVisibleScrubberLoads() {
+        scrubber?.cancelVisibleLoadTasks()
+    }
+
+    func reloadVisibleScrubberThumbnails() {
+        scrubber?.reloadVisibleThumbnails()
+    }
+
     func setScrubberVisible(_ visible: Bool, animated: Bool) {
         guard isScrubberVisible != visible, let scrubber else { return }
         isScrubberVisible = visible

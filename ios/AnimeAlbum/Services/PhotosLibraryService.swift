@@ -206,30 +206,45 @@ extension PhotosLibraryService {
         targetSize: CGSize,
         options: PHImageRequestOptions
     ) async throws -> UIImage {
-        let requestState = PhotoRequestCancellationState()
+        let requestState = PhotoImageRequestState<Result<UIImage, Error>>(
+            cancellationOutput: .failure(CancellationError())
+        )
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let gate = ContinuationGate()
+                let shouldStart = requestState.attach { result in
+                    continuation.resume(with: result)
+                }
+                guard shouldStart else { return }
                 let requestID = manager.requestImage(
                     for: asset,
                     targetSize: targetSize,
                     contentMode: .aspectFit,
                     options: options
                 ) { image, info in
+                    if let error = info?[PHImageErrorKey] as? Error {
+                        requestState.complete(.failure(error))
+                        return
+                    }
                     let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
                     let cancelled = info?[PHImageCancelledKey] as? Bool == true
                     let cloudOnly = info?[PHImageResultIsInCloudKey] as? Bool == true
-                    if let error = info?[PHImageErrorKey] as? Error, gate.claim() {
-                        continuation.resume(throwing: error)
-                    } else if (cancelled || cloudOnly), gate.claim() {
-                        continuation.resume(throwing: AnalysisError.imageUnavailable)
-                    } else if !degraded, let image, gate.claim() {
-                        continuation.resume(returning: image.normalizedForPixelCoordinates())
-                    } else if !degraded, image == nil, gate.claim() {
-                        continuation.resume(throwing: AnalysisError.imageUnavailable)
+                    if cancelled {
+                        requestState.complete(.failure(CancellationError()))
+                    } else if cloudOnly {
+                        requestState.complete(
+                            .failure(AnalysisError.imageUnavailable)
+                        )
+                    } else if !degraded, let image {
+                        requestState.complete(
+                            .success(image.normalizedForPixelCoordinates())
+                        )
+                    } else if !degraded {
+                        requestState.complete(
+                            .failure(AnalysisError.imageUnavailable)
+                        )
                     }
                 }
-                requestState.set(requestID, manager: manager)
+                requestState.setRequestID(requestID, manager: manager)
             }
         } onCancel: {
             requestState.cancel(manager: manager)
@@ -278,10 +293,15 @@ extension PhotosLibraryService {
         )
         guard targetSize.width > 0, targetSize.height > 0 else { return nil }
         let options = Self.thumbnailRequestOptions()
-        let requestState = PhotoRequestCancellationState()
+        let requestState = PhotoImageRequestState<UIImage?>(
+            cancellationOutput: nil
+        )
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                let gate = ContinuationGate()
+                let shouldStart = requestState.attach { image in
+                    continuation.resume(returning: image)
+                }
+                guard shouldStart else { return }
                 let requestID = imageManager.requestImage(
                     for: asset,
                     targetSize: targetSize,
@@ -292,15 +312,15 @@ extension PhotosLibraryService {
                     let failed = info?[PHImageCancelledKey] as? Bool == true
                         || info?[PHImageErrorKey] != nil
                         || info?[PHImageResultIsInCloudKey] as? Bool == true
-                    if (!degraded || failed), gate.claim() {
-                        continuation.resume(
-                            returning: failed
-                                ? nil
-                                : image?.normalizedForPixelCoordinates()
+                    if failed {
+                        requestState.complete(nil)
+                    } else if !degraded {
+                        requestState.complete(
+                            image?.normalizedForPixelCoordinates()
                         )
                     }
                 }
-                requestState.set(requestID, manager: imageManager)
+                requestState.setRequestID(requestID, manager: imageManager)
             }
         } onCancel: {
             requestState.cancel(manager: imageManager)
@@ -673,42 +693,61 @@ private struct ThumbnailCacheGroup {
     let assets: [PHAsset]
 }
 
-/// The lock makes claiming a continuation a single-consumer operation.
-private final class ContinuationGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
-    func claim() -> Bool {
-        lock.withLock {
-            guard !claimed else { return false }
-            claimed = true
-            return true
-        }
-    }
-}
-
-/// The lock serializes request registration and cancellation across callbacks.
-private final class PhotoRequestCancellationState: @unchecked Sendable {
+/// Serializes PhotoKit request ID registration, cancellation, and
+/// continuation completion so the first terminal result wins.
+private final class PhotoImageRequestState<Output>: @unchecked Sendable {
     private let lock = NSLock()
     private var requestID = PHInvalidImageRequestID
-    private var isCancelled = false
+    private var resume: (@Sendable (Output) -> Void)?
+    private var isFinished = false
+    private let cancellationOutput: Output
 
-    func set(_ requestID: PHImageRequestID, manager: PHImageManager) {
+    init(cancellationOutput: Output) {
+        self.cancellationOutput = cancellationOutput
+    }
+
+    func attach(_ resume: @escaping @Sendable (Output) -> Void) -> Bool {
+        lock.lock()
+        if isFinished {
+            lock.unlock()
+            resume(cancellationOutput)
+            return false
+        }
+        self.resume = resume
+        lock.unlock()
+        return true
+    }
+
+    func setRequestID(_ requestID: PHImageRequestID, manager: PHImageManager) {
         let shouldCancel = lock.withLock {
             self.requestID = requestID
-            return isCancelled
+            return isFinished
         }
         if shouldCancel, requestID != PHInvalidImageRequestID {
             manager.cancelImageRequest(requestID)
         }
     }
 
+    func complete(_ output: Output) {
+        deliver(output)
+    }
+
     func cancel(manager: PHImageManager) {
-        let requestID = lock.withLock {
-            isCancelled = true
-            return self.requestID
-        }
+        let requestID = lock.withLock { self.requestID }
         if requestID != PHInvalidImageRequestID {
             manager.cancelImageRequest(requestID)
         }
+        deliver(cancellationOutput)
+    }
+
+    private func deliver(_ output: Output) {
+        let resume = lock.withLock { () -> (@Sendable (Output) -> Void)? in
+            guard !isFinished else { return nil }
+            isFinished = true
+            let resume = self.resume
+            self.resume = nil
+            return resume
+        }
+        resume?(output)
     }
 }

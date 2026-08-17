@@ -1009,7 +1009,7 @@ final class PersistenceWorkflowTests: XCTestCase {
         let existing = try XCTUnwrap(saved.first)
         let archive = CharacterDataArchive(
             formatVersion: CharacterDataArchive.currentFormatVersion,
-            embeddingModelVersion: AppConstants.ccipModelVersion,
+            embeddingModelVersion: AppConstants.embeddingModelVersion,
             characters: [
                 .init(
                     name: "existing",
@@ -1078,7 +1078,7 @@ final class PersistenceWorkflowTests: XCTestCase {
         ])
         let archive = CharacterDataArchive(
             formatVersion: CharacterDataArchive.currentFormatVersion,
-            embeddingModelVersion: AppConstants.ccipModelVersion,
+            embeddingModelVersion: AppConstants.embeddingModelVersion,
             characters: [
                 .init(
                     name: "Imported",

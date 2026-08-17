@@ -91,16 +91,16 @@ final class ImageTensorFactoryTests: XCTestCase {
         XCTAssertEqual(Array(pixelBytes(pixelBuffer)[0..<4]), [114, 114, 114, 255])
     }
 
-    func testCCIPProductionTensorMatchesChannelNormalization() throws {
+    func testEmbeddingProductionTensorMatchesChannelNormalization() throws {
         let rgba: [UInt8] = [255, 128, 0, 255]
-        let mean: [Float] = [0.48145466, 0.4578275, 0.40821073]
-        let standardDeviation: [Float] = [0.26862954, 0.26130258, 0.27577711]
+        let mean: [Float] = [0.485, 0.456, 0.406]
+        let standardDeviation: [Float] = [0.229, 0.224, 0.225]
         let image = makeRGBAImage(width: 1, height: 1, pixels: rgba)
         let box = NormalizedBox(minX: 0, minY: 0, maxX: 1, maxY: 1)
         var tensor = [Float](repeating: 0, count: 3)
 
         try tensor.withUnsafeMutableBufferPointer { buffer in
-            try ImageTensorFactory.ccipTensor(
+            try ImageTensorFactory.embeddingTensor(
                 image: image,
                 normalizedBox: box,
                 size: 1,

@@ -9,10 +9,13 @@ struct CharacterHeroSlideshow: View {
     let onMetadataVisibilityChange: (Bool) -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var currentIndex = 0
     @State private var incomingIndex: Int?
     @State private var crossfadeProgress = 0.0
     @State private var images: [String: UIImage] = [:]
+    @State private var isLoading = true
+    @State private var playingAssetIdentifiers: [String] = []
 
     private var currentAssetIdentifier: String? {
         guard assetIdentifiers.indices.contains(currentIndex) else { return nil }
@@ -37,7 +40,8 @@ struct CharacterHeroSlideshow: View {
             let taskID = CharacterHeroSlideshowTaskID(
                 assetIdentifiers: assetIdentifiers,
                 request: request,
-                reduceMotion: reduceMotion
+                reduceMotion: reduceMotion,
+                scenePhase: scenePhase
             )
             ZStack {
                 Rectangle()
@@ -56,8 +60,10 @@ struct CharacterHeroSlideshow: View {
                             alignment: .top
                         )
                         .clipped()
-                } else {
+                } else if isLoading {
                     ProgressView()
+                } else {
+                    CharacterImagePlaceholder()
                 }
 
                 if let incomingAssetIdentifier,
@@ -105,8 +111,10 @@ struct CharacterHeroSlideshow: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
             .task(id: taskID) {
+                guard scenePhase == .active else { return }
                 guard let request else {
                     images.removeAll()
+                    isLoading = false
                     return
                 }
                 await playSlideshow(
@@ -127,14 +135,26 @@ struct CharacterHeroSlideshow: View {
         reduceMotion: Bool
     ) async {
         performWithoutAnimation {
-            currentIndex = 0
             incomingIndex = nil
             crossfadeProgress = 0
-            images.removeAll(keepingCapacity: true)
+            if playingAssetIdentifiers != assetIdentifiers
+                || !assetIdentifiers.indices.contains(currentIndex) {
+                currentIndex = 0
+                images.removeAll(keepingCapacity: true)
+                playingAssetIdentifiers = assetIdentifiers
+            }
         }
-        guard !assetIdentifiers.isEmpty else { return }
+        guard !assetIdentifiers.isEmpty else {
+            isLoading = false
+            return
+        }
+        if images[assetIdentifiers[currentIndex]] == nil {
+            isLoading = true
+        }
 
         await loadImage(at: currentIndex, requestSize: requestSize)
+        guard !Task.isCancelled else { return }
+        isLoading = false
         guard !reduceMotion, assetIdentifiers.count > 1 else { return }
 
         while !Task.isCancelled {
@@ -205,6 +225,7 @@ private struct CharacterHeroSlideshowTaskID: Hashable {
     let assetIdentifiers: [String]
     let request: PhotoThumbnailRequest?
     let reduceMotion: Bool
+    let scenePhase: ScenePhase
 }
 
 struct SquarePhotoTransitionButton: View {
@@ -217,7 +238,9 @@ struct SquarePhotoTransitionButton: View {
     let onToggleSelection: () -> Void
     let onOpen: (UIImage?) -> Void
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var transitionImage: UIImage?
+    @State private var isLoading = true
 
     init(
         photos: any PhotoThumbnailProviding,
@@ -259,8 +282,11 @@ struct SquarePhotoTransitionButton: View {
                         Image(uiImage: transitionImage)
                             .resizable()
                             .scaledToFill()
-                    } else {
+                    } else if isLoading {
                         ProgressView()
+                    } else {
+                        Image(systemName: "photo")
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -278,15 +304,30 @@ struct SquarePhotoTransitionButton: View {
                         isSelected: isSelecting && isSelected
                     )
                 }
-                .task(id: request) {
+                .task(
+                    id: PhotoImageLoadTaskID(
+                        request: request,
+                        scenePhase: scenePhase
+                    )
+                ) {
+                    guard scenePhase == .active else { return }
                     guard let request else {
                         transitionImage = nil
+                        isLoading = false
                         return
                     }
-                    transitionImage = await photos.thumbnail(
+                    if transitionImage == nil {
+                        isLoading = true
+                    }
+                    let loaded = await photos.thumbnail(
                         for: request.assetIdentifier,
                         size: request.size
                     )
+                    guard !Task.isCancelled else { return }
+                    if let loaded {
+                        transitionImage = loaded
+                    }
+                    isLoading = false
                 }
             }
             .aspectRatio(1, contentMode: .fit)
