@@ -2,10 +2,10 @@ import SwiftUI
 
 struct UnresolvedView: View {
     let store: AppStore
-    let onOpenCluster: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSelecting = false
     @State private var selectedClusterIDs = Set<Int>()
+    @State private var selectedCluster: ClusterResult?
     @State private var isDeleteConfirmationPresented = false
 
     var body: some View {
@@ -83,6 +83,9 @@ struct UnresolvedView: View {
                 }
             }
         }
+        .navigationDestination(item: $selectedCluster) { cluster in
+            UnresolvedClusterDetailView(store: store, cluster: cluster)
+        }
         .onChange(of: Set(store.unresolvedClusters.map(\.id))) {
             _, availableClusterIDs in
             selectedClusterIDs.formIntersection(availableClusterIDs)
@@ -150,7 +153,7 @@ struct UnresolvedView: View {
         if isSelecting {
             toggleSelection(cluster.id)
         } else {
-            onOpenCluster(cluster.id)
+            selectedCluster = cluster
         }
     }
 

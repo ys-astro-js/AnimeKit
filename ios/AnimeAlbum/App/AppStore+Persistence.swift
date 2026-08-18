@@ -3,7 +3,9 @@ import UIKit
 
 @MainActor
 extension AppStore {
-    func reloadPersistedData() async {
+    func reloadPersistedData(
+        preservingUnresolvedClusters: Bool = false
+    ) async {
         do {
             let snapshot = try await repository.snapshot(
                 unresolvedClusteringVersion: clustering.persistenceVersion
@@ -12,7 +14,9 @@ extension AppStore {
             heads = snapshot.heads
             photoRecords = snapshot.photos
             duplicateImageGroups = snapshot.duplicateImageGroups
-            unresolvedClusters = snapshot.unresolvedClusters
+            if !preservingUnresolvedClusters {
+                unresolvedClusters = snapshot.unresolvedClusters
+            }
             rebuildDerivedIndexes()
         } catch { errorMessage = error.localizedDescription }
     }

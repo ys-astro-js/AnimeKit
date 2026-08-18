@@ -70,6 +70,31 @@ final class AssetAnalysisPipelineTests: XCTestCase {
         XCTAssertEqual(Set(stoppedImageIdentifiers), Set(assets.map(\.id)))
     }
 
+    func testCancellingPipelineCancelsDetectionProducer() async {
+        let inference = CancellablePipelineInference()
+        let photos = PipelinePhotoLibrary()
+        let pipeline = AssetAnalysisPipeline(inference: inference, photos: photos)
+        let asset = PhotoAssetRecord(
+            id: "cancelled",
+            modificationDate: nil,
+            state: .pending
+        )
+        let task = Task {
+            try await pipeline.analyzeAssetWindows([asset]) { _ in }
+        }
+        while !(await inference.hasStartedDetection()) {
+            await Task.yield()
+        }
+
+        task.cancel()
+        _ = try? await task.value
+
+        let detectionWasCancelled = await inference.detectionWasCancelled()
+        let stoppedImageIdentifiers = await photos.stoppedImageIdentifiers()
+        XCTAssertTrue(detectionWasCancelled)
+        XCTAssertEqual(stoppedImageIdentifiers, [asset.id])
+    }
+
     func testBoundedQueueFinishResumesBlockedProducerAndEndsStream() async {
         let queue = BoundedAsyncQueue<Int>(capacity: 1)
         await queue.send(1)
@@ -133,6 +158,45 @@ private actor PipelineInferenceSpy: InferenceEngine {
 
     func events() -> [String] { eventLog }
     func embeddingCallCount() -> Int { eventLog.count { $0 == "embed" } }
+}
+
+private actor CancellablePipelineInference: InferenceEngine {
+    private var didStartDetection = false
+    private var didCancelDetection = false
+
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        didStartDetection = true
+        do {
+            try await Task.sleep(for: .seconds(1))
+            return []
+        } catch is CancellationError {
+            didCancelDetection = true
+            throw CancellationError()
+        }
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        []
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        DistanceMatrix(dimension: 0, values: [])
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        []
+    }
+
+    func hasStartedDetection() -> Bool { didStartDetection }
+    func detectionWasCancelled() -> Bool { didCancelDetection }
 }
 
 private actor PipelinePhotoLibrary: PhotoLibraryService {

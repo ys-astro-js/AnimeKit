@@ -8,14 +8,13 @@ struct UnresolvedClusterDetailView: View {
     let cluster: ClusterResult
     @State private var selectedHeadIDs: Set<UUID> = []
     @State private var isSelecting = false
-    @State private var isAddCharacterSheetPresented = false
+    @State private var organizationSheet: OrganizationSheetDestination?
+    @State private var pendingOrganizationCompletion: Set<UUID>?
     @State private var isDeleteConfirmationPresented = false
-    @State private var characterPickerRequest: CharacterAssignmentRequest?
     @State private var photoBrowserRequest: PhotoBrowserRequest?
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     @State private var browserScrollTargetID: UUID?
     @State private var retainedHeadIDs: Set<UUID>?
-    @State private var isRegisteringCharacter = false
     @State private var hasRequestedDismissal = false
 
     init(store: AppStore, cluster: ClusterResult) {
@@ -31,7 +30,10 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private var activeCluster: ClusterResult? {
-        cluster(mostOverlapping: anchorHeadIDs)
+        UnresolvedClustering.cluster(
+            mostOverlapping: anchorHeadIDs,
+            in: store.unresolvedClusters
+        )
     }
 
     private var activeClusterID: Int {
@@ -156,31 +158,45 @@ struct UnresolvedClusterDetailView: View {
                 onAssigned: onAssigned
             )
         }
-        .sheet(item: $characterPickerRequest) { request in
-            CharacterAssignmentSheet(
-                store: store,
-                request: request
-            ) { _ in
-                finishOrganization(removing: request.headIDs)
-            }
-        }
-        .sheet(isPresented: $isAddCharacterSheetPresented) {
-            AddCharacterSheet(
-                store: store,
-                headIDs: targetHeadIDs
-            ) { label in
-                await registerCluster(label: label)
+        .sheet(item: $organizationSheet, onDismiss: completePresentedOrganization) {
+            destination in
+            switch destination {
+            case let .addCharacter(clusterID, headIDs):
+                AddCharacterSheet(
+                    store: store,
+                    headIDs: headIDs
+                ) { label in
+                    await registerCluster(
+                        clusterID: clusterID,
+                        headIDs: headIDs,
+                        label: label
+                    )
+                }
+            case let .moveToCharacter(clusterID, headIDs):
+                CharacterAssignmentSheet(
+                    store: store,
+                    request: CharacterAssignmentRequest(
+                        headIDs: headIDs,
+                        purpose: .addToExistingAlbum(clusterID: clusterID)
+                    )
+                ) { changedHeadIDs in
+                    pendingOrganizationCompletion = changedHeadIDs
+                }
             }
         }
         .onChange(of: allHeadIDs) { _, availableHeadIDs in
             selectedHeadIDs.formIntersection(availableHeadIDs)
-            if availableHeadIDs.isEmpty, !isRegisteringCharacter {
+            if availableHeadIDs.isEmpty, !isOrganizationInProgress {
                 dismissDetail()
             }
         }
         .onChange(of: isSelecting) { _, _ in
             dragSelectionState = nil
         }
+    }
+
+    private var isOrganizationInProgress: Bool {
+        organizationSheet != nil || pendingOrganizationCompletion != nil
     }
 
     private func toggleSelecting() {
@@ -216,17 +232,16 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private func presentAddCharacterSheet() {
-        isAddCharacterSheetPresented = true
+        organizationSheet = .addCharacter(
+            clusterID: activeClusterID,
+            headIDs: targetHeadIDs
+        )
     }
 
     private func presentCharacterPicker() {
-        characterPickerRequest = selectionRequest()
-    }
-
-    private func selectionRequest() -> CharacterAssignmentRequest {
-        CharacterAssignmentRequest(
-            headIDs: targetHeadIDs,
-            purpose: .addToExistingAlbum(clusterID: activeClusterID)
+        organizationSheet = .moveToCharacter(
+            clusterID: activeClusterID,
+            headIDs: targetHeadIDs
         )
     }
 
@@ -269,20 +284,28 @@ struct UnresolvedClusterDetailView: View {
         return await store.deleteUnresolvedHeads([item.id])
     }
 
-    private func registerCluster(label: String) async -> Bool {
-        let headIDs = targetHeadIDs
-        let clusterID = activeClusterID
-        isRegisteringCharacter = true
+    private func registerCluster(
+        clusterID: Int,
+        headIDs: Set<UUID>,
+        label: String
+    ) async -> Bool {
         let result = await store.registerUnresolvedCluster(
             clusterID,
             headIDs: headIDs,
             label: label
         )
-        isRegisteringCharacter = false
-        if result.succeeded {
-            finishOrganization(removing: headIDs)
+        if case let .changed(changedHeadIDs) = result {
+            pendingOrganizationCompletion = changedHeadIDs
         }
         return result.succeeded
+    }
+
+    private func completePresentedOrganization() {
+        guard let processedHeadIDs = pendingOrganizationCompletion else {
+            return
+        }
+        pendingOrganizationCompletion = nil
+        finishOrganization(removing: processedHeadIDs)
     }
 
     private func finishOrganization(removing processedHeadIDs: Set<UUID>) {
@@ -297,9 +320,10 @@ struct UnresolvedClusterDetailView: View {
             return
         }
 
-        let nextHeadIDs = cluster(mostOverlapping: remainingHeadIDs)
-            .map { Set($0.headIDs) }
-            ?? remainingHeadIDs
+        let nextHeadIDs = UnresolvedClustering.cluster(
+            mostOverlapping: remainingHeadIDs,
+            in: store.unresolvedClusters
+        ).map { Set($0.headIDs) } ?? remainingHeadIDs
         performWithoutAnimation {
             retainedHeadIDs = nextHeadIDs
         }
@@ -320,23 +344,19 @@ struct UnresolvedClusterDetailView: View {
             isSelecting = false
         }
     }
+}
 
-    private func cluster(
-        mostOverlapping headIDs: Set<UUID>
-    ) -> ClusterResult? {
-        var bestMatch: (cluster: ClusterResult, overlapCount: Int)?
+private enum OrganizationSheetDestination: Identifiable {
+    case addCharacter(clusterID: Int, headIDs: Set<UUID>)
+    case moveToCharacter(clusterID: Int, headIDs: Set<UUID>)
 
-        for candidate in store.unresolvedClusters {
-            let overlapCount = headIDs.intersection(candidate.headIDs).count
-            guard overlapCount > 0 else { continue }
-            if let bestMatch,
-               bestMatch.overlapCount >= overlapCount {
-                continue
-            }
-            bestMatch = (candidate, overlapCount)
+    var id: String {
+        switch self {
+        case .addCharacter:
+            "add-character"
+        case .moveToCharacter:
+            "move-to-character"
         }
-
-        return bestMatch?.cluster
     }
 }
 

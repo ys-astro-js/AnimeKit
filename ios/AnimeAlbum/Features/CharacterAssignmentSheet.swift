@@ -8,7 +8,7 @@ struct CharacterAssignmentSheet: View {
     @State private var isSaving = false
     @State private var assigningCharacterID: UInt64?
     @State private var sortOrder = CharacterListSortOrder.similarity
-    @State private var isAddCharacterSheetPresented = false
+    @State private var isAddCharacterFormPresented = false
     @State private var rankings: [CharacterListRanking] = []
 
     var body: some View {
@@ -89,13 +89,17 @@ struct CharacterAssignmentSheet: View {
                     }
                 }
             }
-            .sheet(isPresented: $isAddCharacterSheetPresented) {
-                AddCharacterSheet(
+            .navigationDestination(isPresented: $isAddCharacterFormPresented) {
+                AddCharacterForm(
                     store: store,
-                    headIDs: request.headIDs
-                ) { label in
-                    await registerCharacter(label: label)
-                }
+                    headIDs: request.headIDs,
+                    onAdd: { label in
+                        await registerCharacter(label: label)
+                    },
+                    onSuccess: {
+                        dismiss()
+                    }
+                )
             }
         }
         .task(
@@ -122,7 +126,7 @@ struct CharacterAssignmentSheet: View {
 
     private var addCharacterControl: some View {
         Button {
-            isAddCharacterSheetPresented = true
+            isAddCharacterFormPresented = true
         } label: {
             Label("새로운 캐릭터", systemImage: "plus")
         }
@@ -185,15 +189,8 @@ struct CharacterAssignmentSheet: View {
                 )
             }
 
-            switch result {
-            case let .changed(changedHeadIDs):
+            if completeAssignment(result) {
                 dismiss()
-                onAssigned(changedHeadIDs)
-            case .unchanged:
-                dismiss()
-            case .failed:
-                isSaving = false
-                assigningCharacterID = nil
             }
         }
     }
@@ -215,16 +212,21 @@ struct CharacterAssignmentSheet: View {
             )
         }
 
+        return completeAssignment(result)
+    }
+
+    private func completeAssignment(
+        _ result: HeadAssignmentMutationResult
+    ) -> Bool {
         switch result {
         case let .changed(changedHeadIDs):
-            dismiss()
             onAssigned(changedHeadIDs)
             return true
         case .unchanged:
-            dismiss()
             return true
         case .failed:
             isSaving = false
+            assigningCharacterID = nil
             return false
         }
     }

@@ -110,6 +110,22 @@ enum UnresolvedClustering {
         )
     }
 
+    static func cluster(
+        mostOverlapping headIDs: Set<UUID>,
+        in clusters: [ClusterResult]
+    ) -> ClusterResult? {
+        var bestMatch: (cluster: ClusterResult, overlapCount: Int)?
+        for candidate in clusters {
+            let overlapCount = headIDs.intersection(candidate.headIDs).count
+            guard overlapCount > 0 else { continue }
+            if let bestMatch, bestMatch.overlapCount >= overlapCount {
+                continue
+            }
+            bestMatch = (candidate, overlapCount)
+        }
+        return bestMatch?.cluster
+    }
+
     static func groupsByCharacterMatch(
         in clusters: [ClusterResult],
         manuallyGroupedHeadIDs: Set<UUID> = []

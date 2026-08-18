@@ -129,7 +129,7 @@ extension AppStore {
         if let characterID {
             try await refreshCharacter(characterID)
         }
-        await reloadPersistedData()
+        await reloadPersistedData(preservingUnresolvedClusters: true)
         await refreshUnresolvedClusters()
     }
 

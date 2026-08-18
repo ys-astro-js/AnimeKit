@@ -566,6 +566,99 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), [4, 0, 2, 1, 3])
     }
 
+    func testUnresolvedClusterFollowsMaximumOverlapAfterIDChange() {
+        let sharedHeadID = UUID()
+        let remainingHeadID = UUID()
+        let otherHeadID = UUID()
+        let original = ClusterResult(
+            id: 0,
+            label: "",
+            headIDs: [sharedHeadID, remainingHeadID],
+            representativeHeadID: sharedHeadID,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let regenerated = ClusterResult(
+            id: 4,
+            label: "",
+            headIDs: [sharedHeadID, remainingHeadID],
+            representativeHeadID: remainingHeadID,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let unrelated = ClusterResult(
+            id: 7,
+            label: "",
+            headIDs: [otherHeadID],
+            representativeHeadID: otherHeadID,
+            mergedEmbedding: basisEmbedding(at: 1)
+        )
+
+        let match = UnresolvedClustering.cluster(
+            mostOverlapping: Set(original.headIDs),
+            in: [unrelated, regenerated]
+        )
+
+        XCTAssertEqual(match?.id, 4)
+        XCTAssertEqual(match?.headIDs, regenerated.headIDs)
+    }
+
+    func testUnresolvedClusterKeepsNilMatchWhenClusterListIsTemporarilyEmpty() {
+        let headID = UUID()
+        let match = UnresolvedClustering.cluster(
+            mostOverlapping: [headID],
+            in: []
+        )
+
+        XCTAssertNil(match)
+    }
+
+    func testUnresolvedClusterFollowsRemainingHeadsAfterPartialAssignment() {
+        let keptHeadID = UUID()
+        let movedHeadID = UUID()
+        let remaining = ClusterResult(
+            id: 9,
+            label: "",
+            headIDs: [keptHeadID],
+            representativeHeadID: keptHeadID,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let other = ClusterResult(
+            id: 3,
+            label: "",
+            headIDs: [UUID()],
+            representativeHeadID: UUID(),
+            mergedEmbedding: basisEmbedding(at: 1)
+        )
+
+        let match = UnresolvedClustering.cluster(
+            mostOverlapping: [keptHeadID, movedHeadID],
+            in: [other, remaining]
+        )
+
+        XCTAssertEqual(match?.id, 9)
+        XCTAssertEqual(match?.headIDs, [keptHeadID])
+    }
+
+    func testAssignUnresolvedClusterReturnsExactChangedHeadIDs() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let context = try await makeDuplicateRegistrationContext(
+            directory: directory,
+            failsAddingAssets: false
+        )
+        let clusterID = try XCTUnwrap(
+            context.store.unresolvedClusters.first?.id
+        )
+
+        let result = await context.store.assignUnresolvedCluster(
+            clusterID,
+            headIDs: [context.headID],
+            to: context.characterID
+        )
+
+        XCTAssertEqual(result, .changed([context.headID]))
+    }
+
     func testCharacterListRankingsSortAlphabetically() {
         let characters = [
             makeCharacter(id: 1, label: "Charlie", embeddingIndex: 0),

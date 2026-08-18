@@ -5,6 +5,28 @@ struct AddCharacterSheet: View {
     let headIDs: Set<UUID>
     @Environment(\.dismiss) private var dismiss
     let onAdd: (String) async -> Bool
+
+    var body: some View {
+        NavigationStack {
+            AddCharacterForm(
+                store: store,
+                headIDs: headIDs,
+                onAdd: onAdd,
+                onSuccess: {
+                    dismiss()
+                }
+            )
+        }
+        .presentationSizing(.form)
+    }
+}
+
+struct AddCharacterForm: View {
+    let store: AppStore
+    let headIDs: Set<UUID>
+    let onAdd: (String) async -> Bool
+    let onSuccess: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var representativeHead: HeadDetection?
     @State private var isSaving = false
@@ -15,64 +37,61 @@ struct AddCharacterSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("캐릭터 이름", text: $label)
-                        .focused($isNameFieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit(addCharacter)
-                } header: {
-                    representativeImage
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+        Form {
+            Section {
+                TextField("캐릭터 이름", text: $label)
+                    .focused($isNameFieldFocused)
+                    .submitLabel(.done)
+                    .onSubmit(addCharacter)
+            } header: {
+                representativeImage
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
             }
-            .disabled(isSaving)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("새로운 캐릭터")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if #available(iOS 26.0, *) {
-                        Button(role: .cancel) {
-                            dismiss()
-                        }
-                        .disabled(isSaving)
-                    } else {
-                        Button("취소", role: .cancel) {
-                            dismiss()
-                        }
-                        .disabled(isSaving)
+        }
+        .disabled(isSaving)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("새로운 캐릭터")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if #available(iOS 26.0, *) {
+                    Button(role: .cancel) {
+                        dismiss()
                     }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if #available(iOS 26.0, *) {
-                        Button(role: .confirm, action: addCharacter)
-                            .disabled(trimmedLabel.isEmpty || isSaving)
-                    } else {
-                        Button("추가", action: addCharacter)
-                            .buttonStyle(.borderedProminent)
-                            .keyboardShortcut(.defaultAction)
-                            .disabled(trimmedLabel.isEmpty || isSaving)
+                    .disabled(isSaving)
+                } else {
+                    Button("취소", role: .cancel) {
+                        dismiss()
                     }
+                    .disabled(isSaving)
                 }
             }
-            .onAppear {
-                isNameFieldFocused = true
-            }
-            .task(id: headIDs) {
-                do {
-                    representativeHead = try await store.representativeHead(
-                        forCharacterRegistrationHeadIDs: headIDs
-                    )
-                } catch {
-                    store.errorMessage = error.localizedDescription
+            ToolbarItem(placement: .confirmationAction) {
+                if #available(iOS 26.0, *) {
+                    Button(role: .confirm, action: addCharacter)
+                        .disabled(trimmedLabel.isEmpty || isSaving)
+                } else {
+                    Button("추가", action: addCharacter)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(trimmedLabel.isEmpty || isSaving)
                 }
             }
         }
+        .onAppear {
+            isNameFieldFocused = true
+        }
+        .task(id: headIDs) {
+            do {
+                representativeHead = try await store.representativeHead(
+                    forCharacterRegistrationHeadIDs: headIDs
+                )
+            } catch {
+                store.errorMessage = error.localizedDescription
+            }
+        }
         .interactiveDismissDisabled(isSaving)
-        .presentationSizing(.form)
     }
 
     @ViewBuilder
@@ -105,7 +124,7 @@ struct AddCharacterSheet: View {
         isSaving = true
         Task {
             if await onAdd(label) {
-                dismiss()
+                onSuccess()
             } else {
                 isSaving = false
             }

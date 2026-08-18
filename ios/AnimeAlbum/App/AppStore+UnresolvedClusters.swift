@@ -46,7 +46,7 @@ extension AppStore {
             )
             try await repository.replaceCharacterAssignments(assignments)
             try await refreshCharacter(characterID)
-            await reloadPersistedData()
+            await reloadPersistedData(preservingUnresolvedClusters: true)
             await refreshUnresolvedClusters()
             return .changed(Set(members.map(\.id)))
         } catch {

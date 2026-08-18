@@ -39,85 +39,90 @@ struct AssetAnalysisPipeline: Sendable {
         var embeddingQueue = FIFOQueue<PendingEmbeddingWork>()
         var assetStates: [String: PendingAssetEmbeddingState] = [:]
 
-        do {
-            while let window = await detectedWindows.next() {
-                if Task.isCancelled {
-                    detectionTask.cancel()
-                    await detectedWindows.finish()
-                    await detectionTask.value
-                    return
-                }
-                let detectedByID = Dictionary(
-                    uniqueKeysWithValues: window.detected.map { ($0.asset.id, $0) }
-                )
-                var immediateResults: [AnalyzedAsset] = []
-                for asset in window.requestedAssets {
-                    if let failure = window.failures[asset.id] {
-                        immediateResults.append(AnalyzedAsset(
-                            asset: asset,
-                            heads: [],
-                            failure: failure
-                        ))
-                        continue
+        try await withTaskCancellationHandler {
+            do {
+                while let window = await detectedWindows.next() {
+                    if Task.isCancelled {
+                        detectionTask.cancel()
+                        await detectedWindows.finish()
+                        await detectionTask.value
+                        return
                     }
-                    guard let detected = detectedByID[asset.id] else {
-                        immediateResults.append(AnalyzedAsset(
-                            asset: asset,
-                            heads: [],
-                            failure: AssetAnalysisFailure(
-                                AnalysisError.invalidModelOutput("캐릭터 찾기 결과 누락")
-                            )
-                        ))
-                        continue
-                    }
-                    guard !detected.heads.isEmpty else {
-                        immediateResults.append(AnalyzedAsset(
-                            asset: asset,
-                            heads: [],
-                            failure: nil
-                        ))
-                        continue
-                    }
-
-                    assetStates[asset.id] = PendingAssetEmbeddingState(
-                        asset: asset,
-                        heads: detected.heads,
-                        remainingEmbeddingCount: detected.heads.count
+                    let detectedByID = Dictionary(
+                        uniqueKeysWithValues: window.detected.map { ($0.asset.id, $0) }
                     )
-                    embeddingQueue.append(contentsOf: detected.heads.enumerated().map {
-                        PendingEmbeddingWork(
-                            assetIdentifier: asset.id,
-                            headIndex: $0.offset,
-                            image: detected.image,
-                            detection: $0.element
+                    var immediateResults: [AnalyzedAsset] = []
+                    for asset in window.requestedAssets {
+                        if let failure = window.failures[asset.id] {
+                            immediateResults.append(AnalyzedAsset(
+                                asset: asset,
+                                heads: [],
+                                failure: failure
+                            ))
+                            continue
+                        }
+                        guard let detected = detectedByID[asset.id] else {
+                            immediateResults.append(AnalyzedAsset(
+                                asset: asset,
+                                heads: [],
+                                failure: AssetAnalysisFailure(
+                                    AnalysisError.invalidModelOutput("캐릭터 찾기 결과 누락")
+                                )
+                            ))
+                            continue
+                        }
+                        guard !detected.heads.isEmpty else {
+                            immediateResults.append(AnalyzedAsset(
+                                asset: asset,
+                                heads: [],
+                                failure: nil
+                            ))
+                            continue
+                        }
+
+                        assetStates[asset.id] = PendingAssetEmbeddingState(
+                            asset: asset,
+                            heads: detected.heads,
+                            remainingEmbeddingCount: detected.heads.count
                         )
-                    })
-                }
+                        embeddingQueue.append(contentsOf: detected.heads.enumerated().map {
+                            PendingEmbeddingWork(
+                                assetIdentifier: asset.id,
+                                headIndex: $0.offset,
+                                image: detected.image,
+                                detection: $0.element
+                            )
+                        })
+                    }
 
-                try await consume(AnalyzedAssetWindow(
-                    assets: immediateResults
-                ))
-
-                while let nextWork = embeddingQueue.popFirst() {
-                    let work = [nextWork]
-                    let outcome = await embedPendingWork(work)
-                    let completed = applyEmbeddingOutcome(
-                        outcome,
-                        assetStates: &assetStates,
-                        embeddingQueue: &embeddingQueue
-                    )
                     try await consume(AnalyzedAssetWindow(
-                        assets: completed
+                        assets: immediateResults
                     ))
-                }
-            }
 
-            await detectionTask.value
-        } catch {
+                    while let nextWork = embeddingQueue.popFirst() {
+                        try Task.checkCancellation()
+                        let work = [nextWork]
+                        let outcome = await embedPendingWork(work)
+                        let completed = applyEmbeddingOutcome(
+                            outcome,
+                            assetStates: &assetStates,
+                            embeddingQueue: &embeddingQueue
+                        )
+                        try await consume(AnalyzedAssetWindow(
+                            assets: completed
+                        ))
+                    }
+                }
+
+                await detectionTask.value
+            } catch {
+                detectionTask.cancel()
+                await detectedWindows.finish()
+                await detectionTask.value
+                throw error
+            }
+        } onCancel: {
             detectionTask.cancel()
-            await detectedWindows.finish()
-            await detectionTask.value
-            throw error
         }
     }
 
@@ -139,6 +144,7 @@ struct AssetAnalysisPipeline: Sendable {
 
         var detected: [DetectedAsset] = []
         for loadedAsset in loaded {
+            if Task.isCancelled { break }
             do {
                 let heads = try await inference.detectHeads(in: loadedAsset.image)
                     let assetHeads = heads.map { head in
