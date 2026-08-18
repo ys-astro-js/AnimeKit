@@ -638,6 +638,69 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(match?.headIDs, [keptHeadID])
     }
 
+    func testUnresolvedClusterKeepsRemainingStableIDsAfterPartialRemoval() {
+        let keptFirstID = UUID()
+        let keptSecondID = UUID()
+        let removedID = UUID()
+        let regenerated = ClusterResult(
+            id: 12,
+            label: "",
+            headIDs: [keptSecondID, keptFirstID],
+            representativeHeadID: keptFirstID,
+            mergedEmbedding: basisEmbedding(at: 0)
+        )
+        let other = ClusterResult(
+            id: 3,
+            label: "",
+            headIDs: [UUID()],
+            representativeHeadID: UUID(),
+            mergedEmbedding: basisEmbedding(at: 1)
+        )
+
+        let match = UnresolvedClustering.cluster(
+            mostOverlapping: [keptFirstID, keptSecondID, removedID],
+            in: [other, regenerated]
+        )
+
+        XCTAssertEqual(match?.id, 12)
+        XCTAssertEqual(match?.headIDs, [keptSecondID, keptFirstID])
+        XCTAssertEqual(Set(match?.headIDs ?? []), [keptFirstID, keptSecondID])
+    }
+
+    func testUnresolvedMembersKeepRemainingStableIDsAfterPartialRemoval() {
+        let center = basisEmbedding(at: 0)
+        let near = makeHead(
+            assetIdentifier: "near",
+            embedding: basisEmbedding(at: 0)
+        )
+        let removed = makeHead(
+            assetIdentifier: "removed",
+            embedding: basisEmbedding(at: 1)
+        )
+        let far = makeHead(
+            assetIdentifier: "far",
+            embedding: basisEmbedding(at: 2)
+        )
+
+        let original = UnresolvedClustering.membersFarthestFromCenter(
+            [near, removed, far],
+            centerEmbedding: center
+        )
+        let remaining = UnresolvedClustering.membersFarthestFromCenter(
+            original.filter { $0.id != removed.id },
+            centerEmbedding: center
+        )
+
+        XCTAssertEqual(
+            Set(original.map(\.id)),
+            [near.id, removed.id, far.id]
+        )
+        XCTAssertEqual(
+            remaining.map(\.id),
+            original.map(\.id).filter { $0 != removed.id }
+        )
+    }
+
     func testAssignUnresolvedClusterReturnsExactChangedHeadIDs() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")

@@ -177,10 +177,6 @@ struct UnresolvedHeadThumbnailButton: View {
             }
         }
         .buttonStyle(NoAnimationSelectionButtonStyle())
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
         .accessibilityLabel(accessibilityLabel)
     }
 

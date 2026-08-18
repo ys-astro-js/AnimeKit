@@ -15,6 +15,7 @@ struct UnresolvedClusterDetailView: View {
     @State private var dragSelectionState: PhotoGridDragSelectionState<UUID>?
     @State private var browserScrollTargetID: UUID?
     @State private var retainedHeadIDs: Set<UUID>?
+    @State private var presentedOrganizationMemberIDs: [UUID]?
     @State private var hasRequestedDismissal = false
 
     init(store: AppStore, cluster: ClusterResult) {
@@ -41,6 +42,12 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private var members: [HeadDetection] {
+        if let presentedOrganizationMemberIDs {
+            return presentedOrganizationMemberIDs.compactMap { headID in
+                store.headsByID[headID]
+            }
+        }
+
         let currentCluster = activeCluster
         let headIDs = currentCluster?.headIDs
             ?? cluster.headIDs.filter(anchorHeadIDs.contains)
@@ -185,7 +192,9 @@ struct UnresolvedClusterDetailView: View {
             }
         }
         .onChange(of: allHeadIDs) { _, availableHeadIDs in
-            selectedHeadIDs.formIntersection(availableHeadIDs)
+            performWithoutAnimation {
+                selectedHeadIDs.formIntersection(availableHeadIDs)
+            }
             if availableHeadIDs.isEmpty, !isOrganizationInProgress {
                 dismissDetail()
             }
@@ -232,16 +241,26 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private func presentAddCharacterSheet() {
+        let clusterID = activeClusterID
+        let headIDs = targetHeadIDs
+        let memberIDs = members.map(\.id)
+        retainedHeadIDs = Set(memberIDs)
+        presentedOrganizationMemberIDs = memberIDs
         organizationSheet = .addCharacter(
-            clusterID: activeClusterID,
-            headIDs: targetHeadIDs
+            clusterID: clusterID,
+            headIDs: headIDs
         )
     }
 
     private func presentCharacterPicker() {
+        let clusterID = activeClusterID
+        let headIDs = targetHeadIDs
+        let memberIDs = members.map(\.id)
+        retainedHeadIDs = Set(memberIDs)
+        presentedOrganizationMemberIDs = memberIDs
         organizationSheet = .moveToCharacter(
-            clusterID: activeClusterID,
-            headIDs: targetHeadIDs
+            clusterID: clusterID,
+            headIDs: headIDs
         )
     }
 
@@ -302,10 +321,13 @@ struct UnresolvedClusterDetailView: View {
 
     private func completePresentedOrganization() {
         guard let processedHeadIDs = pendingOrganizationCompletion else {
+            presentedOrganizationMemberIDs = nil
             return
         }
-        pendingOrganizationCompletion = nil
         finishOrganization(removing: processedHeadIDs)
+        guard !hasRequestedDismissal else { return }
+        pendingOrganizationCompletion = nil
+        presentedOrganizationMemberIDs = nil
     }
 
     private func finishOrganization(removing processedHeadIDs: Set<UUID>) {
@@ -324,10 +346,8 @@ struct UnresolvedClusterDetailView: View {
             mostOverlapping: remainingHeadIDs,
             in: store.unresolvedClusters
         ).map { Set($0.headIDs) } ?? remainingHeadIDs
-        performWithoutAnimation {
-            retainedHeadIDs = nextHeadIDs
-        }
         endSelecting()
+        retainedHeadIDs = nextHeadIDs
     }
 
     private func dismissDetail() {
@@ -339,7 +359,7 @@ struct UnresolvedClusterDetailView: View {
     }
 
     private func endSelecting() {
-        withAnimation(reduceMotion ? nil : .snappy) {
+        performWithoutAnimation {
             selectedHeadIDs.removeAll()
             isSelecting = false
         }

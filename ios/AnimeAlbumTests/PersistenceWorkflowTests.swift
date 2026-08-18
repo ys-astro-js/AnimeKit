@@ -431,6 +431,228 @@ final class PersistenceWorkflowTests: XCTestCase {
         )
     }
 
+    func testDeletingUnresolvedHeadsKeepsDisplayedClustersUntilRefreshReplacesThem()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let deletedHead = makeHead(
+            assetIdentifier: "deleted",
+            embedding: basisEmbedding(at: 0)
+        )
+        let remainingHead = makeHead(
+            assetIdentifier: "remaining",
+            embedding: basisEmbedding(at: 1)
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: deletedHead.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [deletedHead]
+            ),
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: remainingHead.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [remainingHead]
+            ),
+        ])
+        let deletedCluster = ClusterResult(
+            id: 0,
+            label: "",
+            headIDs: [deletedHead.id],
+            representativeHeadID: deletedHead.id,
+            mergedEmbedding: deletedHead.embedding
+        )
+        let remainingCluster = ClusterResult(
+            id: 1,
+            label: "",
+            headIDs: [remainingHead.id],
+            representativeHeadID: remainingHead.id,
+            mergedEmbedding: remainingHead.embedding
+        )
+        let clusteringGate = AnalysisPhaseTestGate()
+        let clustering = GatedClusteringService(
+            clusterIDBase: 100,
+            gate: clusteringGate
+        )
+        try await repository.replaceUnresolvedClusters(
+            [deletedCluster, remainingCluster],
+            persistenceVersion: clustering.persistenceVersion
+        )
+        let store = AppStore(
+            inference: UnresolvedCacheTestInferenceEngine(),
+            clustering: clustering,
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [
+                    deletedHead.assetIdentifier,
+                    remainingHead.assetIdentifier,
+                ]
+            )
+        )
+        await store.reloadPersistedData()
+        let displayedClusterIDs = store.unresolvedClusters.map(\.id)
+        XCTAssertEqual(displayedClusterIDs, [0, 1])
+
+        let deletion = Task {
+            await store.deleteUnresolvedHeads([deletedHead.id])
+        }
+        await clusteringGate.waitUntilReached()
+
+        XCTAssertEqual(store.unresolvedClusters.map(\.id), displayedClusterIDs)
+        XCTAssertFalse(store.unresolvedClusters.isEmpty)
+        XCTAssertFalse(store.heads.contains { $0.id == deletedHead.id })
+        XCTAssertTrue(
+            store.unresolvedClusters.contains {
+                $0.headIDs.contains(deletedHead.id)
+            }
+        )
+
+        await clusteringGate.release()
+        let succeeded = await deletion.value
+
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(store.unresolvedClusters.map(\.id), [100])
+        XCTAssertEqual(
+            store.unresolvedClusters.first?.headIDs,
+            [remainingHead.id]
+        )
+        XCTAssertFalse(
+            store.unresolvedClusters.contains {
+                $0.headIDs.contains(deletedHead.id)
+            }
+        )
+    }
+
+    func testSplittingUnresolvedClusterKeepsDisplayedClustersUntilRefreshReplacesThem()
+        async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AnimeAlbumTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try ObjectBoxCharacterRepository(directory: directory)
+        let separatedHead = makeHead(
+            assetIdentifier: "separated",
+            embedding: basisEmbedding(at: 0)
+        )
+        let remainingFirst = makeHead(
+            assetIdentifier: "remaining-first",
+            embedding: basisEmbedding(at: 1)
+        )
+        let remainingSecond = makeHead(
+            assetIdentifier: "remaining-second",
+            embedding: basisEmbedding(at: 2)
+        )
+        try await repository.replaceAnalyses([
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: separatedHead.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [separatedHead]
+            ),
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: remainingFirst.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [remainingFirst]
+            ),
+            PhotoAnalysisUpdate(
+                photo: PhotoAssetRecord(
+                    id: remainingSecond.assetIdentifier,
+                    modificationDate: nil,
+                    state: .processed
+                ),
+                heads: [remainingSecond]
+            ),
+        ])
+        let cluster = ClusterResult(
+            id: 0,
+            label: "",
+            headIDs: [
+                separatedHead.id,
+                remainingFirst.id,
+                remainingSecond.id,
+            ],
+            representativeHeadID: separatedHead.id,
+            mergedEmbedding: separatedHead.embedding
+        )
+        let distanceGate = AnalysisPhaseTestGate()
+        let clustering = DeletedAssetTestClusteringService()
+        try await repository.replaceUnresolvedClusters(
+            [cluster],
+            persistenceVersion: clustering.persistenceVersion
+        )
+        let store = AppStore(
+            inference: GatedDistanceInferenceEngine(gate: distanceGate),
+            clustering: clustering,
+            repository: repository,
+            photos: DeletedAssetTestPhotoLibrary(
+                existingIdentifiers: [
+                    separatedHead.assetIdentifier,
+                    remainingFirst.assetIdentifier,
+                    remainingSecond.assetIdentifier,
+                ]
+            )
+        )
+        await store.reloadPersistedData()
+        let displayedClusterIDs = store.unresolvedClusters.map(\.id)
+        XCTAssertEqual(displayedClusterIDs, [0])
+
+        let split = Task {
+            await store.splitUnresolvedCluster(
+                cluster.id,
+                headIDs: [separatedHead.id]
+            )
+        }
+        await distanceGate.waitUntilReached()
+
+        XCTAssertEqual(store.unresolvedClusters.map(\.id), displayedClusterIDs)
+        XCTAssertFalse(store.unresolvedClusters.isEmpty)
+        XCTAssertEqual(
+            store.unresolvedClusters.first?.headIDs,
+            [
+                separatedHead.id,
+                remainingFirst.id,
+                remainingSecond.id,
+            ]
+        )
+
+        await distanceGate.release()
+        let succeeded = await split.value
+
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(store.unresolvedClusters.count, 2)
+        XCTAssertTrue(
+            store.unresolvedClusters.contains {
+                $0.headIDs == [separatedHead.id]
+            }
+        )
+        XCTAssertTrue(
+            store.unresolvedClusters.contains {
+                Set($0.headIDs) == [remainingFirst.id, remainingSecond.id]
+            }
+        )
+        XCTAssertFalse(
+            store.unresolvedClusters.contains {
+                Set($0.headIDs) == [
+                    separatedHead.id,
+                    remainingFirst.id,
+                    remainingSecond.id,
+                ]
+            }
+        )
+    }
+
     func testDuplicateMergeTreatsPhotoDeletionCancellationAsNonError()
         async throws {
         let directory = FileManager.default.temporaryDirectory
@@ -1477,6 +1699,41 @@ private struct UnresolvedCacheTestInferenceEngine: InferenceEngine {
         for embeddings: [[Float]]
     ) async throws -> DistanceMatrix {
         DistanceMatrix(
+            dimension: embeddings.count,
+            values: [Float](
+                repeating: 0,
+                count: embeddings.count * embeddings.count
+            )
+        )
+    }
+
+    func distances(
+        query: [Float],
+        candidates: [[Float]]
+    ) async throws -> [Float] {
+        [Float](repeating: 0, count: candidates.count)
+    }
+}
+
+private struct GatedDistanceInferenceEngine: InferenceEngine {
+    let gate: AnalysisPhaseTestGate
+
+    func detectHeads(in image: UIImage) async throws -> [HeadDetection] {
+        []
+    }
+
+    func embedding(
+        for image: UIImage,
+        detection: HeadDetection
+    ) async throws -> [Float] {
+        detection.embedding
+    }
+
+    func pairwiseDistances(
+        for embeddings: [[Float]]
+    ) async throws -> DistanceMatrix {
+        await gate.reachAndWait()
+        return DistanceMatrix(
             dimension: embeddings.count,
             values: [Float](
                 repeating: 0,

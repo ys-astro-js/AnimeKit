@@ -115,7 +115,7 @@ extension AppStore {
         }
         do {
             try await repository.deleteUnassignedHeads(headIDs)
-            await reloadPersistedData()
+            await reloadPersistedData(preservingUnresolvedClusters: true)
             await refreshUnresolvedClusters()
             return true
         } catch {
@@ -169,7 +169,7 @@ extension AppStore {
                 )
             }
             try await repository.replaceUnresolvedGroupAssignments(assignments)
-            await reloadPersistedData()
+            await reloadPersistedData(preservingUnresolvedClusters: true)
             await refreshUnresolvedClusters()
             return true
         } catch {

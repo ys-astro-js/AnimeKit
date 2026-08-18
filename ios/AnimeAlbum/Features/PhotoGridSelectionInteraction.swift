@@ -68,6 +68,8 @@ private struct PhotoGridReorderingAnimationModifier<ItemID: Hashable>: ViewModif
 }
 
 extension View {
+    /// Shared photo-grid reordering policy for character albums and unresolved
+    /// clusters. `.snappy` runs when `itemIDs` change; Reduce Motion uses `nil`.
     func photoGridReorderingAnimation<ItemID: Hashable>(
         itemIDs: [ItemID]
     ) -> some View {
