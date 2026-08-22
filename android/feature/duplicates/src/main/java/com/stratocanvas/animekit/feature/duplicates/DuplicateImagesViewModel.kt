@@ -98,7 +98,8 @@ class DuplicateImagesViewModel(
         )
     }
 
-    fun dismissConfirmation() {
+    fun dismissConfirmation(groupId: String? = null) {
+        if (groupId != null && confirmation.value?.groupId != groupId) return
         confirmation.value = null
     }
 
@@ -143,6 +144,12 @@ class DuplicateImagesViewModel(
             is MediaDeletionOutcome.Approved,
             is MediaDeletionOutcome.Cancelled,
             -> null
+        }
+        if (
+            outcome is MediaDeletionOutcome.Approved ||
+            outcome is MediaDeletionOutcome.PartialSuccess
+        ) {
+            refresh()
         }
         return true
     }

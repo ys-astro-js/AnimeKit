@@ -29,16 +29,21 @@ class PickerAssetResolverTest {
     }
 
     @Test
-    fun localPickerDataPathResolvesMediaStoreIdentity() {
-        val dataPath = "/storage/emulated/0/DCIM/local.jpg"
+    fun localPickerSyntheticDataPathResolvesMediaStoreIdentity() {
+        val dataPath =
+            "/sdcard/.transforms/synthetic/picker/0/com.android.providers.media.photopicker/media/42.jpg"
 
         val photo = PickerAssetResolver.resolve(
             contentUri = localPickerUri("101"),
             metadata = PickerMetadata(dataPath = dataPath, displayName = "local.jpg"),
             fallbackMimeType = "image/jpeg",
             nowMillis = 10_000,
-            findLocalMediaStoreIdentity = { path ->
-                if (path == dataPath) MediaStoreIdentity("external_primary", 42) else null
+            findLocalMediaStoreIdentity = { mediaStoreId ->
+                if (mediaStoreId == 42L) {
+                    MediaStoreIdentity("external_primary", mediaStoreId)
+                } else {
+                    null
+                }
             },
         )
 
@@ -49,9 +54,30 @@ class PickerAssetResolverTest {
     }
 
     @Test
+    fun localPickerNonSyntheticPathDoesNotGuessMediaStoreIdentity() {
+        var lookupCalled = false
+
+        val photo = PickerAssetResolver.resolve(
+            contentUri = localPickerUri("101"),
+            metadata = PickerMetadata(dataPath = "/storage/emulated/0/DCIM/42.jpg"),
+            fallbackMimeType = "image/jpeg",
+            nowMillis = 10_000,
+            findLocalMediaStoreIdentity = {
+                lookupCalled = true
+                MediaStoreIdentity("external_primary", 42)
+            },
+        )
+
+        assertFalse(lookupCalled)
+        assertNull(photo.mediaStoreId)
+    }
+
+    @Test
     fun cloudPickerItemsNeverUseLocalPathIdentityAndRemainDistinct() {
-        val metadata = PickerMetadata(dataPath = "/storage/emulated/0/DCIM/local.jpg")
-        val lookup: (String) -> MediaStoreIdentity? = {
+        val metadata = PickerMetadata(
+            dataPath = "/sdcard/.transforms/synthetic/picker/0/cloud.provider/media/42.jpg",
+        )
+        val lookup: (Long) -> MediaStoreIdentity? = {
             MediaStoreIdentity("external_primary", 42)
         }
 

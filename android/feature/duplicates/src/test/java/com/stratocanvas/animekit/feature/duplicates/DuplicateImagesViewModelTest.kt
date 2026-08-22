@@ -148,6 +148,55 @@ class DuplicateImagesViewModelTest {
     }
 
     @Test
+    fun approvedDeletionReenablesMergeOnRemainingGroups() = runTest(dispatcher) {
+        val remaining = duplicateGroup(id = "group-2")
+        val groups = MutableStateFlow(listOf(duplicateGroup(), remaining))
+        val scan = FakeScanCoordinator()
+        val viewModel = viewModel(groups = groups, scan = scan)
+        collect(viewModel)
+        advanceUntilIdle()
+        val scansAfterLoad = scan.requestCount
+
+        viewModel.requestRecommendedMerge("group-1")
+        viewModel.confirmDeletion()
+        advanceUntilIdle()
+        val request = viewModel.uiState.value.activeDeletionRequest ?: error("missing request")
+        groups.value = listOf(remaining)
+        advanceUntilIdle()
+        assertTrue(
+            viewModel.onDeletionOutcome(
+                MediaDeletionOutcome.Approved(request.requestId, request.photoIds),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.activeDeletionRequest)
+        assertNull(viewModel.uiState.value.confirmation)
+        assertEquals(scansAfterLoad + 1, scan.requestCount)
+        viewModel.requestRecommendedMerge("group-2")
+        advanceUntilIdle()
+        assertEquals("group-2", viewModel.uiState.value.confirmation?.groupId)
+        assertEquals("photo-1", viewModel.uiState.value.confirmation?.keeperId)
+    }
+
+    @Test
+    fun dismissConfirmationIgnoresADifferentGroup() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        collect(viewModel)
+        advanceUntilIdle()
+
+        viewModel.requestRecommendedMerge("group-1")
+        advanceUntilIdle()
+        viewModel.dismissConfirmation("group-2")
+        advanceUntilIdle()
+        assertEquals("group-1", viewModel.uiState.value.confirmation?.groupId)
+
+        viewModel.dismissConfirmation("group-1")
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.confirmation)
+    }
+
+    @Test
     fun unrelatedDeletionOutcomeIsNotConsumed() = runTest(dispatcher) {
         val viewModel = viewModel()
         collect(viewModel)

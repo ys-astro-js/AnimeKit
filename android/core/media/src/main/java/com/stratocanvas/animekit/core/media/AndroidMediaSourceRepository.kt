@@ -86,7 +86,7 @@ class AndroidMediaSourceRepository(
             fallbackMimeType = resolver.getType(uri),
             nowMillis = clock.millis(),
             directIdentity = directMediaStoreIdentity(uri),
-            findLocalMediaStoreIdentity = ::findMediaStoreIdentityByDataPath,
+            findLocalMediaStoreIdentity = ::findMediaStoreIdentityById,
         )
     }
 
@@ -187,24 +187,20 @@ class AndroidMediaSourceRepository(
         return MediaStoreIdentity(volume, id)
     }
 
-    private fun findMediaStoreIdentityByDataPath(dataPath: String): MediaStoreIdentity? {
-        for ((volume, collection) in mediaStoreCollections()) {
-            val mediaStoreId = resolver.query(
+    private fun findMediaStoreIdentityById(mediaStoreId: Long): MediaStoreIdentity? {
+        val matches = mediaStoreCollections().mapNotNull { (volume, collection) ->
+            val exists = resolver.query(
                 collection,
                 MEDIA_ID_PROJECTION,
-                "${MediaStore.MediaColumns.DATA} = ?",
-                arrayOf(dataPath),
+                "${MediaStore.MediaColumns._ID} = ?",
+                arrayOf(mediaStoreId.toString()),
                 null,
             )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getLong(cursor.requireColumn(MediaStore.MediaColumns._ID))
-                } else {
-                    null
-                }
-            }
-            if (mediaStoreId != null) return MediaStoreIdentity(volume, mediaStoreId)
+                cursor.moveToFirst()
+            } == true
+            MediaStoreIdentity(volume, mediaStoreId).takeIf { exists }
         }
-        return null
+        return matches.singleOrNull()
     }
 
     private fun Cursor.toPickerMetadata(): PickerMetadata = PickerMetadata(

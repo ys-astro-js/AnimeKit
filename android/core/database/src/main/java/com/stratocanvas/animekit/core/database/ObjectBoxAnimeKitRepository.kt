@@ -1451,6 +1451,7 @@ internal class ObjectBoxAnimeKitRepository(
 
     private fun upsertPhotoEntities(photos: List<PhotoAsset>) {
         val latestPhotosByIdentifier = photos.associateBy(PhotoAsset::id)
+        latestPhotosByIdentifier.values.forEach(::consolidatePickerIdentityBridge)
         validateIdentityConflicts(latestPhotosByIdentifier.values)
         val entities = latestPhotosByIdentifier.values.map { photo ->
             val existing = photoBox.findUnique(
@@ -1459,6 +1460,86 @@ internal class ObjectBoxAnimeKitRepository(
             photo.toEntity(existing)
         }
         if (entities.isNotEmpty()) photoBox.put(entities)
+    }
+
+    private fun consolidatePickerIdentityBridge(photo: PhotoAsset) {
+        val volume = photo.mediaStoreVolume ?: return
+        val mediaStoreId = photo.mediaStoreId ?: return
+        val contentOwner = photoBox.findUnique(
+            PhotoAssetEntity_.contentUri.equal(photo.contentUri),
+        ) ?: return
+        val identityOwner = findByMediaStoreIdentityEntity(volume, mediaStoreId) ?: return
+        if (contentOwner.assetIdentifier == identityOwner.assetIdentifier) return
+        if (photo.id != identityOwner.assetIdentifier ||
+            contentOwner.originRaw != PhotoOrigin.PhotoPicker.name
+        ) {
+            return
+        }
+
+        migratePhotoRelationships(
+            source = contentOwner,
+            target = identityOwner,
+        )
+        photoBox.remove(contentOwner)
+    }
+
+    private fun migratePhotoRelationships(
+        source: PhotoAssetEntity,
+        target: PhotoAssetEntity,
+    ) {
+        val sourceId = source.assetIdentifier
+        val targetId = target.assetIdentifier
+        val sourceHeads = headBox.find(DetectedHeadEntity_.assetIdentifier.equal(sourceId))
+        val targetHeads = headBox.find(DetectedHeadEntity_.assetIdentifier.equal(targetId))
+        val affectedCharacterIds = (sourceHeads + targetHeads)
+            .mapNotNullTo(mutableSetOf()) { head ->
+                head.characterId.takeUnless { characterId -> characterId == 0L }
+            }
+        val replacedUnresolvedGroupIds = targetHeads
+            .mapNotNullTo(mutableSetOf(), DetectedHeadEntity::unresolvedGroupUuid)
+
+        if (targetHeads.isNotEmpty()) headBox.remove(targetHeads)
+        sourceHeads.forEach { head -> head.assetIdentifier = targetId }
+        if (sourceHeads.isNotEmpty()) headBox.put(sourceHeads)
+        clearCharacterAggregates(affectedCharacterIds)
+        replacedUnresolvedGroupIds.forEach { groupId ->
+            unresolvedGroupBox.findUnique(
+                UnresolvedGroupEntity_.groupIdentifier.equal(groupId),
+            )?.let(unresolvedGroupBox::remove)
+        }
+
+        removeDuplicateGroupsContaining(setOf(sourceId, targetId))
+        val sourceHash = duplicateHashBox.findUnique(
+            DuplicateHashEntity_.assetIdentifier.equal(sourceId),
+        )
+        if (sourceHash != null) {
+            duplicateHashBox.findUnique(
+                DuplicateHashEntity_.assetIdentifier.equal(targetId),
+            )?.let(duplicateHashBox::remove)
+            sourceHash.assetIdentifier = targetId
+            duplicateHashBox.put(sourceHash)
+        }
+
+        runBox.all.filter { run -> run.currentPhotoIdentifier == sourceId }.forEach { run ->
+            run.currentPhotoIdentifier = targetId
+            runBox.put(run)
+        }
+        cursorBox.all.forEach { cursor ->
+            val identifiers = cursor.toDomain().processedIdsAtTimestamp
+            if (sourceId in identifiers) {
+                cursor.processedIdentifiersAtTimestamp = (identifiers - sourceId + targetId)
+                    .sorted()
+                    .joinToString("\n")
+                cursorBox.put(cursor)
+            }
+        }
+
+        target.lastAnalysisRevision = source.lastAnalysisRevision ?: target.lastAnalysisRevision
+        target.lastAnalysisSourceModifiedMillis = source.lastAnalysisSourceModifiedMillis
+            ?: target.lastAnalysisSourceModifiedMillis
+        target.analysisFailureKindRaw = source.analysisFailureKindRaw
+        target.analysisFailureMessage = source.analysisFailureMessage
+        photoBox.put(target)
     }
 
     private fun validateIdentityConflicts(photos: Collection<PhotoAsset>) {

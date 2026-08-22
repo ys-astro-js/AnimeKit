@@ -275,12 +275,17 @@ class MediaLibraryCoordinator(
     private suspend fun mergeWithStoredPhoto(photo: PhotoAsset): PhotoAsset {
         val mediaStoreVolume = photo.mediaStoreVolume
         val mediaStoreId = photo.mediaStoreId
-        val stored = if (mediaStoreVolume != null && mediaStoreId != null) {
+        val identityOwner = if (mediaStoreVolume != null && mediaStoreId != null) {
             repository.findByMediaStoreIdentity(mediaStoreVolume, mediaStoreId)
-                ?: repository.findByContentUri(photo.contentUri)
         } else {
-            repository.findByContentUri(photo.contentUri)
-        } ?: return photo
+            null
+        }
+        val contentOwner = repository.findByContentUri(photo.contentUri)
+        val stored = identityOwner ?: contentOwner ?: return photo
+        val storedPicker = contentOwner?.takeIf { owner ->
+            owner.origin == PhotoOrigin.PhotoPicker
+        }
+        val storedAnalysis = storedPicker ?: stored
 
         val failedPickerCannotReplaceAvailableSource =
             photo.origin == PhotoOrigin.PhotoPicker &&
@@ -295,18 +300,19 @@ class MediaLibraryCoordinator(
             id = stored.id,
             contentUri = if (preservePickerGrant) stored.contentUri else photo.contentUri,
             origin = if (preservePickerGrant) stored.origin else photo.origin,
-            displayName = photo.displayName ?: stored.displayName,
-            mimeType = photo.mimeType ?: stored.mimeType,
-            width = photo.width ?: stored.width,
-            height = photo.height ?: stored.height,
-            sizeBytes = photo.sizeBytes ?: stored.sizeBytes,
+            displayName = photo.displayName ?: storedPicker?.displayName ?: stored.displayName,
+            mimeType = photo.mimeType ?: storedPicker?.mimeType ?: stored.mimeType,
+            width = photo.width ?: storedPicker?.width ?: stored.width,
+            height = photo.height ?: storedPicker?.height ?: stored.height,
+            sizeBytes = photo.sizeBytes ?: storedPicker?.sizeBytes ?: stored.sizeBytes,
             dateAddedMillis = if (photo.origin == PhotoOrigin.PhotoPicker) {
                 stored.dateAddedMillis
             } else {
                 photo.dateAddedMillis
             },
-            dateModifiedMillis = photo.dateModifiedMillis ?: stored.dateModifiedMillis,
-            processingState = stored.processingState,
+            dateModifiedMillis = photo.dateModifiedMillis ?: storedPicker?.dateModifiedMillis
+                ?: stored.dateModifiedMillis,
+            processingState = storedAnalysis.processingState,
             availability = if (preservePickerGrant &&
                 stored.availability == PhotoAvailability.PersistGrantFailed
             ) {
@@ -314,6 +320,7 @@ class MediaLibraryCoordinator(
             } else {
                 photo.availability
             },
+            analysisRunId = storedAnalysis.analysisRunId,
         )
     }
 

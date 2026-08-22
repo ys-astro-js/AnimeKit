@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 
 enum class AnimeKitTopAppBarSize {
     Large,
+    Small,
     Inline,
 }
 
@@ -63,7 +64,9 @@ fun AnimeKitScreen(
 ) {
     val scrollBehavior = when (topAppBarSize) {
         AnimeKitTopAppBarSize.Large -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        AnimeKitTopAppBarSize.Inline -> null
+        AnimeKitTopAppBarSize.Small,
+        AnimeKitTopAppBarSize.Inline,
+        -> null
     }
     Scaffold(
         modifier = modifier
@@ -81,7 +84,9 @@ fun AnimeKitScreen(
                     scrollBehavior = scrollBehavior,
                 )
 
-                AnimeKitTopAppBarSize.Inline -> TopAppBar(
+                AnimeKitTopAppBarSize.Small,
+                AnimeKitTopAppBarSize.Inline,
+                -> TopAppBar(
                     title = { AppBarTitle(title) },
                     navigationIcon = {
                         navigationIcon?.invoke()
@@ -126,6 +131,7 @@ fun AnimeKitBottomSheetContent(
 
 @Composable
 private fun AppBarTitle(title: String) {
+    if (title.isEmpty()) return
     Text(
         text = title,
         maxLines = 1,

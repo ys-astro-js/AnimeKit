@@ -16,20 +16,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,6 +55,7 @@ import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
+import kotlinx.coroutines.launch
 
 @Composable
 fun DuplicateImagesScreen(
@@ -129,8 +135,11 @@ fun DuplicateImagesScreen(
                                     mergeEnabled = group.canDeleteOriginals &&
                                         group.recommendedKeeper != null &&
                                         uiState.activeDeletionRequest == null,
+                                    confirmationGroupId = uiState.confirmation?.groupId,
                                     onOpenPhoto = { photoId -> onOpenPhoto(group.id, photoId) },
                                     onRequestMerge = { onRequestMerge(group.id) },
+                                    onConfirmDeletion = onConfirmDeletion,
+                                    onDismissConfirmation = onDismissConfirmation,
                                     onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
                                 )
                             }
@@ -142,26 +151,6 @@ fun DuplicateImagesScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
-        )
-    }
-
-    if (uiState.confirmation != null) {
-        AlertDialog(
-            onDismissRequest = onDismissConfirmation,
-            title = { Text(stringResource(R.string.merge_confirmation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = onConfirmDeletion,
-                    modifier = Modifier.testTag("duplicate-merge-confirm"),
-                ) {
-                    Text(stringResource(R.string.merge_duplicates))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissConfirmation) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
         )
     }
 }
@@ -196,10 +185,15 @@ private fun DuplicateUnavailable(
 private fun DuplicateGroupSection(
     group: DuplicateGroupSummary,
     mergeEnabled: Boolean,
+    confirmationGroupId: String?,
     onOpenPhoto: (String) -> Unit,
     onRequestMerge: () -> Unit,
+    onConfirmDeletion: () -> Unit,
+    onDismissConfirmation: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
+    val tooltipState = rememberTooltipState(isPersistent = true)
+    val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,12 +211,45 @@ private fun DuplicateGroupSection(
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(Modifier.weight(1f))
-            OutlinedButton(
-                onClick = onRequestMerge,
-                enabled = mergeEnabled,
-                modifier = Modifier.testTag("duplicate-merge-${group.id}"),
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                    TooltipAnchorPosition.Above,
+                ),
+                tooltip = {
+                    RichTooltip(
+                        action = {
+                            TextButton(
+                                onClick = {
+                                    onConfirmDeletion()
+                                    scope.launch { tooltipState.dismiss() }
+                                },
+                                modifier = Modifier.testTag("duplicate-merge-confirm"),
+                            ) {
+                                Text(stringResource(R.string.merge_duplicates))
+                            }
+                        },
+                        caretShape = TooltipDefaults.caretShape(),
+                    ) {
+                        Text(stringResource(R.string.merge_confirmation))
+                    }
+                },
+                state = tooltipState,
+                onDismissRequest = {
+                    if (confirmationGroupId == group.id) onDismissConfirmation()
+                    tooltipState.dismiss()
+                },
+                hasAction = true,
             ) {
-                Text(stringResource(R.string.merge_duplicates))
+                FilledTonalButton(
+                    onClick = {
+                        onRequestMerge()
+                        scope.launch { tooltipState.show() }
+                    },
+                    enabled = mergeEnabled,
+                    modifier = Modifier.testTag("duplicate-merge-${group.id}"),
+                ) {
+                    Text(stringResource(R.string.merge_duplicates))
+                }
             }
         }
         HorizontalUncontainedCarousel(

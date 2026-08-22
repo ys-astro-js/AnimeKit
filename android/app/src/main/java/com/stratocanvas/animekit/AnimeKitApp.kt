@@ -301,6 +301,7 @@ internal fun AnimeKitNavigation(
     val materialNavigationTransitions = rememberMaterialNavigationTransitions<NavKey>()
     val currentAlbumsUiState = rememberUpdatedState(albumsUiState)
     val currentDuplicatesUiState = rememberUpdatedState(duplicatesUiState)
+    val currentDeletionOutcome = rememberUpdatedState(deletionOutcome)
     var organizationCompletionId by rememberSaveable { mutableLongStateOf(0L) }
 
     SharedTransitionLayout {
@@ -336,7 +337,7 @@ internal fun AnimeKitNavigation(
                     onAssignUnresolvedGroup = onAssignUnresolvedGroup,
                     onCreateCharacter = onCreateCharacter,
                     onRequestDuplicateMerge = onRequestDuplicateMerge,
-                    deletionOutcome = deletionOutcome,
+                    deletionOutcome = currentDeletionOutcome,
                     onDeletionOutcomeConsumed = onDeletionOutcomeConsumed,
                     onRequestOriginalDeletion = onRequestOriginalDeletion,
                     onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
@@ -371,7 +372,7 @@ private fun animeKitEntry(
     onAssignUnresolvedGroup: (String, Long, () -> Unit) -> Unit,
     onCreateCharacter: (String, String, () -> Unit) -> Unit,
     onRequestDuplicateMerge: (String) -> Unit,
-    deletionOutcome: MediaDeletionOutcome?,
+    deletionOutcome: State<MediaDeletionOutcome?>,
     onDeletionOutcomeConsumed: () -> Unit,
     onRequestOriginalDeletion: (MediaDeletionRequest) -> Unit,
     onPhotoAvailabilityChanged: (String, com.stratocanvas.animekit.core.domain.PhotoAvailability) -> Unit,
@@ -514,8 +515,9 @@ private fun animeKitEntry(
                 }
             }
         }
-        LaunchedEffect(deletionOutcome) {
-            val outcome = deletionOutcome ?: return@LaunchedEffect
+        val deletionOutcomeValue = deletionOutcome.value
+        LaunchedEffect(deletionOutcomeValue) {
+            val outcome = deletionOutcomeValue ?: return@LaunchedEffect
             if (duplicatesViewModel?.onDeletionOutcome(outcome) == true) {
                 onDeletionOutcomeConsumed()
             }
@@ -590,8 +592,9 @@ private fun animeKitEntry(
             onNoticeShown = { detailViewModel?.onNoticeShown() },
             organizationCompletionId = organizationCompletionId,
         )
-        LaunchedEffect(deletionOutcome, deletionRequestId) {
-            val outcome = deletionOutcome ?: return@LaunchedEffect
+        val deletionOutcomeValue = deletionOutcome.value
+        LaunchedEffect(deletionOutcomeValue, deletionRequestId) {
+            val outcome = deletionOutcomeValue ?: return@LaunchedEffect
             if (outcome.requestId == deletionRequestId) {
                 deletionRequestId = null
                 onDeletionOutcomeConsumed()
@@ -738,8 +741,9 @@ private fun animeKitEntry(
                 }
             }
         }
-        LaunchedEffect(deletionOutcome) {
-            val outcome = deletionOutcome ?: return@LaunchedEffect
+        val deletionOutcomeValue = deletionOutcome.value
+        LaunchedEffect(deletionOutcomeValue) {
+            val outcome = deletionOutcomeValue ?: return@LaunchedEffect
             if (viewerViewModel?.onDeletionOutcome(outcome) == true) {
                 onDeletionOutcomeConsumed()
             }

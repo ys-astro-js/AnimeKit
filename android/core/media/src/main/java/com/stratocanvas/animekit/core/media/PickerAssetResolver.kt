@@ -32,10 +32,12 @@ internal object PickerAssetResolver {
         fallbackMimeType: String?,
         nowMillis: Long,
         directIdentity: MediaStoreIdentity? = null,
-        findLocalMediaStoreIdentity: (dataPath: String) -> MediaStoreIdentity? = { null },
+        findLocalMediaStoreIdentity: (mediaStoreId: Long) -> MediaStoreIdentity? = { null },
     ): PhotoAsset {
         val localIdentity = if (isLocalPickerUri(contentUri)) {
-            metadata.dataPath?.let(findLocalMediaStoreIdentity)
+            metadata.dataPath
+                ?.pickerMediaStoreId()
+                ?.let(findLocalMediaStoreIdentity)
         } else {
             null
         }
@@ -55,6 +57,21 @@ internal object PickerAssetResolver {
             dateModifiedMillis = null,
             creationTimeMillis = metadata.dateTakenMillis?.takeIf { taken -> taken > 0 },
         )
+    }
+
+    private fun String.pickerMediaStoreId(): Long? {
+        val segments = split('/').filter(String::isNotEmpty)
+        val transformIndex = segments.indexOf(PICKER_TRANSFORM_DIRECTORY)
+        val pickerSegments = if (transformIndex >= 0) segments.drop(transformIndex) else emptyList()
+        if (pickerSegments.size != PICKER_DATA_PATH_SEGMENT_COUNT ||
+            pickerSegments[1] != SYNTHETIC_DIRECTORY ||
+            pickerSegments[2] !in PICKER_PATH_PREFIXES ||
+            pickerSegments[4] != LOCAL_PROVIDER_AUTHORITY ||
+            pickerSegments[5] != MEDIA_PATH_SEGMENT
+        ) {
+            return null
+        }
+        return pickerSegments.last().substringBeforeLast('.').toLongOrNull()
     }
 
     private fun pickerProviderAuthority(contentUri: String): String? {
@@ -78,5 +95,8 @@ internal object PickerAssetResolver {
     private const val LOCAL_PROVIDER_AUTHORITY = "com.android.providers.media.photopicker"
     private const val MEDIA_PATH_SEGMENT = "media"
     private const val PICKER_URI_SEGMENT_COUNT = 5
+    private const val PICKER_TRANSFORM_DIRECTORY = ".transforms"
+    private const val SYNTHETIC_DIRECTORY = "synthetic"
+    private const val PICKER_DATA_PATH_SEGMENT_COUNT = 7
     private val PICKER_PATH_PREFIXES = setOf("picker", "picker_get_content")
 }

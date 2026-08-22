@@ -151,6 +151,45 @@ class ObjectBoxAnimeKitRepositoryTest {
     }
 
     @Test
+    fun pickerIdentityBridgeConsolidatesRowsAndPreservesPickerAnalysis() = runBlocking {
+        val mediaPhoto = photo(id = "media:external:1", mediaStoreId = 1)
+        val pickerPhoto = mediaPhoto.copy(
+            id = "picker:1",
+            contentUri = "content://media/picker/0/local/media/1",
+            origin = PhotoOrigin.PhotoPicker,
+            mediaStoreVolume = null,
+            mediaStoreId = null,
+            processingState = PhotoProcessingState.Processed,
+        )
+        val pickerHead = head(id = "picker-head", photoId = pickerPhoto.id)
+        repository.upsertPhotos(listOf(mediaPhoto, pickerPhoto))
+        repository.replacePhotoAnalysis(
+            photoId = pickerPhoto.id,
+            processingState = PhotoProcessingState.Processed,
+            heads = listOf(pickerHead),
+        )
+        repository.saveDuplicateHashes(listOf(duplicateHashRecord(pickerPhoto)))
+
+        val recovered = pickerPhoto.copy(
+            id = mediaPhoto.id,
+            mediaStoreVolume = mediaPhoto.mediaStoreVolume,
+            mediaStoreId = mediaPhoto.mediaStoreId,
+        )
+        repository.upsertPhotos(listOf(recovered))
+
+        assertEquals(listOf(recovered), repository.snapshot().photos)
+        assertEquals(
+            listOf(pickerHead.copy(photoId = mediaPhoto.id)),
+            repository.headsForPhoto(mediaPhoto.id),
+        )
+        assertTrue(repository.headsForPhoto(pickerPhoto.id).isEmpty())
+        assertEquals(
+            listOf(mediaPhoto.id),
+            repository.validStoredHashes(listOf(mediaPhoto.id)).map { hash -> hash.photo.id },
+        )
+    }
+
+    @Test
     fun photoAndCursorRollbackTogetherWhenUniqueIdentityFails() = runBlocking {
         val original = photo(id = "media:external:1", mediaStoreId = 1)
         val originalCursor = SyncCursor(1_000, setOf(original.id))

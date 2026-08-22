@@ -4,7 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.stratocanvas.animekit.feature.albums.R as AlbumsR
 import org.junit.Rule
@@ -18,10 +18,9 @@ class AnimeKitAppTest {
 
     @Test
     fun appStartsOnAlbumsWithAddPhotosAction() {
-        val title = composeRule.activity.getString(AlbumsR.string.albums_title)
         val description = composeRule.activity.getString(AlbumsR.string.add_photos)
 
-        composeRule.onNodeWithText(title).assertIsDisplayed()
+        composeRule.onNodeWithTag("albums").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(description)
             .assertIsDisplayed()
             .assertHasClickAction()

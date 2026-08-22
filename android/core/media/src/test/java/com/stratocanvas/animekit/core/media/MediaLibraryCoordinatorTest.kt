@@ -154,10 +154,8 @@ class MediaLibraryCoordinatorTest {
         repository.upsertPhotos(listOf(existing))
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
         val pickerUri = localPickerUri("selected")
-        val dataPath = "/storage/emulated/0/DCIM/existing.jpg"
         source.media += existing
-        source.mediaDataPaths[existing.id] = dataPath
-        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(existing))
 
         MediaLibraryCoordinator(repository, source, clock).importPickerUris(listOf(pickerUri))
 
@@ -176,10 +174,8 @@ class MediaLibraryCoordinatorTest {
             }
             val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Denied)
             val pickerUri = localPickerUri("failed-$origin")
-            val dataPath = "/storage/emulated/0/DCIM/existing-$origin.jpg"
             source.media += existing
-            source.mediaDataPaths[existing.id] = dataPath
-            source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+            source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(existing))
             source.grantFailures += pickerUri
 
             val result = MediaLibraryCoordinator(repository, source, clock)
@@ -196,14 +192,12 @@ class MediaLibraryCoordinatorTest {
         val repository = FakeAnimeKitRepository()
         repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
         val discovered = mediaPhoto("new-local", 11_000)
-        val dataPath = "/storage/emulated/0/DCIM/new-local.jpg"
         val source = FakeMediaSourceRepository(
             access = PhotoLibraryAccess.Full,
             media = mutableListOf(discovered),
         )
-        source.mediaDataPaths[discovered.id] = dataPath
         val pickerUri = localPickerUri("new-local")
-        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(discovered))
         val coordinator = MediaLibraryCoordinator(repository, source, clock)
 
         coordinator.refresh()
@@ -226,13 +220,11 @@ class MediaLibraryCoordinatorTest {
             nowMillis = 10_000,
         )
         repository.upsertPhotos(listOf(pickerPhoto))
-        val dataPath = "/storage/emulated/0/DCIM/existing-local.jpg"
         val source = FakeMediaSourceRepository(
             access = PhotoLibraryAccess.Full,
             media = mutableListOf(mediaPhoto),
         )
-        source.mediaDataPaths[mediaPhoto.id] = dataPath
-        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(mediaPhoto))
 
         MediaLibraryCoordinator(repository, source, clock).refresh()
 
@@ -244,19 +236,45 @@ class MediaLibraryCoordinatorTest {
     }
 
     @Test
+    fun fullAccessRefreshConsolidatesExistingMediaAndPickerRows() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
+        val mediaPhoto = mediaPhoto("existing-local", 1_000)
+        val pickerUri = localPickerUri("existing-local")
+        val pickerPhoto = PickerAssetResolver.resolve(
+            contentUri = pickerUri,
+            metadata = PickerMetadata(displayName = "existing-local.jpg"),
+            fallbackMimeType = "image/jpeg",
+            nowMillis = 10_000,
+        ).copy(processingState = PhotoProcessingState.Processed)
+        repository.upsertPhotos(listOf(mediaPhoto, pickerPhoto))
+        val source = FakeMediaSourceRepository(
+            access = PhotoLibraryAccess.Full,
+            media = mutableListOf(mediaPhoto),
+        )
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(mediaPhoto))
+
+        MediaLibraryCoordinator(repository, source, clock).refresh()
+
+        val recovered = repository.snapshot().photos.single()
+        assertEquals(mediaPhoto.id, recovered.id)
+        assertEquals(pickerUri, recovered.contentUri)
+        assertEquals(PhotoOrigin.PhotoPicker, recovered.origin)
+        assertEquals(PhotoProcessingState.Processed, recovered.processingState)
+    }
+
+    @Test
     fun partialAccessPhotoSelectedAgainThroughPickerKeepsOneRow() = runBlocking {
         val repository = FakeAnimeKitRepository()
         val selected = mediaPhoto("partial-local", 1_000).copy(
             origin = PhotoOrigin.PartialSelection,
         )
-        val dataPath = "/storage/emulated/0/DCIM/partial-local.jpg"
         val source = FakeMediaSourceRepository(
             access = PhotoLibraryAccess.Partial,
             media = mutableListOf(selected),
         )
-        source.mediaDataPaths[selected.id] = dataPath
         val pickerUri = localPickerUri("partial-local")
-        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(selected))
         val coordinator = MediaLibraryCoordinator(repository, source, clock)
 
         coordinator.refresh()
@@ -335,12 +353,10 @@ class MediaLibraryCoordinatorTest {
         val repository = FakeAnimeKitRepository()
         repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
         val discovered = mediaPhoto("grant-failed", 11_000)
-        val dataPath = "/storage/emulated/0/DCIM/grant-failed.jpg"
         val source = FakeMediaSourceRepository(access = PhotoLibraryAccess.Full)
         source.media += discovered
-        source.mediaDataPaths[discovered.id] = dataPath
         val pickerUri = localPickerUri("grant-failed")
-        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = pickerDataPath(discovered))
         source.grantFailures += pickerUri
         val coordinator = MediaLibraryCoordinator(repository, source, clock)
 
@@ -470,6 +486,10 @@ class MediaLibraryCoordinatorTest {
     private fun localPickerUri(id: String) =
         "content://media/picker/0/com.android.providers.media.photopicker/media/$id"
 
+    private fun pickerDataPath(photo: PhotoAsset) =
+        "/sdcard/.transforms/synthetic/picker/0/" +
+            "com.android.providers.media.photopicker/media/${photo.mediaStoreId}.jpg"
+
     private fun cloudPickerUri(authority: String, id: String) =
         "content://media/picker/0/$authority/media/$id"
 }
@@ -500,7 +520,23 @@ private class FakeAnimeKitRepository : AnimeKitRepository {
 
     override suspend fun upsertPhotos(photos: List<PhotoAsset>) {
         val byId = photoState.value.associateByTo(linkedMapOf(), PhotoAsset::id)
-        photos.forEach { photo -> byId[photo.id] = photo }
+        photos.forEach { photo ->
+            val contentOwner = byId.values.firstOrNull { stored ->
+                stored.contentUri == photo.contentUri
+            }
+            val identityOwner = byId.values.firstOrNull { stored ->
+                stored.mediaStoreVolume != null &&
+                    stored.mediaStoreVolume == photo.mediaStoreVolume &&
+                    stored.mediaStoreId == photo.mediaStoreId
+            }
+            if (contentOwner != null && identityOwner?.id == photo.id &&
+                contentOwner.id != identityOwner.id &&
+                contentOwner.origin == PhotoOrigin.PhotoPicker
+            ) {
+                byId.remove(contentOwner.id)
+            }
+            byId[photo.id] = photo
+        }
         photoState.value = byId.values.sortedWith(compareBy(PhotoAsset::dateAddedMillis, PhotoAsset::id))
     }
 
@@ -535,7 +571,6 @@ private class FakeMediaSourceRepository(
 ) : MediaSourceRepository {
     override val changes: Flow<Unit> = emptyFlow()
     val pickerMetadata = mutableMapOf<String, PickerMetadata>()
-    val mediaDataPaths = mutableMapOf<String, String>()
     val grantFailures = mutableSetOf<String>()
     var openOriginalCalls = 0
     var openFailure: Throwable? = null
@@ -569,8 +604,8 @@ private class FakeMediaSourceRepository(
             metadata = requireNotNull(pickerMetadata[contentUri]),
             fallbackMimeType = "image/jpeg",
             nowMillis = 10_000,
-            findLocalMediaStoreIdentity = { dataPath ->
-                media.firstOrNull { photo -> mediaDataPaths[photo.id] == dataPath }
+            findLocalMediaStoreIdentity = { mediaStoreId ->
+                media.firstOrNull { photo -> photo.mediaStoreId == mediaStoreId }
                     ?.let { photo ->
                         MediaStoreIdentity(
                             volume = requireNotNull(photo.mediaStoreVolume),

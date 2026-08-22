@@ -101,10 +101,10 @@ fun AlbumsScreen(
     }
 
     AnimeKitScreen(
-        title = stringResource(R.string.albums_title),
+        title = "",
         testTag = "albums",
         modifier = modifier,
-        topAppBarSize = AnimeKitTopAppBarSize.Large,
+        topAppBarSize = AnimeKitTopAppBarSize.Small,
         actions = {
             IconButton(onClick = onOpenSettings) {
                 Icon(
