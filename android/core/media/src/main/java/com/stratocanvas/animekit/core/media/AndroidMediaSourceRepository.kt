@@ -165,6 +165,8 @@ class AndroidMediaSourceRepository(
                 MILLIS_PER_SECOND,
             dateModifiedMillis = optionalLong(MediaStore.MediaColumns.DATE_MODIFIED)
                 ?.times(MILLIS_PER_SECOND),
+            creationTimeMillis = optionalLong(MediaStore.MediaColumns.DATE_TAKEN)
+                ?.takeIf { taken -> taken > 0 },
         )
     }
 
@@ -231,6 +233,7 @@ class AndroidMediaSourceRepository(
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.DATE_TAKEN,
         )
     }
 }

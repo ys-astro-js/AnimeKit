@@ -10,6 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.await
 import androidx.work.workDataOf
 import com.stratocanvas.animekit.core.domain.AnalysisRepository
+import com.stratocanvas.animekit.core.domain.AnalysisRun
+import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.AnalysisStatus
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.ml.MlContract
@@ -53,17 +55,7 @@ class WorkManagerAnalysisCoordinator(
                 revision = MlContract.ANALYSIS_REVISION,
                 createdAtMillis = clock.millis(),
             )
-            val request = OneTimeWorkRequestBuilder<AnalysisWorker>()
-                .setInputData(workDataOf(AnalysisWorker.RUN_ID_KEY to requestedRun.id))
-                .setConstraints(analysisConstraints())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, INITIAL_BACKOFF)
-                .addTag(ANALYSIS_WORK_TAG)
-                .build()
-            workManager.enqueueUniqueWork(
-                ANALYSIS_CHAIN_NAME,
-                ANALYSIS_WORK_POLICY,
-                request,
-            )
+            enqueueAnalysisThenDuplicateScan(requestedRun)
         }
     }
 
@@ -76,20 +68,34 @@ class WorkManagerAnalysisCoordinator(
                 createdAtMillis = clock.millis(),
             )
             if (result is ReanalysisRequestResult.Enqueued) {
-                val request = OneTimeWorkRequestBuilder<AnalysisWorker>()
-                    .setInputData(workDataOf(AnalysisWorker.RUN_ID_KEY to result.run.id))
-                    .setConstraints(analysisConstraints())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, INITIAL_BACKOFF)
-                    .addTag(ANALYSIS_WORK_TAG)
-                    .build()
-                workManager.enqueueUniqueWork(
-                    ANALYSIS_CHAIN_NAME,
-                    ANALYSIS_WORK_POLICY,
-                    request,
-                )
+                enqueueAnalysisThenDuplicateScan(result.run)
             }
             result
         }
+
+    private fun enqueueAnalysisThenDuplicateScan(run: AnalysisRun) {
+        if (run.state == AnalysisRunState.Completed) {
+            workManager.enqueueUniqueWork(
+                ANALYSIS_CHAIN_NAME,
+                ANALYSIS_WORK_POLICY,
+                duplicateScanWorkRequest(),
+            )
+            return
+        }
+        val analysisRequest = OneTimeWorkRequestBuilder<AnalysisWorker>()
+            .setInputData(workDataOf(AnalysisWorker.RUN_ID_KEY to run.id))
+            .setConstraints(analysisConstraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, INITIAL_BACKOFF)
+            .addTag(ANALYSIS_WORK_TAG)
+            .build()
+        workManager.beginUniqueWork(
+            ANALYSIS_CHAIN_NAME,
+            ANALYSIS_WORK_POLICY,
+            analysisRequest,
+        )
+            .then(duplicateScanWorkRequest())
+            .enqueue()
+    }
 
     override suspend fun cancel() {
         operationMutex.withLock {

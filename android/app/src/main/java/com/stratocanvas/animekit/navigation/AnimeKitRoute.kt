@@ -102,9 +102,21 @@ sealed interface PhotoViewerSource {
             require(anchorHeadIds.isNotEmpty() && anchorHeadIds == anchorHeadIds.distinct().sorted())
         }
     }
+
+    @Serializable
+    data class Duplicate(
+        val groupId: String,
+        val anchorPhotoIds: List<String>,
+    ) : PhotoViewerSource {
+        init {
+            require(groupId.isNotBlank())
+            require(anchorPhotoIds.size >= 2 && anchorPhotoIds == anchorPhotoIds.distinct().sorted())
+        }
+    }
 }
 
 fun PhotoViewerSource.toDomain(): PhotoViewerSourceKey = when (this) {
     is PhotoViewerSource.Character -> PhotoViewerSourceKey.Character(characterId)
     is PhotoViewerSource.Unresolved -> PhotoViewerSourceKey.Unresolved(sourceGroupId, anchorHeadIds)
+    is PhotoViewerSource.Duplicate -> PhotoViewerSourceKey.Duplicate(groupId, anchorPhotoIds)
 }

@@ -117,6 +117,9 @@ data class DuplicateGroupReplacement(
     val id: String,
     val photoIds: List<String>,
     val recommendedKeeperId: String,
+    val minimumSimilarity: Float,
+    val groupingVersion: String = DuplicateScanContract.PERSISTENCE_VERSION,
+    val groupPosition: Int,
 ) {
     init {
         require(id.isNotBlank()) { "Duplicate group ID must not be blank" }
@@ -126,6 +129,9 @@ data class DuplicateGroupReplacement(
         require(recommendedKeeperId in photoIds) {
             "Recommended keeper must belong to its duplicate group"
         }
+        require(groupingVersion.isNotBlank()) { "Grouping version must not be blank" }
+        require(groupPosition >= 0) { "Group position must not be negative" }
+        require(minimumSimilarity in 0f..1f) { "Minimum similarity must be between 0 and 1" }
     }
 }
 
@@ -162,8 +168,6 @@ interface AnalysisRepository : UnresolvedReviewRepository {
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
-        duplicateFingerprint: DuplicateFingerprint,
-        duplicateHashQuality: Int,
     )
 
     suspend fun checkpointFailure(
@@ -198,10 +202,6 @@ interface AnalysisRepository : UnresolvedReviewRepository {
 
     suspend fun updateCharacterAggregate(characterId: Long, aggregate: CharacterAggregate?)
 
-    suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash>
-
-    suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>)
-
     override suspend fun unresolvedHeads(): List<DetectedHead>
 
     suspend fun replaceUnresolvedGroups(assignments: Map<String, String>)
@@ -228,4 +228,5 @@ interface AnimeKitDataRepository :
     AnalysisRepository,
     AlbumsRepository,
     CharacterOrganizationRepository,
-    PhotoViewerRepository
+    PhotoViewerRepository,
+    DuplicateScanRepository

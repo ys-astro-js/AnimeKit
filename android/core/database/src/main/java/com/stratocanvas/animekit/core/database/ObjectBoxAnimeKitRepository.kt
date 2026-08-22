@@ -19,7 +19,10 @@ import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
+import com.stratocanvas.animekit.core.domain.DuplicateHashRecord
 import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
+import com.stratocanvas.animekit.core.domain.DuplicateScanContract
+import com.stratocanvas.animekit.core.domain.DuplicateScanState
 import com.stratocanvas.animekit.core.domain.HeadBounds
 import com.stratocanvas.animekit.core.domain.LibrarySnapshot
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -29,9 +32,12 @@ import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.PhotoViewerAnnotationHead
 import com.stratocanvas.animekit.core.domain.PhotoViewerItem
+import com.stratocanvas.animekit.core.domain.PhotoViewerMode
 import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
 import com.stratocanvas.animekit.core.domain.PhotoViewerSnapshot
 import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
+import com.stratocanvas.animekit.core.domain.photoFormatLabel
+import com.stratocanvas.animekit.core.domain.resolveDuplicateGroup
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.domain.SyncCursor
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
@@ -65,6 +71,8 @@ internal class ObjectBoxAnimeKitRepository(
     private val duplicateHashBox: Box<DuplicateHashEntity> = store.boxFor(DuplicateHashEntity::class.java)
     private val duplicateGroupBox: Box<DuplicateGroupEntity> =
         store.boxFor(DuplicateGroupEntity::class.java)
+    private val duplicateScanStateBox: Box<DuplicateScanStateEntity> =
+        store.boxFor(DuplicateScanStateEntity::class.java)
     private val unresolvedGroupBox: Box<UnresolvedGroupEntity> =
         store.boxFor(UnresolvedGroupEntity::class.java)
     private val photoQuery = photoBox.query()
@@ -151,6 +159,21 @@ internal class ObjectBoxAnimeKitRepository(
         .flowOn(Dispatchers.IO)
         .distinctUntilChanged()
 
+    override val scanState: Flow<DuplicateScanState> = callbackFlow {
+        val subscription = duplicateScanStateBox.query().build().subscribe().observer { entities ->
+            val sendResult = trySend(entities.firstOrNull())
+            check(sendResult.isSuccess || sendResult.isClosed) {
+                "Duplicate scan state flow rejected the latest query result"
+            }
+            Unit
+        }
+        awaitClose(subscription::cancel)
+    }
+        .buffer(Channel.CONFLATED)
+        .map { entity -> entity.toScanState() }
+        .flowOn(Dispatchers.IO)
+        .distinctUntilChanged()
+
     override fun observe(source: PhotoViewerSourceKey): Flow<PhotoViewerSnapshot> = callbackFlow {
         fun notifyChanged() {
             val result = trySend(Unit)
@@ -165,6 +188,7 @@ internal class ObjectBoxAnimeKitRepository(
             characterBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
             unresolvedGroupBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
             runBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
+            duplicateGroupBox.query().build().subscribe().onlyChanges().observer { notifyChanged() },
         )
         notifyChanged()
         awaitClose { subscriptions.forEach { subscription -> subscription.cancel() } }
@@ -239,6 +263,7 @@ internal class ObjectBoxAnimeKitRepository(
             val photo = requireNotNull(
                 photoBox.findUnique(PhotoAssetEntity_.assetIdentifier.equal(photoId)),
             ) { "Unknown photo: $photoId" }
+            removeDuplicateGroupsContaining(setOf(photoId))
             heads.mapNotNull(DetectedHead::characterId).forEach { characterId ->
                 require(characterBox.contains(characterId)) { "Unknown character: $characterId" }
             }
@@ -287,10 +312,7 @@ internal class ObjectBoxAnimeKitRepository(
 
         val candidates = photoBox.all.filter { photo ->
             photo.analysisRunIdentifier != activeRun.runIdentifier &&
-                photo.isAnalysisCandidate(
-                    revision = activeRun.revision,
-                    hasDuplicateFingerprint = duplicateHashBox.hasValidFingerprint(photo.assetIdentifier),
-                )
+                photo.isAnalysisCandidate(revision = activeRun.revision)
         }
         candidates.forEach { photo ->
             photo.analysisRunIdentifier = activeRun.runIdentifier
@@ -383,14 +405,11 @@ internal class ObjectBoxAnimeKitRepository(
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
-        duplicateFingerprint: DuplicateFingerprint,
-        duplicateHashQuality: Int,
     ) {
         require(heads.all { it.photoId == photoId }) { "Analysis contains a different photo ID" }
         require(heads.all { it.embedding.size == EMBEDDING_DIMENSION }) {
             "Every embedding must contain $EMBEDDING_DIMENSION values"
         }
-        require(duplicateHashQuality in 0..100) { "PDQ quality must be between 0 and 100" }
         store.runInTx {
             val run = requireRun(runId)
             val photo = requireClaimedPhoto(runId, photoId)
@@ -400,6 +419,7 @@ internal class ObjectBoxAnimeKitRepository(
             heads.mapNotNull(DetectedHead::characterId).forEach { characterId ->
                 require(characterBox.contains(characterId)) { "Unknown character: $characterId" }
             }
+            removeDuplicateGroupsContaining(setOf(photoId))
             val previousHeads = headBox.find(DetectedHeadEntity_.assetIdentifier.equal(photoId))
             val affectedIds = previousHeads.mapNotNullTo(mutableSetOf()) {
                 it.characterId.takeUnless { id -> id == 0L }
@@ -408,12 +428,6 @@ internal class ObjectBoxAnimeKitRepository(
             clearCharacterAggregates(affectedIds)
             if (previousHeads.isNotEmpty()) headBox.remove(previousHeads)
             if (heads.isNotEmpty()) headBox.put(heads.map(DetectedHead::toEntity))
-            val duplicateHash = duplicateHashBox.findUnique(
-                DuplicateHashEntity_.assetIdentifier.equal(photoId),
-            ) ?: DuplicateHashEntity(assetIdentifier = photoId)
-            duplicateHash.pdqHash = duplicateFingerprint.toByteArray()
-            duplicateHash.quality = duplicateHashQuality
-            duplicateHashBox.put(duplicateHash)
             photo.processingStateRaw = PhotoProcessingState.Processed.name
             photo.analysisFailureKindRaw = null
             photo.analysisFailureMessage = null
@@ -539,28 +553,79 @@ internal class ObjectBoxAnimeKitRepository(
         }
     }
 
-    override suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash> =
+    override suspend fun duplicateScanCandidates(): List<PhotoAsset> = store.callInReadTx {
+        photoBox.all
+            .asSequence()
+            .filter { photo -> photo.availabilityRaw == PhotoAvailability.Available.name }
+            .map(PhotoAssetEntity::toDomain)
+            .distinctBy(PhotoAsset::id)
+            .sortedBy(PhotoAsset::id)
+            .toList()
+    }
+
+    override suspend fun validStoredHashes(photoIds: List<String>): List<DuplicatePhotoHash> =
         store.callInReadTx {
-            photoBox.all
-                .asSequence()
-                .filter { photo ->
-                    photo.availabilityRaw == PhotoAvailability.Available.name &&
-                        photo.processingStateRaw == PhotoProcessingState.Processed.name
-                }
-                .mapNotNull { photo ->
-                    val hash = duplicateHashBox.findUnique(
-                        DuplicateHashEntity_.assetIdentifier.equal(photo.assetIdentifier),
-                    ) ?: return@mapNotNull null
-                    val fingerprint = hash.fingerprintOrNull() ?: return@mapNotNull null
-                    DuplicatePhotoHash(
-                        photo = photo.toDomain(),
-                        fingerprint = fingerprint,
-                        quality = hash.quality,
-                    )
-                }
-                .sortedBy { record -> record.photo.id }
-                .toList()
+            val photosById = photoBox.all.associateBy(PhotoAssetEntity::assetIdentifier)
+            photoIds.distinct().sorted().mapNotNull { photoId ->
+                val photo = photosById[photoId] ?: return@mapNotNull null
+                val hash = duplicateHashBox.findUnique(
+                    DuplicateHashEntity_.assetIdentifier.equal(photoId),
+                ) ?: return@mapNotNull null
+                if (!hash.isValidFor(photo)) return@mapNotNull null
+                val fingerprint = hash.fingerprintOrNull() ?: return@mapNotNull null
+                DuplicatePhotoHash(
+                    photo = photo.toDomain(),
+                    fingerprint = fingerprint,
+                    quality = hash.quality,
+                )
+            }
         }
+
+    override suspend fun saveDuplicateHashes(records: List<DuplicateHashRecord>) {
+        if (records.isEmpty()) return
+        store.runInTx {
+            records.forEach { record ->
+                val entity = duplicateHashBox.findUnique(
+                    DuplicateHashEntity_.assetIdentifier.equal(record.photoId),
+                ) ?: DuplicateHashEntity(assetIdentifier = record.photoId)
+                entity.pdqHash = record.fingerprint.toByteArray()
+                entity.quality = record.quality
+                entity.hashPipelineVersion = record.hashPipelineVersion
+                entity.sourceModifiedMillis = record.sourceModifiedMillis
+                duplicateHashBox.put(entity)
+            }
+        }
+    }
+
+    override suspend fun beginDuplicateScan(total: Int) {
+        require(total >= 0)
+        store.runInTx { writeScanState(DuplicateScanState.Scanning(0, total)) }
+    }
+
+    override suspend fun checkpointDuplicateScanProgress(completed: Int, total: Int) {
+        require(completed in 0..total)
+        store.runInTx { writeScanState(DuplicateScanState.Scanning(completed, total)) }
+    }
+
+    override suspend fun completeDuplicateScan() {
+        store.runInTx { writeScanState(DuplicateScanState.Ready) }
+    }
+
+    override suspend fun failDuplicateScan() {
+        store.runInTx { writeScanState(DuplicateScanState.Failed) }
+    }
+
+    override suspend fun cancelDuplicateScan() {
+        store.runInTx {
+            val current = duplicateScanStateBox.all.firstOrNull().toScanState()
+            if (current is DuplicateScanState.Scanning) {
+                val hasGroups = duplicateGroupBox.all.any { membership ->
+                    membership.groupingVersion == DuplicateScanContract.PERSISTENCE_VERSION
+                }
+                writeScanState(if (hasGroups) DuplicateScanState.Ready else DuplicateScanState.Idle)
+            }
+        }
+    }
 
     override suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>) {
         val duplicateGroupIds = groups.map(DuplicateGroupReplacement::id)
@@ -573,26 +638,38 @@ internal class ObjectBoxAnimeKitRepository(
         require(memberships.distinct().size == memberships.size) {
             "Duplicate group memberships must be unique"
         }
+        val photoIds = memberships.map { it.second }
+        require(photoIds.distinct().size == photoIds.size) {
+            "A photo must belong to at most one duplicate group"
+        }
+        groups.forEach { group ->
+            require(group.photoIds.size >= 2)
+            require(group.photoIds.count { photoId -> photoId == group.recommendedKeeperId } == 1)
+            require(group.groupingVersion == DuplicateScanContract.PERSISTENCE_VERSION)
+        }
         store.runInTx {
             val eligiblePhotoIds = photoBox.all
                 .asSequence()
                 .filter { photo ->
                     photo.availabilityRaw == PhotoAvailability.Available.name &&
-                        photo.processingStateRaw == PhotoProcessingState.Processed.name &&
-                        duplicateHashBox.hasValidFingerprint(photo.assetIdentifier)
+                        duplicateHashBox.hasValidFingerprint(photo)
                 }
                 .mapTo(mutableSetOf(), PhotoAssetEntity::assetIdentifier)
             require(memberships.all { (_, photoId) -> photoId in eligiblePhotoIds }) {
-                "Duplicate groups contain a photo without current analysis and hash"
+                "Duplicate groups contain a photo without a current hash"
             }
             duplicateGroupBox.removeAll()
             val replacements = groups.flatMap { group ->
-                group.photoIds.map { photoId ->
+                group.photoIds.mapIndexed { assetPosition, photoId ->
                     DuplicateGroupEntity(
                         membershipIdentifier = "${group.id}\n$photoId",
                         groupIdentifier = group.id,
                         assetIdentifier = photoId,
                         isRecommendedKeeper = photoId == group.recommendedKeeperId,
+                        groupingVersion = group.groupingVersion,
+                        minimumSimilarity = group.minimumSimilarity,
+                        groupPosition = group.groupPosition,
+                        assetPosition = assetPosition,
                     )
                 }
             }
@@ -905,6 +982,9 @@ internal class ObjectBoxAnimeKitRepository(
                 }
                 head
             }
+            removeDuplicateGroupsContaining(
+                heads.mapTo(mutableSetOf(), DetectedHeadEntity::assetIdentifier),
+            )
             headBox.remove(heads)
             CharacterMutationResult.Changed(expectedAssignments.keys)
         }
@@ -988,6 +1068,11 @@ internal class ObjectBoxAnimeKitRepository(
                     source = source,
                 )
                 is PhotoViewerSourceKey.Unresolved -> unresolvedViewerSnapshot(
+                    source = source,
+                    registeredCharacterCount = registeredCharacterCount,
+                    analysisIsActive = analysisIsActive,
+                )
+                is PhotoViewerSourceKey.Duplicate -> duplicateViewerSnapshot(
                     source = source,
                     registeredCharacterCount = registeredCharacterCount,
                     analysisIsActive = analysisIsActive,
@@ -1090,6 +1175,37 @@ internal class ObjectBoxAnimeKitRepository(
         )
     }
 
+    private fun duplicateViewerSnapshot(
+        source: PhotoViewerSourceKey.Duplicate,
+        registeredCharacterCount: Int,
+        analysisIsActive: Boolean,
+    ): PhotoViewerSnapshot {
+        val groups = readDuplicateGroups()
+        val group = resolveDuplicateGroup(groups, source.groupId, source.anchorPhotoIds)
+        val items = group?.orderedPhotos.orEmpty().map { photo ->
+            PhotoViewerItem(
+                id = photo.id,
+                photo = photo,
+                title = photo.resolutionLabel(),
+                subtitle = photoFormatLabel(photo.mimeType),
+                actionHeadIds = emptyList(),
+                annotationHeads = emptyList(),
+                highlightedCharacterId = null,
+                canDeleteOriginal = false,
+                canKeepAsDuplicateKeeper = group?.canDeleteOriginals == true,
+                removeAction = null,
+            )
+        }
+        return PhotoViewerSnapshot(
+            source = source,
+            title = group?.let { DUPLICATE_VIEWER_TITLE }.orEmpty(),
+            items = items,
+            registeredCharacterCount = registeredCharacterCount,
+            analysisIsActive = analysisIsActive,
+            mode = PhotoViewerMode.DuplicateComparison,
+        )
+    }
+
     private fun DetectedHeadEntity.toAnnotation(
         characterNamesById: Map<Long, String>,
         highlightedCharacterId: Long?,
@@ -1173,6 +1289,7 @@ internal class ObjectBoxAnimeKitRepository(
                 .asSequence()
                 .filter { membership ->
                     membership.groupIdentifier.isNotBlank() &&
+                        membership.groupingVersion == DuplicateScanContract.PERSISTENCE_VERSION &&
                         membership.assetIdentifier in photosById
                 }
                 .groupBy(DuplicateGroupEntity::groupIdentifier)
@@ -1255,13 +1372,21 @@ internal class ObjectBoxAnimeKitRepository(
             .associateBy(PhotoAssetEntity::assetIdentifier)
         duplicateGroupBox.all
             .asSequence()
-            .filter { membership -> membership.groupIdentifier.isNotBlank() }
+            .filter { membership ->
+                membership.groupIdentifier.isNotBlank() &&
+                    membership.groupingVersion == DuplicateScanContract.PERSISTENCE_VERSION
+            }
             .groupBy(DuplicateGroupEntity::groupIdentifier)
-            .toSortedMap()
-            .mapNotNull { (groupId, memberships) ->
+            .values
+            .sortedWith(
+                compareBy<List<DuplicateGroupEntity>> { memberships ->
+                    memberships.minOf(DuplicateGroupEntity::groupPosition)
+                }.thenBy { memberships -> memberships.first().groupIdentifier },
+            )
+            .mapNotNull { memberships ->
                 val photos = memberships
                     .sortedWith(
-                        compareByDescending<DuplicateGroupEntity> { it.isRecommendedKeeper }
+                        compareBy<DuplicateGroupEntity> { it.assetPosition }
                             .thenBy(DuplicateGroupEntity::assetIdentifier),
                     )
                     .mapNotNull { membership -> photosById[membership.assetIdentifier]?.toDomain() }
@@ -1271,9 +1396,14 @@ internal class ObjectBoxAnimeKitRepository(
                 } else {
                     val keeperId = memberships.firstOrNull { it.isRecommendedKeeper }?.assetIdentifier
                     DuplicateGroupSummary(
-                        id = groupId,
-                        photos = photos,
+                        id = memberships.first().groupIdentifier,
+                        orderedPhotos = photos,
                         recommendedKeeper = keeperId?.let(photosById::get)?.toDomain(),
+                        minimumSimilarity = memberships.first().minimumSimilarity,
+                        groupingVersion = requireNotNull(memberships.first().groupingVersion),
+                        canDeleteOriginals = photos.all { photo ->
+                            photo.mediaStoreVolume != null && photo.mediaStoreId != null
+                        },
                     )
                 }
             }
@@ -1288,13 +1418,10 @@ internal class ObjectBoxAnimeKitRepository(
             head.characterId.takeUnless { characterId -> characterId == 0L }
         }
         if (removedHeads.isNotEmpty()) headBox.remove(removedHeads)
+        removeDuplicateGroupsContaining(photoIds)
         photoIds.forEach { photoId ->
             val hashes = duplicateHashBox.find(DuplicateHashEntity_.assetIdentifier.equal(photoId))
             if (hashes.isNotEmpty()) duplicateHashBox.remove(hashes)
-            val memberships = duplicateGroupBox.find(
-                DuplicateGroupEntity_.assetIdentifier.equal(photoId),
-            )
-            if (memberships.isNotEmpty()) duplicateGroupBox.remove(memberships)
         }
         affectedCharacterIds.forEach { characterId ->
             val character = characterBox.get(characterId) ?: return@forEach
@@ -1304,6 +1431,21 @@ internal class ObjectBoxAnimeKitRepository(
                 character.clearAggregate()
                 characterBox.put(character)
             }
+        }
+    }
+
+    private fun removeDuplicateGroupsContaining(photoIds: Set<String>) {
+        if (photoIds.isEmpty()) return
+        val groupIds = photoIds.flatMapTo(mutableSetOf()) { photoId ->
+            duplicateGroupBox.find(
+                DuplicateGroupEntity_.assetIdentifier.equal(photoId),
+            ).map(DuplicateGroupEntity::groupIdentifier)
+        }
+        groupIds.forEach { groupId ->
+            val memberships = duplicateGroupBox.find(
+                DuplicateGroupEntity_.groupIdentifier.equal(groupId),
+            )
+            if (memberships.isNotEmpty()) duplicateGroupBox.remove(memberships)
         }
     }
 
@@ -1371,10 +1513,7 @@ internal class ObjectBoxAnimeKitRepository(
     ): AnalysisRunEntity {
         val candidates = photoBox.all.filter { photo ->
             (excludedRunId == null || photo.analysisRunIdentifier != excludedRunId) &&
-                photo.isAnalysisCandidate(
-                revision = revision,
-                hasDuplicateFingerprint = duplicateHashBox.hasValidFingerprint(photo.assetIdentifier),
-            )
+                photo.isAnalysisCandidate(revision = revision)
         }
         val charactersRequiringAggregateRefresh = charactersRequiringAggregateRefresh()
         val hasWork = candidates.isNotEmpty() || charactersRequiringAggregateRefresh.isNotEmpty()
@@ -1489,6 +1628,26 @@ internal class ObjectBoxAnimeKitRepository(
         return heads
     }
 
+    private fun writeScanState(state: DuplicateScanState) {
+        val existing = duplicateScanStateBox.all.firstOrNull()
+        val entity = existing ?: DuplicateScanStateEntity()
+        when (state) {
+            DuplicateScanState.Idle -> {
+                entity.stateRaw = "Idle"
+                entity.completed = 0
+                entity.total = 0
+            }
+            is DuplicateScanState.Scanning -> {
+                entity.stateRaw = "Scanning"
+                entity.completed = state.completed
+                entity.total = state.total
+            }
+            DuplicateScanState.Ready -> entity.stateRaw = "Ready"
+            DuplicateScanState.Failed -> entity.stateRaw = "Failed"
+        }
+        duplicateScanStateBox.put(entity)
+    }
+
     private fun requireClaimedPhoto(runId: String, photoId: String): PhotoAssetEntity {
         val photo = requireNotNull(
             photoBox.findUnique(PhotoAssetEntity_.assetIdentifier.equal(photoId)),
@@ -1514,6 +1673,7 @@ private fun PhotoAssetEntity.toDomain(): PhotoAsset = PhotoAsset(
     sizeBytes = sizeBytes,
     dateAddedMillis = dateAddedMillis,
     dateModifiedMillis = dateModifiedMillis,
+    creationTimeMillis = creationTimeMillis,
     processingState = PhotoProcessingState.valueOf(processingStateRaw),
     availability = PhotoAvailability.valueOf(availabilityRaw),
     analysisRunId = analysisRunIdentifier,
@@ -1533,6 +1693,7 @@ private fun PhotoAsset.toEntity(existing: PhotoAssetEntity?): PhotoAssetEntity =
     sizeBytes = sizeBytes,
     dateAddedMillis = dateAddedMillis,
     dateModifiedMillis = dateModifiedMillis,
+    creationTimeMillis = creationTimeMillis,
     processingStateRaw = processingState.name,
     availabilityRaw = availability.name,
     lastAnalysisRevision = existing?.lastAnalysisRevision,
@@ -1655,23 +1816,27 @@ private fun String.normalizedCharacterName(): String = Normalizer
     .replace(COMBINING_MARKS, "")
     .lowercase(Locale.ROOT)
 
-private fun PhotoAssetEntity.isAnalysisCandidate(
-    revision: String,
-    hasDuplicateFingerprint: Boolean,
-): Boolean {
+private fun PhotoAssetEntity.isAnalysisCandidate(revision: String): Boolean {
     if (availabilityRaw != PhotoAvailability.Available.name) return false
     return processingStateRaw == PhotoProcessingState.Pending.name ||
         processingStateRaw == PhotoProcessingState.Processing.name ||
         lastAnalysisRevision != revision ||
         lastAnalysisSourceModifiedMillis != dateModifiedMillis ||
-        (processingStateRaw == PhotoProcessingState.Processed.name && !hasDuplicateFingerprint) ||
         (processingStateRaw == PhotoProcessingState.Failed.name &&
             analysisFailureKindRaw == AnalysisFailureKind.SourceAccess.name)
 }
 
-private fun Box<DuplicateHashEntity>.hasValidFingerprint(photoId: String): Boolean = findUnique(
-    DuplicateHashEntity_.assetIdentifier.equal(photoId),
-)?.fingerprintOrNull() != null
+private fun Box<DuplicateHashEntity>.hasValidFingerprint(photo: PhotoAssetEntity): Boolean {
+    val hash = findUnique(DuplicateHashEntity_.assetIdentifier.equal(photo.assetIdentifier))
+        ?: return false
+    return hash.isValidFor(photo)
+}
+
+private fun DuplicateHashEntity.isValidFor(photo: PhotoAssetEntity): Boolean {
+    if (hashPipelineVersion != DuplicateScanContract.HASH_PIPELINE_VERSION) return false
+    if (sourceModifiedMillis != photo.dateModifiedMillis) return false
+    return fingerprintOrNull() != null
+}
 
 private fun DuplicateFingerprint.toByteArray(): ByteArray = ByteBuffer
     .allocate(PDQ_FINGERPRINT_BYTES)
@@ -1731,7 +1896,21 @@ private fun List<UnresolvedGroupSummary>.mostOverlapping(
     .maxByOrNull { (_, overlap) -> overlap }
     ?.first
 
+private fun DuplicateScanStateEntity?.toScanState(): DuplicateScanState = when (this?.stateRaw) {
+    "Scanning" -> DuplicateScanState.Scanning(completed, total)
+    "Ready" -> DuplicateScanState.Ready
+    "Failed" -> DuplicateScanState.Failed
+    else -> DuplicateScanState.Idle
+}
+
+private fun PhotoAsset.resolutionLabel(): String {
+    val width = width ?: return ""
+    val height = height ?: return ""
+    return "$width × $height"
+}
+
 private val COMBINING_MARKS = "\\p{M}+".toRegex()
 private const val PDQ_FINGERPRINT_WORDS = 4
 private const val PDQ_FINGERPRINT_BYTES = PDQ_FINGERPRINT_WORDS * Long.SIZE_BYTES
 private const val UNRESOLVED_VIEWER_TITLE = "검토 필요"
+private const val DUPLICATE_VIEWER_TITLE = "중복됨"

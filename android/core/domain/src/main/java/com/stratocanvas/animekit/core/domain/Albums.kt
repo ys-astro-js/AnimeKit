@@ -35,9 +35,15 @@ data class UnresolvedGroupSummary(
 
 data class DuplicateGroupSummary(
     val id: String,
-    val photos: List<PhotoAsset>,
+    val orderedPhotos: List<PhotoAsset>,
     val recommendedKeeper: PhotoAsset?,
-)
+    val minimumSimilarity: Float,
+    val groupingVersion: String = DuplicateScanContract.PERSISTENCE_VERSION,
+    val canDeleteOriginals: Boolean = false,
+) {
+    val photos: List<PhotoAsset>
+        get() = orderedPhotos
+}
 
 data class AlbumsOverview(
     val characters: List<CharacterAlbumSummary>,

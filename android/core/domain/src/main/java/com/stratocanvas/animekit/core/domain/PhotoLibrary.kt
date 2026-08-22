@@ -48,6 +48,7 @@ data class PhotoAsset(
     val sizeBytes: Long?,
     val dateAddedMillis: Long,
     val dateModifiedMillis: Long?,
+    val creationTimeMillis: Long? = null,
     val processingState: PhotoProcessingState = PhotoProcessingState.Pending,
     val availability: PhotoAvailability = PhotoAvailability.Available,
     val analysisRunId: String? = null,

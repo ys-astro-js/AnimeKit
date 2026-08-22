@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +34,7 @@ import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.media.MediaLibraryStatus
 import com.stratocanvas.animekit.feature.albums.R as AlbumsR
 import com.stratocanvas.animekit.feature.albums.AlbumsUiState
+import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesUiState
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnalysisStatusRoute
 import com.stratocanvas.animekit.navigation.AnalysisUnresolvedClusterRoute
@@ -41,6 +43,7 @@ import com.stratocanvas.animekit.navigation.CharacterAssignmentRoute
 import com.stratocanvas.animekit.navigation.CharacterAssignmentPurpose
 import com.stratocanvas.animekit.navigation.NewCharacterRoute
 import com.stratocanvas.animekit.navigation.CharacterDetailRoute
+import com.stratocanvas.animekit.navigation.DuplicateImagesRoute
 import com.stratocanvas.animekit.navigation.PhotoViewerRoute
 import com.stratocanvas.animekit.navigation.PhotoViewerSource
 import com.stratocanvas.animekit.navigation.UnresolvedClusterRoute
@@ -105,6 +108,37 @@ class AnimeKitNavigationTest {
         )
 
         restoreStateAndAssert("new-character")
+    }
+
+    @Test
+    fun duplicateImagesScreenRestoresAndNavigatesBack() {
+        val first = photo("photo-1").copy(mediaStoreVolume = "external", mediaStoreId = 1)
+        val second = photo("photo-2").copy(mediaStoreVolume = "external", mediaStoreId = 2)
+        setRestorableContent(
+            backStack = listOf(AlbumsRoute, DuplicateImagesRoute),
+            duplicatesUiState = DuplicateImagesUiState(
+                groups = listOf(
+                    DuplicateGroupSummary(
+                        id = "duplicate-1",
+                        orderedPhotos = listOf(first, second),
+                        recommendedKeeper = first,
+                        minimumSimilarity = 1f,
+                        canDeleteOriginals = true,
+                    ),
+                ),
+            ),
+        )
+
+        restoreStateAndAssert("duplicates")
+        composeRule.onNodeWithTag("duplicate-group-duplicate-1").assertIsDisplayed()
+        composeRule.onAllNodesWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.duplicates.R.string.photo_resolution,
+                100,
+                100,
+            ),
+        ).assertCountEquals(2)
+        pressBackAndAssert("albums")
     }
 
     @Test
@@ -310,11 +344,15 @@ class AnimeKitNavigationTest {
                         mediaStatus = MediaLibraryStatus.Ready,
                         permission = PhotoLibraryAccess.Denied,
                         unresolvedGroups = listOf(unresolved),
-                        duplicateGroups = listOf(
+                    ),
+                    duplicatesUiState = DuplicateImagesUiState(
+                        groups = listOf(
                             DuplicateGroupSummary(
                                 id = "duplicate-1",
-                                photos = listOf(photo, duplicatePhoto),
+                                orderedPhotos = listOf(photo, duplicatePhoto),
                                 recommendedKeeper = photo,
+                                minimumSimilarity = 1f,
+                                canDeleteOriginals = true,
                             ),
                         ),
                     ),
@@ -323,7 +361,7 @@ class AnimeKitNavigationTest {
                         assignment = groupId to characterId
                         onSuccess()
                     },
-                    onMergeDuplicateGroup = { groupId -> mergedGroupId = groupId },
+                    onRequestDuplicateMerge = { groupId -> mergedGroupId = groupId },
                 )
             }
         }
@@ -358,6 +396,22 @@ class AnimeKitNavigationTest {
 
         composeRule.onNodeWithTag("character-card-9").performClick()
         composeRule.onNodeWithTag("character-detail").assertIsDisplayed()
+    }
+
+    @Test
+    fun duplicateEntryIsHiddenWhenNoGroupsExist() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute),
+                    albumsUiState = AlbumsUiState(
+                        mediaStatus = MediaLibraryStatus.Ready,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithTag("duplicate-review-row").assertCountEquals(0)
     }
 
     @Test
@@ -727,6 +781,7 @@ class AnimeKitNavigationTest {
     private fun setRestorableContent(
         backStack: List<AnimeKitRoute> = listOf(AlbumsRoute),
         albumsUiState: AlbumsUiState = AlbumsUiState(),
+        duplicatesUiState: DuplicateImagesUiState = DuplicateImagesUiState(),
     ) {
         restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
@@ -734,6 +789,7 @@ class AnimeKitNavigationTest {
                 AnimeKitNavigation(
                     initialBackStack = backStack,
                     albumsUiState = albumsUiState,
+                    duplicatesUiState = duplicatesUiState,
                 )
             }
         }

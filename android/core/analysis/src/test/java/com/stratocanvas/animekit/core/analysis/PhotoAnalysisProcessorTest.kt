@@ -11,8 +11,8 @@ import com.stratocanvas.animekit.core.domain.CharacterCandidate
 import com.stratocanvas.animekit.core.domain.CharacterOrganizationRecord
 import com.stratocanvas.animekit.core.domain.DetectedHead
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
-import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.DuplicatePhotoHash
+import com.stratocanvas.animekit.core.domain.DuplicateScanContract
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
@@ -124,6 +124,8 @@ class PhotoAnalysisProcessorTest {
         assertEquals(1, groups.size)
         assertEquals(listOf("larger", "smaller"), groups.single().photoIds)
         assertEquals("larger", groups.single().recommendedKeeperId)
+        assertEquals(DuplicateScanContract.PERSISTENCE_VERSION, groups.single().groupingVersion)
+        assertEquals(0, groups.single().groupPosition)
     }
 
     @Test
@@ -246,9 +248,7 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
     val failures = mutableListOf<PhotoFailure>()
     val events = mutableListOf<String>()
     val unresolved = mutableListOf<DetectedHead>()
-    val duplicateHashes = mutableListOf<DuplicatePhotoHash>()
     var unresolvedGroupReplacements: List<UnresolvedGroupReplacement> = emptyList()
-    var duplicateGroupReplacements: List<DuplicateGroupReplacement> = emptyList()
     var createdCharacterLabel: String? = null
     var createdCharacterHeadIds: Set<String> = emptySet()
     var createdCharacterAggregate: CharacterAggregate? = null
@@ -293,8 +293,6 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
         runId: String,
         photoId: String,
         heads: List<DetectedHead>,
-        duplicateFingerprint: DuplicateFingerprint,
-        duplicateHashQuality: Int,
     ) {
         currentRun = currentRun.copy(
             succeededPhotos = currentRun.succeededPhotos + 1,
@@ -354,12 +352,6 @@ private class FakeAnalysisRepository(initialRun: AnalysisRun) : AnalysisReposito
     ) {
         events += "aggregate:$characterId"
         aggregates[characterId] = aggregate
-    }
-
-    override suspend fun availableDuplicatePhotoHashes(): List<DuplicatePhotoHash> = duplicateHashes
-
-    override suspend fun replaceDuplicateGroups(groups: List<DuplicateGroupReplacement>) {
-        duplicateGroupReplacements = groups
     }
 
     override suspend fun unresolvedHeads(): List<DetectedHead> = unresolved

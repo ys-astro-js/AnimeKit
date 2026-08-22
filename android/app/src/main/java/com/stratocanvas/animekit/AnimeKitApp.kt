@@ -64,6 +64,9 @@ import com.stratocanvas.animekit.feature.albums.AlbumsScreen
 import com.stratocanvas.animekit.feature.albums.AlbumsEffect
 import com.stratocanvas.animekit.feature.albums.AlbumsUiState
 import com.stratocanvas.animekit.feature.albums.AlbumsViewModel
+import com.stratocanvas.animekit.core.domain.MediaDeletionOutcome
+import com.stratocanvas.animekit.core.domain.MediaDeletionFailureKind
+import com.stratocanvas.animekit.core.domain.MediaDeletionRequest
 import com.stratocanvas.animekit.core.media.photoAccessRequestState
 import com.stratocanvas.animekit.core.media.createMediaStoreDeleteRequest
 import com.stratocanvas.animekit.core.media.MediaDeletionFailureReason
@@ -75,7 +78,10 @@ import com.stratocanvas.animekit.feature.albums.CharacterDetailUiState
 import com.stratocanvas.animekit.feature.albums.CharacterDetailViewModel
 import com.stratocanvas.animekit.feature.analysis.AnalysisStatusScreen
 import com.stratocanvas.animekit.feature.analysis.AnalysisUnresolvedClusterScreen
+import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesEffect
 import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesScreen
+import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesUiState
+import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesViewModel
 import com.stratocanvas.animekit.feature.review.CharacterAssignmentScreen
 import com.stratocanvas.animekit.feature.review.AssignmentCandidate
 import com.stratocanvas.animekit.feature.review.AssignmentUiState
@@ -142,6 +148,7 @@ fun AnimeKitApp(appContainer: AppContainer) {
     var deletionSession by rememberSaveable(stateSaver = MediaDeletionSessionSaver) {
         mutableStateOf<MediaDeletionSession>(MediaDeletionSession.Idle)
     }
+    var deletionOutcome by remember { mutableStateOf<MediaDeletionOutcome?>(null) }
     val currentPhotosById = rememberUpdatedState(photosById)
     val duplicateDeleteLauncher = rememberLauncherForActivityResult(
         StartIntentSenderForResult(),
@@ -151,7 +158,13 @@ fun AnimeKitApp(appContainer: AppContainer) {
             result.resultCode == Activity.RESULT_OK -> MediaDeletionStateMachine.onApproved(awaiting)
             result.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true ->
                 MediaDeletionStateMachine.onLauncherFailure(awaiting)
-            else -> MediaDeletionStateMachine.onCancelled(awaiting)
+            else -> {
+                val cancelled = MediaDeletionStateMachine.onCancelled(awaiting)
+                if (cancelled is MediaDeletionSession.Idle) {
+                    deletionOutcome = MediaDeletionOutcome.Cancelled(awaiting.requestId)
+                }
+                cancelled
+            }
         }
     }
     LaunchedEffect(deletionSession) {
@@ -172,6 +185,7 @@ fun AnimeKitApp(appContainer: AppContainer) {
                 if (session.confirmedIds.isNotEmpty()) {
                     albumsViewModel.onOriginalDeletionConfirmed(session.confirmedIds)
                 }
+                deletionOutcome = MediaDeletionStateMachine.outcome(session.requestId, session)
                 deletionSession = MediaDeletionStateMachine.onReconciled()
             }
             is MediaDeletionSession.Failed -> {
@@ -181,6 +195,7 @@ fun AnimeKitApp(appContainer: AppContainer) {
                 if (session.reason != MediaDeletionFailureReason.EmptyRequest) {
                     albumsViewModel.onOriginalDeletionUnavailable()
                 }
+                deletionOutcome = MediaDeletionStateMachine.outcome(session.requestId, session)
                 deletionSession = MediaDeletionStateMachine.onReconciled()
             }
             MediaDeletionSession.Idle -> Unit
@@ -232,16 +247,19 @@ fun AnimeKitApp(appContainer: AppContainer) {
             onDismissAnalysisToolbar = albumsViewModel::onDismissAnalysisToolbar,
             onAssignUnresolvedGroup = albumsViewModel::onAssignUnresolvedGroup,
             onCreateCharacter = albumsViewModel::onCreateCharacter,
-            onMergeDuplicateGroup = { groupId ->
-                val group = albumsUiState.duplicateGroups.firstOrNull { it.id == groupId }
-                val keeperId = group?.recommendedKeeper?.id
-                val photoIdsToDelete = group?.photos.orEmpty()
-                    .filter { photo -> photo.id != keeperId && photo.hasMediaStoreIdentity() }
-                    .map { photo -> photo.id }
-                deletionSession = MediaDeletionStateMachine.start(photoIdsToDelete)
-            },
-            onRequestOriginalDeletion = { photoIds ->
-                deletionSession = MediaDeletionStateMachine.start(photoIds)
+            deletionOutcome = deletionOutcome,
+            onDeletionOutcomeConsumed = { deletionOutcome = null },
+            onRequestOriginalDeletion = { request ->
+                if (deletionSession is MediaDeletionSession.Idle) {
+                    deletionSession = MediaDeletionStateMachine.start(request)
+                } else {
+                    deletionOutcome = MediaDeletionOutcome.Failed(
+                        requestId = request.requestId,
+                        confirmedIds = emptyList(),
+                        failedIds = request.photoIds,
+                        reason = MediaDeletionFailureKind.RequestUnavailable,
+                    )
+                }
             },
             onPhotoAvailabilityChanged = albumsViewModel::onPhotoAvailabilityChanged,
             onMessageShown = albumsViewModel::onMessageShown,
@@ -262,6 +280,7 @@ private const val PHOTO_ACCESS_REQUEST_PREFERENCES = "photo-access-requests"
 internal fun AnimeKitNavigation(
     initialBackStack: List<AnimeKitRoute>,
     albumsUiState: AlbumsUiState = AlbumsUiState(),
+    duplicatesUiState: DuplicateImagesUiState = DuplicateImagesUiState(),
     destinationViewModelFactories: DestinationViewModelFactories? = null,
     onAddPhotos: () -> Unit = {},
     onRequestPhotoAccess: () -> Unit = {},
@@ -269,8 +288,10 @@ internal fun AnimeKitNavigation(
     onDismissAnalysisToolbar: () -> Unit = {},
     onAssignUnresolvedGroup: (String, Long, () -> Unit) -> Unit = { _, _, _ -> },
     onCreateCharacter: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
-    onMergeDuplicateGroup: (String) -> Unit = {},
-    onRequestOriginalDeletion: (List<String>) -> Unit = {},
+    onRequestDuplicateMerge: (String) -> Unit = {},
+    deletionOutcome: MediaDeletionOutcome? = null,
+    onDeletionOutcomeConsumed: () -> Unit = {},
+    onRequestOriginalDeletion: (MediaDeletionRequest) -> Unit = {},
     onPhotoAvailabilityChanged: (String, com.stratocanvas.animekit.core.domain.PhotoAvailability) -> Unit =
         { _, _ -> },
     onMessageShown: () -> Unit = {},
@@ -282,6 +303,7 @@ internal fun AnimeKitNavigation(
     val materialNavigationTransitions = rememberMaterialNavigationTransitions<NavKey>()
     val photoViewerFadeSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val currentAlbumsUiState = rememberUpdatedState(albumsUiState)
+    val currentDuplicatesUiState = rememberUpdatedState(duplicatesUiState)
     var organizationCompletionId by rememberSaveable { mutableLongStateOf(0L) }
 
     SharedTransitionLayout {
@@ -308,6 +330,7 @@ internal fun AnimeKitNavigation(
                     },
                     organizationCompletionId = organizationCompletionId,
                     albumsUiState = currentAlbumsUiState,
+                    duplicatesUiState = currentDuplicatesUiState,
                     destinationViewModelFactories = destinationViewModelFactories,
                     onAddPhotos = onAddPhotos,
                     onRequestPhotoAccess = onRequestPhotoAccess,
@@ -315,7 +338,9 @@ internal fun AnimeKitNavigation(
                     onDismissAnalysisToolbar = onDismissAnalysisToolbar,
                     onAssignUnresolvedGroup = onAssignUnresolvedGroup,
                     onCreateCharacter = onCreateCharacter,
-                    onMergeDuplicateGroup = onMergeDuplicateGroup,
+                    onRequestDuplicateMerge = onRequestDuplicateMerge,
+                    deletionOutcome = deletionOutcome,
+                    onDeletionOutcomeConsumed = onDeletionOutcomeConsumed,
                     onRequestOriginalDeletion = onRequestOriginalDeletion,
                     onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
                     onMessageShown = onMessageShown,
@@ -341,6 +366,7 @@ private fun animeKitEntry(
     onOrganizationCompleted: () -> Unit,
     organizationCompletionId: Long,
     albumsUiState: State<AlbumsUiState>,
+    duplicatesUiState: State<DuplicateImagesUiState>,
     destinationViewModelFactories: DestinationViewModelFactories?,
     onAddPhotos: () -> Unit,
     onRequestPhotoAccess: () -> Unit,
@@ -348,8 +374,10 @@ private fun animeKitEntry(
     onDismissAnalysisToolbar: () -> Unit,
     onAssignUnresolvedGroup: (String, Long, () -> Unit) -> Unit,
     onCreateCharacter: (String, String, () -> Unit) -> Unit,
-    onMergeDuplicateGroup: (String) -> Unit,
-    onRequestOriginalDeletion: (List<String>) -> Unit,
+    onRequestDuplicateMerge: (String) -> Unit,
+    deletionOutcome: MediaDeletionOutcome?,
+    onDeletionOutcomeConsumed: () -> Unit,
+    onRequestOriginalDeletion: (MediaDeletionRequest) -> Unit,
     onPhotoAvailabilityChanged: (String, com.stratocanvas.animekit.core.domain.PhotoAvailability) -> Unit,
     onMessageShown: () -> Unit,
     photoViewerFadeSpec: FiniteAnimationSpec<Float>,
@@ -469,15 +497,59 @@ private fun animeKitEntry(
     }
 
     DuplicateImagesRoute -> NavEntry(key) {
+        val duplicatesViewModel = destinationViewModelFactories?.let { factories ->
+            viewModel<DuplicateImagesViewModel>(factory = factories.duplicateImages())
+        }
+        val state = duplicatesViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+            ?: duplicatesUiState.value
+        LaunchedEffect(duplicatesViewModel) {
+            duplicatesViewModel?.effects?.collect { effect ->
+                when (effect) {
+                    is DuplicateImagesEffect.OpenComparison -> onNavigate(
+                        PhotoViewerRoute(
+                            source = PhotoViewerSource.Duplicate(
+                                groupId = effect.groupId,
+                                anchorPhotoIds = effect.anchorPhotoIds,
+                            ),
+                            initialItemId = effect.initialPhotoId,
+                        ),
+                    )
+                    is DuplicateImagesEffect.RequestDeletion ->
+                        onRequestOriginalDeletion(effect.request)
+                }
+            }
+        }
+        LaunchedEffect(deletionOutcome) {
+            val outcome = deletionOutcome ?: return@LaunchedEffect
+            if (duplicatesViewModel?.onDeletionOutcome(outcome) == true) {
+                onDeletionOutcomeConsumed()
+            }
+        }
         DuplicateImagesScreen(
-            groups = albumsUiState.value.duplicateGroups,
+            uiState = state,
             onNavigateBack = onBack,
-            onMergeGroup = onMergeDuplicateGroup,
+            onRefresh = { duplicatesViewModel?.refresh() },
+            onOpenPhoto = { groupId, photoId ->
+                duplicatesViewModel?.openPhoto(groupId, photoId)
+            },
+            onRequestMerge = { groupId ->
+                if (duplicatesViewModel != null) {
+                    duplicatesViewModel.requestRecommendedMerge(groupId)
+                } else {
+                    onRequestDuplicateMerge(groupId)
+                }
+            },
+            onConfirmDeletion = { duplicatesViewModel?.confirmDeletion() },
+            onDismissConfirmation = { duplicatesViewModel?.dismissConfirmation() },
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+            onNoticeShown = { duplicatesViewModel?.onNoticeShown() },
         )
     }
 
     is CharacterDetailRoute -> containerTransformEntry(key) {
+        var deletionRequestId by rememberSaveable(key.characterId) {
+            mutableStateOf<String?>(null)
+        }
         val detailViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<CharacterDetailViewModel>(factory = factories.characterDetail(key.characterId))
         }
@@ -501,7 +573,16 @@ private fun animeKitEntry(
                 )
             },
             onRemoveFromAlbum = { headIds -> detailViewModel?.removeFromAlbum(headIds) },
-            onDeleteOriginal = onRequestOriginalDeletion,
+            onDeleteOriginal = { photoIds ->
+                val requestId = java.util.UUID.randomUUID().toString()
+                deletionRequestId = requestId
+                onRequestOriginalDeletion(
+                    MediaDeletionRequest(
+                        requestId = requestId,
+                        photoIds = photoIds,
+                    ),
+                )
+            },
             onOpenPhoto = { photoId ->
                 onNavigate(
                     PhotoViewerRoute(
@@ -514,6 +595,13 @@ private fun animeKitEntry(
             onNoticeShown = { detailViewModel?.onNoticeShown() },
             organizationCompletionId = organizationCompletionId,
         )
+        LaunchedEffect(deletionOutcome, deletionRequestId) {
+            val outcome = deletionOutcome ?: return@LaunchedEffect
+            if (outcome.requestId == deletionRequestId) {
+                deletionRequestId = null
+                onDeletionOutcomeConsumed()
+            }
+        }
     }
 
     SettingsRoute -> bottomSheetEntry(key) {
@@ -651,8 +739,14 @@ private fun animeKitEntry(
                         assignmentRoute(effect.headIds, effect.source),
                     )
                     is PhotoViewerEffect.RequestOriginalDeletion ->
-                        onRequestOriginalDeletion(effect.photoIds)
+                        onRequestOriginalDeletion(effect.request)
                 }
+            }
+        }
+        LaunchedEffect(deletionOutcome) {
+            val outcome = deletionOutcome ?: return@LaunchedEffect
+            if (viewerViewModel?.onDeletionOutcome(outcome) == true) {
+                onDeletionOutcomeConsumed()
             }
         }
         PhotoViewerScreen(
@@ -677,10 +771,16 @@ private fun animeKitEntry(
                 } else {
                     val item = state.snapshot?.items?.firstOrNull { item -> item.id == itemId }
                     if (item?.canDeleteOriginal == true) {
-                        onRequestOriginalDeletion(listOf(item.photo.id))
+                        onRequestOriginalDeletion(
+                            MediaDeletionRequest(
+                                requestId = java.util.UUID.randomUUID().toString(),
+                                photoIds = listOf(item.photo.id),
+                            ),
+                        )
                     }
                 }
             },
+            onKeepCurrent = { itemId -> viewerViewModel?.keepCurrent(itemId) },
             onDecodeFailed = { viewerViewModel?.onDecodeFailed() },
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
             onNoticeShown = { viewerViewModel?.onNoticeShown() },
@@ -769,6 +869,7 @@ private fun assignmentRoute(
     purpose = when (source) {
         is PhotoViewerSourceKey.Character -> CharacterAssignmentPurpose.Reassign
         is PhotoViewerSourceKey.Unresolved -> CharacterAssignmentPurpose.AddUnresolved
+        is PhotoViewerSourceKey.Duplicate -> CharacterAssignmentPurpose.Reassign
     },
     sourceGroupId = (source as? PhotoViewerSourceKey.Unresolved)?.sourceGroupId,
 )
@@ -780,6 +881,14 @@ private fun fallbackViewerUiState(
     val snapshot = when (val source = route.source) {
         is PhotoViewerSource.Character -> characterFallbackSnapshot(source, albumsUiState)
         is PhotoViewerSource.Unresolved -> unresolvedFallbackSnapshot(source, albumsUiState)
+        is PhotoViewerSource.Duplicate -> PhotoViewerSnapshot(
+            source = source.toDomain(),
+            title = "",
+            items = emptyList(),
+            registeredCharacterCount = albumsUiState.overview.characters.size,
+            analysisIsActive = albumsUiState.analysisRun?.isActive == true,
+            mode = com.stratocanvas.animekit.core.domain.PhotoViewerMode.DuplicateComparison,
+        )
     }
     return PhotoViewerUiState(snapshot = snapshot, isLoading = false)
 }
@@ -899,16 +1008,20 @@ private val MediaDeletionSessionSaver = listSaver<MediaDeletionSession, Any>(
             MediaDeletionSession.Idle -> listOf("idle")
             is MediaDeletionSession.AwaitingApproval -> listOf(
                 "awaiting",
+                session.requestId,
                 ArrayList(session.currentBatchIds),
                 ArrayList(session.remainingIds),
                 ArrayList(session.confirmedIds),
             )
             is MediaDeletionSession.Reconciling -> listOf(
                 "reconciling",
+                session.requestId,
                 ArrayList(session.confirmedIds),
+                ArrayList(session.remainingIds),
             )
             is MediaDeletionSession.Failed -> listOf(
                 "failed",
+                session.requestId,
                 ArrayList(session.failedIds),
                 ArrayList(session.confirmedIds),
                 session.reason.name,
@@ -918,15 +1031,21 @@ private val MediaDeletionSessionSaver = listSaver<MediaDeletionSession, Any>(
     restore = { values ->
         when (values[0] as String) {
             "awaiting" -> MediaDeletionSession.AwaitingApproval(
-                currentBatchIds = values[1] as List<String>,
-                remainingIds = values[2] as List<String>,
-                confirmedIds = values[3] as List<String>,
+                requestId = values[1] as String,
+                currentBatchIds = values[2] as List<String>,
+                remainingIds = values[3] as List<String>,
+                confirmedIds = values[4] as List<String>,
             )
-            "reconciling" -> MediaDeletionSession.Reconciling(values[1] as List<String>)
-            "failed" -> MediaDeletionSession.Failed(
-                failedIds = values[1] as List<String>,
+            "reconciling" -> MediaDeletionSession.Reconciling(
+                requestId = values[1] as String,
                 confirmedIds = values[2] as List<String>,
-                reason = MediaDeletionFailureReason.valueOf(values[3] as String),
+                remainingIds = values.getOrNull(3) as? List<String> ?: emptyList(),
+            )
+            "failed" -> MediaDeletionSession.Failed(
+                requestId = values[1] as String,
+                failedIds = values[2] as List<String>,
+                confirmedIds = values[3] as List<String>,
+                reason = MediaDeletionFailureReason.valueOf(values[4] as String),
             )
             else -> MediaDeletionSession.Idle
         }

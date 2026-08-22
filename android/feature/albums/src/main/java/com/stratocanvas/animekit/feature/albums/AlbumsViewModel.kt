@@ -11,7 +11,6 @@ import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.AnalysisStatus
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
-import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.PhotoAccessRequestState
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -37,7 +36,6 @@ import kotlinx.coroutines.launch
 data class AlbumsUiState(
     val overview: AlbumsOverview = AlbumsOverview.Empty,
     val unresolvedGroups: List<UnresolvedGroupSummary> = emptyList(),
-    val duplicateGroups: List<DuplicateGroupSummary> = emptyList(),
     val mediaStatus: MediaLibraryStatus = MediaLibraryStatus.InitialSyncing,
     val permission: PhotoLibraryAccess = PhotoLibraryAccess.Denied,
     val analysisRun: AnalysisRun? = null,
@@ -98,9 +96,8 @@ class AlbumsViewModel(
     private val albumContentState = combine(
         albumsRepository.albumsOverview.onStart { emit(AlbumsOverview.Empty) },
         albumsRepository.unresolvedGroups.onStart { emit(emptyList()) },
-        albumsRepository.duplicateGroups.onStart { emit(emptyList()) },
-    ) { overview, unresolvedGroups, duplicateGroups ->
-        AlbumContentState(overview, unresolvedGroups, duplicateGroups)
+    ) { overview, unresolvedGroups ->
+        AlbumContentState(overview, unresolvedGroups)
     }
     private val libraryState = combine(
         albumContentState,
@@ -108,7 +105,12 @@ class AlbumsViewModel(
         permission,
         photoRepository.photos.onStart { emit(emptyList()) },
     ) { content, mediaStatus, currentPermission, photos ->
-        LibraryState(content, mediaStatus, currentPermission, photos)
+        LibraryState(
+            content = content,
+            mediaStatus = mediaStatus,
+            permission = currentPermission,
+            photos = photos,
+        )
     }
     private val analysisState = combine(
         analysisStatus,
@@ -133,7 +135,6 @@ class AlbumsViewModel(
         AlbumsUiState(
             overview = library.content.overview,
             unresolvedGroups = library.content.unresolvedGroups,
-            duplicateGroups = library.content.duplicateGroups,
             mediaStatus = library.mediaStatus,
             permission = library.permission,
             analysisRun = analysis.run,
@@ -315,7 +316,6 @@ class AlbumsViewModel(
     private data class AlbumContentState(
         val overview: AlbumsOverview,
         val unresolvedGroups: List<UnresolvedGroupSummary>,
-        val duplicateGroups: List<DuplicateGroupSummary>,
     )
 
     private data class LibraryState(

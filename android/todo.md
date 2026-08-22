@@ -24,7 +24,7 @@
 - [x] API 수준별 사진 권한, 선택 접근, Photo Picker, MediaStore cursor와 ContentObserver를 구현한다.
 - [x] Coil 기반 thumbnail 로딩과 원본 URI 유실·권한 취소 처리를 추가한다.
 - [x] 기존 Gallery 전용 저장 모델과 MediaStore 경로 제외 필터를 제거한다.
-- [x] [`phase2-follow-up.md`](phase2-follow-up.md)의 결함을 수정하고 회귀 테스트를 추가한다.
+- [x] Phase 2 후속 결함을 수정하고 회귀 테스트를 추가한다.
 - [x] 종료 조건: 전체·부분·거부·Picker-only 상태에서 재시작 후 동일한 라이브러리 상태가 복원된다.
 
 ### Phase 3 — ML 및 알고리즘 포팅
@@ -71,9 +71,9 @@
 
 ### Phase 8 — 중복 사진
 
-- [ ] PDQ 스캔, group 생성, 해상도·날짜·ID 기반 keeper 추천과 확인 삭제를 구현한다.
-- [ ] 각 원본 `PhotoAsset`이 중복 후보에 한 번만 포함됨을 보장한다.
-- [ ] 종료 조건: golden duplicate set의 group과 keeper가 iOS와 일치한다.
+- [x] PDQ 스캔, group 생성, 해상도·날짜·ID 기반 keeper 추천과 확인 삭제를 구현한다.
+- [x] 각 원본 `PhotoAsset`이 중복 후보에 한 번만 포함됨을 보장한다.
+- [x] 종료 조건: golden duplicate set의 group과 keeper가 iOS와 일치한다.
 
 ### Phase 9 — 가져오기·내보내기·초기화
 

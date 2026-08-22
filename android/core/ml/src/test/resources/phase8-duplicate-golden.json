@@ -1,0 +1,60 @@
+{
+  "thresholds": {
+    "maximumHammingDistance": 31,
+    "minimumQuality": 50,
+    "groupingVersion": "pdq-q50-d31-complete-link-v1"
+  },
+  "cases": [
+    {
+      "name": "inclusive-distance-quality-and-complete-link",
+      "hashes": [
+        { "id": "a-base", "bits": 0, "quality": 100 },
+        { "id": "b-duplicate", "bits": 0, "quality": 100 },
+        { "id": "c-distance-31", "bits": 31, "quality": 100 },
+        { "id": "d-distance-32", "bits": 32, "quality": 100 },
+        { "id": "e-low-quality", "bits": 0, "quality": 49 }
+      ],
+      "expectedGroupIds": ["a-base|b-duplicate|c-distance-31"],
+      "expectedMembers": [["a-base", "b-duplicate", "c-distance-31"]],
+      "expectedMatchPercentages": [88]
+    },
+    {
+      "name": "complete-link-rejects-non-transitive-pair",
+      "hashes": [
+        { "id": "a", "bits": 0, "quality": 100 },
+        { "id": "b", "bits": 31, "quality": 100 },
+        { "id": "c", "bits": 62, "quality": 100 }
+      ],
+      "expectedMembers": [["a", "b"]]
+    },
+    {
+      "name": "groups-sorted-by-size-then-id",
+      "hashes": [
+        { "id": "z1", "bits": 0, "quality": 100 },
+        { "id": "z2", "bits": 0, "quality": 100 },
+        { "id": "a1", "bits": 64, "quality": 100 },
+        { "id": "a2", "bits": 64, "quality": 100 }
+      ],
+      "expectedGroupIds": ["a1|a2", "z1|z2"]
+    },
+    {
+      "name": "keeper-resolution-then-oldest-known-then-id",
+      "assets": [
+        { "id": "low", "width": 100, "height": 100, "creationTimeMillis": 1 },
+        { "id": "newer", "width": 200, "height": 200, "creationTimeMillis": 200 },
+        { "id": "older-b", "width": 200, "height": 200, "creationTimeMillis": 100 },
+        { "id": "older-a", "width": 200, "height": 200, "creationTimeMillis": 100 },
+        { "id": "unknown", "width": 200, "height": 200, "creationTimeMillis": null }
+      ],
+      "expectedKeeper": "older-a"
+    },
+    {
+      "name": "keeper-ignores-date-added-and-prefers-known-creation-time",
+      "assets": [
+        { "id": "added-old-created-new", "width": 200, "height": 200, "creationTimeMillis": 500 },
+        { "id": "added-new-created-old", "width": 200, "height": 200, "creationTimeMillis": 100 }
+      ],
+      "expectedKeeper": "added-new-created-old"
+    }
+  ]
+}

@@ -10,10 +10,13 @@ import com.stratocanvas.animekit.core.domain.CharacterOrganization
 import com.stratocanvas.animekit.core.domain.CharacterRanking
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.HeadBounds
+import com.stratocanvas.animekit.core.domain.MediaDeletionFailureKind
+import com.stratocanvas.animekit.core.domain.MediaDeletionOutcome
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoViewerAnnotationHead
 import com.stratocanvas.animekit.core.domain.PhotoViewerItem
+import com.stratocanvas.animekit.core.domain.PhotoViewerMode
 import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
 import com.stratocanvas.animekit.core.domain.PhotoViewerRepository
 import com.stratocanvas.animekit.core.domain.PhotoViewerSnapshot
@@ -34,6 +37,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -182,10 +186,51 @@ class PhotoViewerViewModelTest {
         viewModel.deleteOriginal("photo-1")
         advanceUntilIdle()
 
-        assertEquals(
-            PhotoViewerEffect.RequestOriginalDeletion(listOf("photo-1")),
-            effects.single(),
+        val deletion = effects.single() as PhotoViewerEffect.RequestOriginalDeletion
+        assertEquals(listOf("photo-1"), deletion.request.photoIds)
+        assertTrue(deletion.request.requestId.isNotBlank())
+    }
+
+    @Test
+    fun keepCurrentDeletesTheOtherDuplicatePhotos() = runTest(dispatcher) {
+        val viewModel = viewModel(
+            source = PhotoViewerSourceKey.Duplicate("group-1", listOf("photo-1", "photo-2")),
+            snapshot = duplicateSnapshot(),
         )
+        val effects = mutableListOf<PhotoViewerEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effect -> effects += effect }
+        }
+        collect(viewModel)
+        advanceUntilIdle()
+
+        viewModel.keepCurrent("photo-2")
+        advanceUntilIdle()
+
+        val deletion = effects.single() as PhotoViewerEffect.RequestOriginalDeletion
+        assertEquals(listOf("photo-1"), deletion.request.photoIds)
+        assertTrue(viewModel.uiState.value.isBusy)
+
+        assertFalse(
+            viewModel.onDeletionOutcome(MediaDeletionOutcome.Cancelled("another-request")),
+        )
+        assertTrue(viewModel.uiState.value.isBusy)
+
+        assertTrue(
+            viewModel.onDeletionOutcome(
+                MediaDeletionOutcome.Failed(
+                    requestId = deletion.request.requestId,
+                    confirmedIds = emptyList(),
+                    failedIds = deletion.request.photoIds,
+                    reason = MediaDeletionFailureKind.LauncherException,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isBusy)
+        val notice = viewModel.uiState.value.notice as PhotoViewerNotice.Failed
+        assertEquals(PhotoViewerFailureKind.Deletion, notice.kind)
     }
 
     private fun TestScope.collect(viewModel: PhotoViewerViewModel) {
@@ -340,6 +385,40 @@ private fun unresolvedSnapshot(actionHeadIds: List<String>) = PhotoViewerSnapsho
     ),
     registeredCharacterCount = 1,
     analysisIsActive = false,
+)
+
+private fun duplicateSnapshot() = PhotoViewerSnapshot(
+    source = PhotoViewerSourceKey.Duplicate("group-1", listOf("photo-1", "photo-2")),
+    title = "중복됨",
+    items = listOf(
+        PhotoViewerItem(
+            id = "photo-1",
+            photo = photo("photo-1"),
+            title = "100 × 100",
+            subtitle = "JPG",
+            actionHeadIds = emptyList(),
+            annotationHeads = emptyList(),
+            highlightedCharacterId = null,
+            canDeleteOriginal = false,
+            canKeepAsDuplicateKeeper = true,
+            removeAction = null,
+        ),
+        PhotoViewerItem(
+            id = "photo-2",
+            photo = photo("photo-2"),
+            title = "100 × 100",
+            subtitle = "JPG",
+            actionHeadIds = emptyList(),
+            annotationHeads = emptyList(),
+            highlightedCharacterId = null,
+            canDeleteOriginal = false,
+            canKeepAsDuplicateKeeper = true,
+            removeAction = null,
+        ),
+    ),
+    registeredCharacterCount = 0,
+    analysisIsActive = false,
+    mode = PhotoViewerMode.DuplicateComparison,
 )
 
 private fun annotation(

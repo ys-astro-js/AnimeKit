@@ -20,8 +20,9 @@ internal data class PhotoAssetEntity(
     var width: Int? = null,
     var height: Int? = null,
     var sizeBytes: Long? = null,
-    @Index var dateAddedMillis: Long = 0,
+    @Index     var dateAddedMillis: Long = 0,
     var dateModifiedMillis: Long? = null,
+    var creationTimeMillis: Long? = null,
     var processingStateRaw: String = "",
     @Index var availabilityRaw: String = "",
     var lastAnalysisRevision: String? = null,
@@ -79,6 +80,8 @@ internal data class DuplicateHashEntity(
     @Unique var assetIdentifier: String = "",
     var pdqHash: ByteArray? = null,
     var quality: Int = 0,
+    var hashPipelineVersion: String? = null,
+    var sourceModifiedMillis: Long? = null,
 )
 
 @Entity
@@ -88,6 +91,18 @@ internal data class DuplicateGroupEntity(
     @Index var groupIdentifier: String = "",
     @Index var assetIdentifier: String = "",
     var isRecommendedKeeper: Boolean = false,
+    var groupingVersion: String? = null,
+    var minimumSimilarity: Float = 0f,
+    var groupPosition: Int = 0,
+    var assetPosition: Int = 0,
+)
+
+@Entity
+internal data class DuplicateScanStateEntity(
+    @Id var objectBoxId: Long = 0,
+    var stateRaw: String = "Idle",
+    var completed: Int = 0,
+    var total: Int = 0,
 )
 
 @Entity

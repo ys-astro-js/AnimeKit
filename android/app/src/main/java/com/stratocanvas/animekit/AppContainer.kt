@@ -9,10 +9,14 @@ import androidx.work.WorkerFactory
 import com.stratocanvas.animekit.core.analysis.AnalysisCoordinator
 import com.stratocanvas.animekit.core.analysis.AndroidAnalysisImageDecoder
 import com.stratocanvas.animekit.core.analysis.CharacterOrganizationService
+import com.stratocanvas.animekit.core.analysis.DuplicateScanCoordinator
+import com.stratocanvas.animekit.core.analysis.DuplicateScanProcessor
 import com.stratocanvas.animekit.core.analysis.PhotoAnalysisProcessor
 import com.stratocanvas.animekit.core.analysis.WorkManagerAnalysisCoordinator
+import com.stratocanvas.animekit.core.analysis.WorkManagerDuplicateScanCoordinator
 import com.stratocanvas.animekit.core.database.AnimeKitStoreFactory
 import com.stratocanvas.animekit.core.domain.AnimeKitDataRepository
+import com.stratocanvas.animekit.core.domain.DuplicateScanContract
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.media.AndroidMediaSourceRepository
 import com.stratocanvas.animekit.core.media.MediaLibraryCoordinator
@@ -22,6 +26,7 @@ import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import com.stratocanvas.animekit.navigation.AlbumsRoute
 import com.stratocanvas.animekit.navigation.AnimeKitRoute
 import com.stratocanvas.animekit.feature.albums.CharacterDetailViewModel
+import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesViewModel
 import com.stratocanvas.animekit.feature.review.AssignmentViewModel
 import com.stratocanvas.animekit.feature.review.ReviewViewModel
 import com.stratocanvas.animekit.feature.viewer.PhotoViewerViewModel
@@ -34,6 +39,8 @@ interface DestinationViewModelFactories {
     fun assignment(headIds: Set<String>): ViewModelProvider.Factory
 
     fun photoViewer(source: PhotoViewerSourceKey): ViewModelProvider.Factory
+
+    fun duplicateImages(): ViewModelProvider.Factory
 }
 
 interface AppContainer {
@@ -43,6 +50,7 @@ interface AppContainer {
     val mediaLibraryCoordinator: MediaLibraryCoordinator
     val inferenceEngine: InferenceEngine
     val analysisCoordinator: AnalysisCoordinator
+    val duplicateScanCoordinator: DuplicateScanCoordinator
     val characterOrganizationService: CharacterOrganizationService
     val destinationViewModelFactories: DestinationViewModelFactories
     val workerFactory: WorkerFactory
@@ -68,8 +76,23 @@ class DefaultAppContainer(context: Context) : AppContainer {
             imageDecoder = AndroidAnalysisImageDecoder(context.contentResolver),
         )
     }
+    private val duplicateScanProcessor: DuplicateScanProcessor by lazy {
+        DuplicateScanProcessor(
+            repository = repository,
+            imageDecoder = AndroidAnalysisImageDecoder(
+                contentResolver = context.contentResolver,
+                maxImageSidePixels = DuplicateScanContract.MAX_IMAGE_SIDE_PIXELS,
+            ),
+        )
+    }
     override val analysisCoordinator: AnalysisCoordinator by lazy {
         WorkManagerAnalysisCoordinator(
+            WorkManager.getInstance(context.applicationContext),
+            repository,
+        )
+    }
+    override val duplicateScanCoordinator: DuplicateScanCoordinator by lazy {
+        WorkManagerDuplicateScanCoordinator(
             WorkManager.getInstance(context.applicationContext),
             repository,
         )
@@ -124,10 +147,21 @@ class DefaultAppContainer(context: Context) : AppContainer {
                         )
                     }
                 }
+
+            override fun duplicateImages(): ViewModelProvider.Factory =
+                viewModelFactory {
+                    initializer {
+                        DuplicateImagesViewModel(
+                            albumsRepository = repository,
+                            scanCoordinator = duplicateScanCoordinator,
+                        )
+                    }
+                }
         }
     override val workerFactory: WorkerFactory = AnimeKitWorkerFactory(
         repository = repository,
         processor = { analysisProcessor },
+        duplicateScanProcessor = { duplicateScanProcessor },
         mediaLibraryCoordinator = mediaLibraryCoordinator,
         analysisCoordinator = { analysisCoordinator },
     )

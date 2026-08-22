@@ -84,7 +84,7 @@ class MediaLibraryCoordinatorTest {
     }
 
     @Test
-    fun fullAccessEstablishesBaselineAndHandlesSameTimestampWithoutDuplicates() = runBlocking {
+    fun fullAccessKeepsBaselineAndHandlesSameTimestampWithoutDuplicates() = runBlocking {
         val repository = FakeAnimeKitRepository()
         val source = FakeMediaSourceRepository(
             access = PhotoLibraryAccess.Full,
@@ -103,7 +103,7 @@ class MediaLibraryCoordinatorTest {
 
         assertEquals(listOf("new"), repository.snapshot().photos.map(PhotoAsset::id))
         assertEquals(
-            setOf("existing", "new"),
+            setOf("existing"),
             repository.snapshot().syncCursor?.processedIdsAtTimestamp,
         )
     }
@@ -211,6 +211,36 @@ class MediaLibraryCoordinatorTest {
 
         assertEquals(1, repository.snapshot().photos.size)
         assertEquals(pickerUri, repository.snapshot().photos.single().contentUri)
+    }
+
+    @Test
+    fun fullAccessRefreshRecoversExistingLocalPickerMediaStoreIdentity() = runBlocking {
+        val repository = FakeAnimeKitRepository()
+        repository.initializeSyncCursor(SyncCursor(10_000, emptySet()))
+        val mediaPhoto = mediaPhoto("existing-local", 1_000)
+        val pickerUri = localPickerUri("existing-local")
+        val pickerPhoto = PickerAssetResolver.resolve(
+            contentUri = pickerUri,
+            metadata = PickerMetadata(displayName = "existing-local.jpg"),
+            fallbackMimeType = "image/jpeg",
+            nowMillis = 10_000,
+        )
+        repository.upsertPhotos(listOf(pickerPhoto))
+        val dataPath = "/storage/emulated/0/DCIM/existing-local.jpg"
+        val source = FakeMediaSourceRepository(
+            access = PhotoLibraryAccess.Full,
+            media = mutableListOf(mediaPhoto),
+        )
+        source.mediaDataPaths[mediaPhoto.id] = dataPath
+        source.pickerMetadata[pickerUri] = PickerMetadata(dataPath = dataPath)
+
+        MediaLibraryCoordinator(repository, source, clock).refresh()
+
+        val recovered = repository.snapshot().photos.single()
+        assertEquals(pickerPhoto.id, recovered.id)
+        assertEquals(pickerUri, recovered.contentUri)
+        assertEquals(mediaPhoto.mediaStoreVolume, recovered.mediaStoreVolume)
+        assertEquals(mediaPhoto.mediaStoreId, recovered.mediaStoreId)
     }
 
     @Test

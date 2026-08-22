@@ -23,6 +23,9 @@ internal data class PickerMetadata(
 )
 
 internal object PickerAssetResolver {
+    fun isLocalPickerUri(contentUri: String): Boolean =
+        pickerProviderAuthority(contentUri) == LOCAL_PROVIDER_AUTHORITY
+
     fun resolve(
         contentUri: String,
         metadata: PickerMetadata,
@@ -31,7 +34,7 @@ internal object PickerAssetResolver {
         directIdentity: MediaStoreIdentity? = null,
         findLocalMediaStoreIdentity: (dataPath: String) -> MediaStoreIdentity? = { null },
     ): PhotoAsset {
-        val localIdentity = if (pickerProviderAuthority(contentUri) == LOCAL_PROVIDER_AUTHORITY) {
+        val localIdentity = if (isLocalPickerUri(contentUri)) {
             metadata.dataPath?.let(findLocalMediaStoreIdentity)
         } else {
             null
@@ -48,8 +51,9 @@ internal object PickerAssetResolver {
             width = metadata.width,
             height = metadata.height,
             sizeBytes = metadata.sizeBytes,
-            dateAddedMillis = metadata.dateTakenMillis ?: nowMillis,
+            dateAddedMillis = metadata.dateTakenMillis?.takeIf { taken -> taken > 0 } ?: nowMillis,
             dateModifiedMillis = null,
+            creationTimeMillis = metadata.dateTakenMillis?.takeIf { taken -> taken > 0 },
         )
     }
 

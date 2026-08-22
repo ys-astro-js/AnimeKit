@@ -6,12 +6,16 @@ import com.stratocanvas.animekit.core.analysis.AnalysisCoordinator
 import com.stratocanvas.animekit.core.domain.CharacterHeadState
 import com.stratocanvas.animekit.core.domain.CharacterMutationResult
 import com.stratocanvas.animekit.core.domain.CharacterOrganization
+import com.stratocanvas.animekit.core.domain.MediaDeletionOutcome
+import com.stratocanvas.animekit.core.domain.MediaDeletionRequest
 import com.stratocanvas.animekit.core.domain.PhotoViewerItem
+import com.stratocanvas.animekit.core.domain.PhotoViewerMode
 import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
 import com.stratocanvas.animekit.core.domain.PhotoViewerRepository
 import com.stratocanvas.animekit.core.domain.PhotoViewerSnapshot
 import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +33,8 @@ class PhotoViewerViewModel(
     private val organizationService: CharacterOrganization,
     private val analysisCoordinator: AnalysisCoordinator,
 ) : ViewModel() {
-    private val isBusy = MutableStateFlow(false)
+    private val mutationInProgress = MutableStateFlow(false)
+    private val activeDeletionRequest = MutableStateFlow<MediaDeletionRequest?>(null)
     private val notice = MutableStateFlow<PhotoViewerNotice?>(null)
     private val effectsFlow = MutableSharedFlow<PhotoViewerEffect>(extraBufferCapacity = 1)
     private var noticeId = 0L
@@ -38,13 +43,14 @@ class PhotoViewerViewModel(
 
     val uiState: StateFlow<PhotoViewerUiState> = combine(
         repository.observe(source),
-        isBusy,
+        mutationInProgress,
+        activeDeletionRequest,
         notice,
-    ) { snapshot, busy, currentNotice ->
+    ) { snapshot, isMutating, deletionRequest, currentNotice ->
         PhotoViewerUiState(
             snapshot = snapshot,
             isLoading = false,
-            isBusy = busy,
+            isBusy = isMutating || deletionRequest != null,
             notice = currentNotice,
         )
     }.stateIn(
@@ -61,11 +67,12 @@ class PhotoViewerViewModel(
 
     fun remove(itemId: String) {
         val item = item(itemId) ?: return
-        if (isBusy.value) return
+        if (item.removeAction == null || uiState.value.isBusy) return
         mutate {
             when (item.removeAction) {
                 PhotoViewerRemoveAction.RemoveFromAlbum -> removeFromAlbum(item)
                 PhotoViewerRemoveAction.RemoveFromReview -> removeFromReview(item)
+                null -> null
             }
         }
     }
@@ -73,7 +80,7 @@ class PhotoViewerViewModel(
     fun reanalyze(itemId: String) {
         val item = item(itemId) ?: return
         val snapshot = uiState.value.snapshot ?: return
-        if (snapshot.analysisIsActive || isBusy.value) return
+        if (snapshot.analysisIsActive || uiState.value.isBusy) return
         mutate {
             when (val result = analysisCoordinator.requestReanalysis(item.photo.id)) {
                 is ReanalysisRequestResult.Enqueued -> {
@@ -101,8 +108,43 @@ class PhotoViewerViewModel(
 
     fun deleteOriginal(itemId: String) {
         val item = item(itemId) ?: return
-        if (!item.canDeleteOriginal) return
-        effectsFlow.tryEmit(PhotoViewerEffect.RequestOriginalDeletion(listOf(item.photo.id)))
+        if (!item.canDeleteOriginal || uiState.value.isBusy) return
+        requestDeletion(
+            MediaDeletionRequest(UUID.randomUUID().toString(), listOf(item.photo.id)),
+        )
+    }
+
+    fun keepCurrent(itemId: String) {
+        val snapshot = uiState.value.snapshot ?: return
+        if (snapshot.mode != PhotoViewerMode.DuplicateComparison) return
+        val item = item(itemId) ?: return
+        if (!item.canKeepAsDuplicateKeeper || uiState.value.isBusy) return
+        val photoIds = snapshot.items.map { current -> current.photo.id }
+            .filter { photoId -> photoId != item.photo.id }
+        if (photoIds.isEmpty()) return
+        requestDeletion(MediaDeletionRequest(UUID.randomUUID().toString(), photoIds))
+    }
+
+    fun onDeletionOutcome(outcome: MediaDeletionOutcome): Boolean {
+        val active = activeDeletionRequest.value ?: return false
+        if (active.requestId != outcome.requestId) return false
+        activeDeletionRequest.value = null
+        notice.value = when (outcome) {
+            is MediaDeletionOutcome.Failed -> PhotoViewerNotice.Failed(
+                id = nextNoticeId(),
+                kind = PhotoViewerFailureKind.Deletion,
+                message = null,
+            )
+            is MediaDeletionOutcome.PartialSuccess -> PhotoViewerNotice.Failed(
+                id = nextNoticeId(),
+                kind = PhotoViewerFailureKind.PartialDeletion,
+                message = null,
+            )
+            is MediaDeletionOutcome.Approved,
+            is MediaDeletionOutcome.Cancelled,
+            -> null
+        }
+        return true
     }
 
     fun onDecodeFailed() {
@@ -141,9 +183,17 @@ class PhotoViewerViewModel(
     private fun item(itemId: String): PhotoViewerItem? =
         uiState.value.snapshot?.items?.firstOrNull { item -> item.id == itemId }
 
+    private fun requestDeletion(request: MediaDeletionRequest) {
+        if (activeDeletionRequest.value != null) return
+        activeDeletionRequest.value = request
+        if (!effectsFlow.tryEmit(PhotoViewerEffect.RequestOriginalDeletion(request))) {
+            activeDeletionRequest.value = null
+        }
+    }
+
     private fun mutate(block: suspend () -> PhotoViewerNotice?) {
-        if (isBusy.value) return
-        isBusy.value = true
+        if (uiState.value.isBusy) return
+        mutationInProgress.value = true
         viewModelScope.launch {
             try {
                 notice.value = block()
@@ -156,7 +206,7 @@ class PhotoViewerViewModel(
                     message = error.message,
                 )
             } finally {
-                isBusy.value = false
+                mutationInProgress.value = false
             }
         }
     }
@@ -210,6 +260,8 @@ enum class PhotoViewerFailureKind {
     Decode,
     Reanalysis,
     Mutation,
+    Deletion,
+    PartialDeletion,
 }
 
 sealed interface PhotoViewerEffect {
@@ -220,5 +272,5 @@ sealed interface PhotoViewerEffect {
         val source: PhotoViewerSourceKey,
     ) : PhotoViewerEffect
 
-    data class RequestOriginalDeletion(val photoIds: List<String>) : PhotoViewerEffect
+    data class RequestOriginalDeletion(val request: MediaDeletionRequest) : PhotoViewerEffect
 }

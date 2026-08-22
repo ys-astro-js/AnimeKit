@@ -19,6 +19,7 @@ fun interface AnalysisImageDecoder {
 class AndroidAnalysisImageDecoder(
     private val contentResolver: ContentResolver,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val maxImageSidePixels: Int = DEFAULT_MAX_IMAGE_SIDE_PIXELS,
 ) : AnalysisImageDecoder {
     override suspend fun decode(contentUri: String): Bitmap = withContext(ioDispatcher) {
         val source = ImageDecoder.createSource(contentResolver, Uri.parse(contentUri))
@@ -27,8 +28,8 @@ class AndroidAnalysisImageDecoder(
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             decoder.setOnPartialImageListener { false }
             val longestSide = max(info.size.width, info.size.height)
-            if (longestSide > MAX_IMAGE_SIDE_PIXELS) {
-                val scale = MAX_IMAGE_SIDE_PIXELS.toFloat() / longestSide
+            if (longestSide > maxImageSidePixels) {
+                val scale = maxImageSidePixels.toFloat() / longestSide
                 decoder.setTargetSize(
                     (info.size.width * scale).roundToInt().coerceAtLeast(1),
                     (info.size.height * scale).roundToInt().coerceAtLeast(1),
@@ -52,6 +53,6 @@ class AndroidAnalysisImageDecoder(
     }
 
     private companion object {
-        const val MAX_IMAGE_SIDE_PIXELS = 2_048
+        const val DEFAULT_MAX_IMAGE_SIDE_PIXELS = 2_048
     }
 }

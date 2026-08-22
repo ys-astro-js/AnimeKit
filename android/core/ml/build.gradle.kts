@@ -158,6 +158,7 @@ dependencies {
     implementation(libs.onnxruntime.android.qnn)
 
     testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.serialization.json)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

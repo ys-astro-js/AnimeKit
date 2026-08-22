@@ -17,4 +17,9 @@
     <string name="viewer_mutation_failed">변경하지 못했습니다</string>
     <string name="viewer_original_unavailable">기기에 저장된 원본 이미지를 가져올 수 없습니다.</string>
     <string name="viewer_reanalysis_failed">사진 다시 분석 실패</string>
+    <string name="keep_this_photo">이 사진 유지</string>
+    <string name="keep_current_confirmation">현재 이미지만 유지하고 나머지 이미지는 삭제됩니다.</string>
+    <string name="merge_duplicates">병합</string>
+    <string name="viewer_deletion_failed">이미지를 삭제하지 못했습니다</string>
+    <string name="viewer_partial_deletion">일부 이미지만 삭제되었습니다</string>
 </resources>

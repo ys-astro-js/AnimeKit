@@ -1,5 +1,6 @@
 package com.stratocanvas.animekit.core.analysis
 
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
@@ -30,6 +31,15 @@ class AnalysisCoordinatorTest {
     fun reanalysisSerializesOnTheExistingUniqueAnalysisChain() {
         assertEquals("animekit.analysis.chain", ANALYSIS_CHAIN_NAME)
         assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, ANALYSIS_WORK_POLICY)
+    }
+
+    @Test
+    fun duplicateScanUsesTheAnalysisChainWithoutDeferrableConstraints() {
+        val request = duplicateScanWorkRequest()
+
+        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, DUPLICATE_SCAN_WORK_POLICY)
+        assertEquals(DuplicateScanWorker::class.java.name, request.workSpec.workerClassName)
+        assertEquals(Constraints.NONE, request.workSpec.constraints)
     }
 
     private fun run(

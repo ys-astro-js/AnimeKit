@@ -2,27 +2,45 @@
 
 package com.stratocanvas.animekit.feature.duplicates
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Badge
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
@@ -33,63 +51,196 @@ import com.stratocanvas.animekit.core.media.PhotoThumbnail
 
 @Composable
 fun DuplicateImagesScreen(
-    groups: List<DuplicateGroupSummary>,
+    uiState: DuplicateImagesUiState,
     onNavigateBack: () -> Unit,
-    onMergeGroup: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenPhoto: (String, String) -> Unit,
+    onRequestMerge: (String) -> Unit,
+    onConfirmDeletion: () -> Unit,
+    onDismissConfirmation: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
+    onNoticeShown: () -> Unit = {},
 ) {
-    AnimeKitScreen(
-        title = stringResource(R.string.duplicates_title),
-        testTag = "duplicates",
-        modifier = modifier,
-        topAppBarSize = AnimeKitTopAppBarSize.Large,
-        navigationAction = AnimeKitNavigationAction.Back,
-        onNavigateBack = onNavigateBack,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            items(groups, key = DuplicateGroupSummary::id) { group ->
-                DuplicateGroup(group, onMergeGroup, onPhotoAvailabilityChanged)
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scanFailedMessage = stringResource(R.string.duplicates_unavailable)
+    val staleGroupMessage = stringResource(R.string.duplicates_changed)
+    val deletionFailedMessage = stringResource(R.string.duplicates_merge_failed)
+    val partialDeletionMessage = stringResource(R.string.duplicates_partial_deletion)
+    LaunchedEffect(uiState.notice?.id) {
+        val notice = uiState.notice ?: return@LaunchedEffect
+        val message = when (notice) {
+            is DuplicateImagesNotice.ScanFailed -> scanFailedMessage
+            is DuplicateImagesNotice.StaleGroup -> staleGroupMessage
+            is DuplicateImagesNotice.DeletionFailed -> deletionFailedMessage
+            is DuplicateImagesNotice.PartialDeletion -> partialDeletionMessage
+        }
+        snackbarHostState.showSnackbar(message)
+        onNoticeShown()
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AnimeKitScreen(
+            title = stringResource(R.string.duplicates_title),
+            testTag = "duplicates",
+            topAppBarSize = AnimeKitTopAppBarSize.Large,
+            navigationAction = AnimeKitNavigationAction.Back,
+            onNavigateBack = onNavigateBack,
+        ) { padding ->
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                when {
+                    uiState.isInitialLoading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.testTag("duplicates-loading"))
+                        }
+                    }
+                    uiState.showError -> {
+                        DuplicateUnavailable(
+                            onRetry = onRefresh,
+                            enabled = uiState.activeDeletionRequest == null,
+                        )
+                    }
+                    uiState.showEmpty -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.duplicates_empty),
+                                modifier = Modifier.testTag("duplicates-empty"),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            items(uiState.groups, key = DuplicateGroupSummary::id) { group ->
+                                DuplicateGroupSection(
+                                    group = group,
+                                    mergeEnabled = group.canDeleteOriginals &&
+                                        group.recommendedKeeper != null &&
+                                        uiState.activeDeletionRequest == null,
+                                    onOpenPhoto = { photoId -> onOpenPhoto(group.id, photoId) },
+                                    onRequestMerge = { onRequestMerge(group.id) },
+                                    onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+                                )
+                            }
+                        }
+                    }
+                }
             }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    if (uiState.confirmation != null) {
+        AlertDialog(
+            onDismissRequest = onDismissConfirmation,
+            title = { Text(stringResource(R.string.merge_confirmation)) },
+            confirmButton = {
+                TextButton(
+                    onClick = onConfirmDeletion,
+                    modifier = Modifier.testTag("duplicate-merge-confirm"),
+                ) {
+                    Text(stringResource(R.string.merge_duplicates))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissConfirmation) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DuplicateUnavailable(
+    onRetry: () -> Unit,
+    enabled: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("duplicates-error"),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.duplicates_unavailable),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        TextButton(
+            onClick = onRetry,
+            enabled = enabled,
+            modifier = Modifier.testTag("duplicates-retry"),
+        ) {
+            Text(stringResource(R.string.retry))
         }
     }
 }
 
 @Composable
-private fun DuplicateGroup(
+private fun DuplicateGroupSection(
     group: DuplicateGroupSummary,
-    onMergeGroup: (String) -> Unit,
+    mergeEnabled: Boolean,
+    onOpenPhoto: (String) -> Unit,
+    onRequestMerge: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("duplicate-group-${group.id}"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = stringResource(R.string.duplicate_count, group.photos.size),
-            modifier = Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.titleMedium,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.duplicate_count, group.orderedPhotos.size),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.weight(1f))
+            OutlinedButton(
+                onClick = onRequestMerge,
+                enabled = mergeEnabled,
+                modifier = Modifier.testTag("duplicate-merge-${group.id}"),
+            ) {
+                Text(stringResource(R.string.merge_duplicates))
+            }
+        }
         HorizontalUncontainedCarousel(
-            state = rememberCarouselState { group.photos.size },
+            state = rememberCarouselState { group.orderedPhotos.size },
             itemWidth = 160.dp,
-            modifier = Modifier.fillMaxWidth().height(160.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp),
             itemSpacing = 8.dp,
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) { index ->
-            val photo = group.photos[index]
+            val photo = group.orderedPhotos[index]
+            val openLabel = stringResource(R.string.view_duplicate)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .maskClip(MaterialTheme.shapes.extraLarge),
+                    .maskClip(MaterialTheme.shapes.extraLarge)
+                    .clickable { onOpenPhoto(photo.id) }
+                    .semantics { contentDescription = openLabel }
+                    .testTag("duplicate-photo-${photo.id}"),
             ) {
                 PhotoThumbnail(
                     photo = photo,
@@ -98,25 +249,49 @@ private fun DuplicateGroup(
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (photo.id == group.recommendedKeeper?.id) {
-                    Badge(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(8.dp),
-                    ) {
-                        Text(stringResource(R.string.recommended_keeper))
-                    }
-                }
+                PhotoResolutionOverlay(
+                    width = photo.width,
+                    height = photo.height,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
-        FilledTonalButton(
-            onClick = { onMergeGroup(group.id) },
-            enabled = group.recommendedKeeper != null && group.photos.size >= 2,
+    }
+}
+
+@Composable
+private fun PhotoResolutionOverlay(
+    width: Int?,
+    height: Int?,
+    modifier: Modifier = Modifier,
+) {
+    if (width == null || height == null) return
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)),
+                ),
+            ),
+    ) {
+        Text(
+            text = stringResource(R.string.photo_resolution, width, height),
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        ) {
-            Text(stringResource(R.string.merge_duplicates))
-        }
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            color = Color.White,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.4f),
+                    offset = Offset(0f, 1f),
+                    blurRadius = 1f,
+                ),
+            ),
+        )
     }
 }

@@ -118,20 +118,35 @@ class MediaLibraryCoordinator(
             }
             try {
                 val access = mediaSource.currentAccess()
-                var cursor = repository.snapshot().syncCursor
+                val snapshot = repository.snapshot()
+                var cursor = snapshot.syncCursor
                 if (cursor == null) {
                     cursor = establishBaseline(access)
                 }
 
                 val visibleIds = when (access) {
                     PhotoLibraryAccess.Full -> {
-                        val discovered = mediaSource.queryMediaStore(MediaStoreQuery(access, cursor))
+                        val recoveredPickerPhotos = recoverLocalPickerMediaStoreIdentities(
+                            snapshot.photos,
+                        )
+                        if (recoveredPickerPhotos.isNotEmpty()) {
+                            repository.upsertPhotos(recoveredPickerPhotos)
+                        }
+                        val currentPhotos = if (recoveredPickerPhotos.isEmpty()) {
+                            snapshot.photos
+                        } else {
+                            repository.snapshot().photos
+                        }
+                        val discoveryCursor = cursor.stableDiscoveryCursor(currentPhotos)
+                        val knownPhotoIds = currentPhotos.mapTo(mutableSetOf(), PhotoAsset::id)
+                        val discovered = mediaSource
+                            .queryMediaStore(MediaStoreQuery(access, discoveryCursor))
+                            .filterNot { photo -> photo.id in knownPhotoIds }
                         val merged = mergeWithStoredPhotos(discovered)
                         if (merged.isNotEmpty()) {
-                            repository.upsertPhotosAndAdvanceCursor(
-                                photos = merged,
-                                cursor = cursor.advancedThrough(merged),
-                            )
+                            // DATE_ADDED rows can become visible out of order, so keep the
+                            // discovery floor stable instead of advancing past late rows.
+                            repository.upsertPhotos(merged)
                         }
                         mediaSource.queryMediaStore(MediaStoreQuery(access, null))
                             .mapTo(mutableSetOf(), PhotoAsset::id)
@@ -239,11 +254,30 @@ class MediaLibraryCoordinator(
     private suspend fun mergeWithStoredPhotos(photos: List<PhotoAsset>): List<PhotoAsset> =
         photos.map { mergeWithStoredPhoto(it) }
 
+    private suspend fun recoverLocalPickerMediaStoreIdentities(
+        photos: List<PhotoAsset>,
+    ): List<PhotoAsset> = buildList {
+        photos.forEach { photo ->
+            val needsIdentityRecovery =
+                photo.origin == PhotoOrigin.PhotoPicker &&
+                    photo.availability == PhotoAvailability.Available &&
+                    !photo.hasMediaStoreIdentity() &&
+                    PickerAssetResolver.isLocalPickerUri(photo.contentUri)
+            if (!needsIdentityRecovery) return@forEach
+
+            val resolved = mediaSource.resolvePickerUri(photo.contentUri)
+            if (resolved.hasMediaStoreIdentity()) {
+                add(mergeWithStoredPhoto(resolved))
+            }
+        }
+    }
+
     private suspend fun mergeWithStoredPhoto(photo: PhotoAsset): PhotoAsset {
         val mediaStoreVolume = photo.mediaStoreVolume
         val mediaStoreId = photo.mediaStoreId
         val stored = if (mediaStoreVolume != null && mediaStoreId != null) {
             repository.findByMediaStoreIdentity(mediaStoreVolume, mediaStoreId)
+                ?: repository.findByContentUri(photo.contentUri)
         } else {
             repository.findByContentUri(photo.contentUri)
         } ?: return photo
@@ -313,3 +347,29 @@ class MediaLibraryCoordinator(
 }
 
 private fun Long.floorToSecond(): Long = this - (this % 1_000L)
+
+private fun SyncCursor.stableDiscoveryCursor(storedPhotos: List<PhotoAsset>): SyncCursor {
+    val mediaStorePhotos = storedPhotos.filter { photo -> photo.origin == PhotoOrigin.MediaStore }
+    if (mediaStorePhotos.isEmpty()) return this
+
+    val earliestTrackedTimestamp = mediaStorePhotos.minOf(PhotoAsset::dateAddedMillis)
+    val trackedIdsAtCursor = mediaStorePhotos
+        .asSequence()
+        .filter { photo -> photo.dateAddedMillis == timestampMillis }
+        .map(PhotoAsset::id)
+        .toSet()
+    val legacyCursorAdvanced = earliestTrackedTimestamp < timestampMillis ||
+        processedIdsAtTimestamp.any { photoId -> photoId in trackedIdsAtCursor }
+    if (!legacyCursorAdvanced) return this
+
+    // Older installs advanced this cursor. Reconstruct a floor just before their first
+    // tracked batch so rows hidden while that batch was published can be recovered.
+    val recoveryTimestamp = minOf(timestampMillis, earliestTrackedTimestamp) -
+        LEGACY_CURSOR_RECOVERY_MILLIS
+    return SyncCursor(
+        timestampMillis = recoveryTimestamp.coerceAtLeast(0L),
+        processedIdsAtTimestamp = emptySet(),
+    )
+}
+
+private const val LEGACY_CURSOR_RECOVERY_MILLIS = 60_000L

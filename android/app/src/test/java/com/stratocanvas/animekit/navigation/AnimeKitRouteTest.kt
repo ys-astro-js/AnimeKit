@@ -43,6 +43,13 @@ class AnimeKitRouteTest {
                 ),
                 initialItemId = "head-1",
             ),
+            PhotoViewerRoute(
+                source = PhotoViewerSource.Duplicate(
+                    groupId = "group-47",
+                    anchorPhotoIds = listOf("photo-1", "photo-2"),
+                ),
+                initialItemId = "photo-2",
+            ),
         )
 
         val encoded = Json.encodeToString(routes)

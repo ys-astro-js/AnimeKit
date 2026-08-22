@@ -61,6 +61,7 @@ import com.stratocanvas.animekit.core.designsystem.animeKitSharedTransitionOverl
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoViewerItem
+import com.stratocanvas.animekit.core.domain.PhotoViewerMode
 import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
 import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import java.io.FileNotFoundException
@@ -77,6 +78,7 @@ fun PhotoViewerScreen(
     onRemove: (String) -> Unit,
     onReanalyze: (String) -> Unit,
     onDeleteOriginal: (String) -> Unit,
+    onKeepCurrent: (String) -> Unit,
     onDecodeFailed: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onNoticeShown: () -> Unit,
@@ -88,6 +90,7 @@ fun PhotoViewerScreen(
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
     var overflowExpanded by rememberSaveable { mutableStateOf(false) }
     var isRemoveDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var isKeepDialogVisible by rememberSaveable { mutableStateOf(false) }
     var previousItems by remember { mutableStateOf(items) }
     val snackbarHostState = remember { SnackbarHostState() }
     val reduceMotion = reduceMotionEnabled()
@@ -100,6 +103,8 @@ fun PhotoViewerScreen(
     val sourceAccessMessage = stringResource(R.string.viewer_original_unavailable)
     val decodeMessage = stringResource(R.string.viewer_original_unavailable)
     val reanalysisMessage = stringResource(R.string.viewer_reanalysis_failed)
+    val deletionMessage = stringResource(R.string.viewer_deletion_failed)
+    val partialDeletionMessage = stringResource(R.string.viewer_partial_deletion)
 
     LaunchedEffect(items.map { item -> item.id }) {
         if (uiState.isLoading) return@LaunchedEffect
@@ -130,6 +135,8 @@ fun PhotoViewerScreen(
                     notice.message?.takeIf(String::isNotBlank) ?: reanalysisMessage
                 PhotoViewerFailureKind.Mutation ->
                     notice.message?.takeIf(String::isNotBlank) ?: mutationFailureMessage
+                PhotoViewerFailureKind.Deletion -> deletionMessage
+                PhotoViewerFailureKind.PartialDeletion -> partialDeletionMessage
             }
         }
         snackbarHostState.showSnackbar(message)
@@ -137,6 +144,7 @@ fun PhotoViewerScreen(
     }
 
     val currentItem = items.firstOrNull { item -> item.id == currentItemId }
+    val isDuplicateComparison = snapshot?.mode == PhotoViewerMode.DuplicateComparison
     val currentIndex = items.indexOfFirst { item -> item.id == currentItemId }.coerceAtLeast(0)
     val pagerState = rememberPagerState(
         initialPage = currentIndex,
@@ -203,14 +211,17 @@ fun PhotoViewerScreen(
         ) {
             ViewerTopBar(
                 title = currentItem?.title ?: snapshot?.title.orEmpty(),
+                subtitle = currentItem?.subtitle.orEmpty(),
                 position = if (items.isEmpty()) {
                     ""
                 } else {
                     stringResource(R.string.viewer_position, currentIndex + 1, items.size)
                 },
                 canReanalyze = currentItem != null &&
+                    !isDuplicateComparison &&
                     snapshot?.analysisIsActive != true &&
                     !uiState.isBusy,
+                showOverflow = !isDuplicateComparison,
                 overflowExpanded = overflowExpanded,
                 onOverflowExpandedChange = { overflowExpanded = it },
                 onNavigateBack = onNavigateBack,
@@ -228,11 +239,18 @@ fun PhotoViewerScreen(
             exit = chromeExit,
         ) {
             currentItem?.let { item ->
-                ViewerFloatingToolbar(
-                    isBusy = uiState.isBusy,
-                    onChangeCharacter = { onChangeCharacter(item.id) },
-                    onRemoveOrDelete = { isRemoveDialogVisible = true },
-                )
+                if (isDuplicateComparison) {
+                    DuplicateComparisonToolbar(
+                        enabled = item.canKeepAsDuplicateKeeper && !uiState.isBusy,
+                        onKeepCurrent = { isKeepDialogVisible = true },
+                    )
+                } else {
+                    ViewerFloatingToolbar(
+                        isBusy = uiState.isBusy,
+                        onChangeCharacter = { onChangeCharacter(item.id) },
+                        onRemoveOrDelete = { isRemoveDialogVisible = true },
+                    )
+                }
             }
         }
         SnackbarHost(
@@ -241,7 +259,7 @@ fun PhotoViewerScreen(
         )
     }
 
-    if (isRemoveDialogVisible && currentItem != null) {
+    if (isRemoveDialogVisible && currentItem != null && currentItem.removeAction != null) {
         RemoveConfirmationDialog(
             item = currentItem,
             isBusy = uiState.isBusy,
@@ -256,13 +274,37 @@ fun PhotoViewerScreen(
             onDismiss = { isRemoveDialogVisible = false },
         )
     }
+    if (isKeepDialogVisible && currentItem != null) {
+        AlertDialog(
+            onDismissRequest = { if (!uiState.isBusy) isKeepDialogVisible = false },
+            title = { Text(stringResource(R.string.keep_current_confirmation)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        isKeepDialogVisible = false
+                        onKeepCurrent(currentItem.id)
+                    },
+                    modifier = Modifier.testTag("viewer-keep-confirm"),
+                ) {
+                    Text(stringResource(R.string.merge_duplicates))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { isKeepDialogVisible = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun ViewerTopBar(
     title: String,
+    subtitle: String,
     position: String,
     canReanalyze: Boolean,
+    showOverflow: Boolean,
     overflowExpanded: Boolean,
     onOverflowExpandedChange: (Boolean) -> Unit,
     onNavigateBack: () -> Unit,
@@ -271,8 +313,15 @@ private fun ViewerTopBar(
     TopAppBar(
         modifier = Modifier.testTag("viewer-chrome-top"),
         title = {
-            Column(Modifier.semantics { contentDescription = "$title $position" }) {
+            Column(Modifier.semantics { contentDescription = "$title $subtitle $position" }) {
                 Text(title)
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        modifier = Modifier.testTag("viewer-subtitle"),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
                 if (position.isNotEmpty()) {
                     Text(
                         text = position,
@@ -291,37 +340,58 @@ private fun ViewerTopBar(
             }
         },
         actions = {
-            Box {
-                IconButton(onClick = { onOverflowExpandedChange(true) }) {
-                    Icon(
-                        painter = painterResource(DesignSystemR.drawable.material_symbol_more_vert_24),
-                        contentDescription = stringResource(R.string.open_overflow),
-                    )
-                }
-                DropdownMenu(
-                    expanded = overflowExpanded,
-                    onDismissRequest = { onOverflowExpandedChange(false) },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.reanalyze)) },
-                        onClick = {
-                            onOverflowExpandedChange(false)
-                            onReanalyze()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(
-                                    DesignSystemR.drawable.material_symbol_autorenew_24,
-                                ),
-                                contentDescription = null,
-                            )
-                        },
-                        enabled = canReanalyze,
-                    )
+            if (showOverflow) {
+                Box {
+                    IconButton(onClick = { onOverflowExpandedChange(true) }) {
+                        Icon(
+                            painter = painterResource(DesignSystemR.drawable.material_symbol_more_vert_24),
+                            contentDescription = stringResource(R.string.open_overflow),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { onOverflowExpandedChange(false) },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.reanalyze)) },
+                            onClick = {
+                                onOverflowExpandedChange(false)
+                                onReanalyze()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(
+                                        DesignSystemR.drawable.material_symbol_autorenew_24,
+                                    ),
+                                    contentDescription = null,
+                                )
+                            },
+                            enabled = canReanalyze,
+                        )
+                    }
                 }
             }
         },
     )
+}
+
+@Composable
+private fun DuplicateComparisonToolbar(
+    enabled: Boolean,
+    onKeepCurrent: () -> Unit,
+) {
+    HorizontalFloatingToolbar(
+        expanded = true,
+        modifier = Modifier.testTag("viewer-chrome-bottom"),
+    ) {
+        TextButton(
+            onClick = onKeepCurrent,
+            enabled = enabled,
+            modifier = Modifier.testTag("viewer-keep-current"),
+        ) {
+            Text(stringResource(R.string.keep_this_photo))
+        }
+    }
 }
 
 @Composable

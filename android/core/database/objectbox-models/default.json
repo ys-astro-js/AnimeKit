@@ -216,7 +216,7 @@
     },
     {
       "id": "4:6682906965172596458",
-      "lastPropertyId": "5:5752326621345753155",
+      "lastPropertyId": "9:5018678390795541398",
       "name": "DuplicateGroupEntity",
       "properties": [
         {
@@ -250,13 +250,33 @@
           "id": "5:5752326621345753155",
           "name": "isRecommendedKeeper",
           "type": 1
+        },
+        {
+          "id": "6:3683919055173970449",
+          "name": "groupingVersion",
+          "type": 9
+        },
+        {
+          "id": "7:4352918419071415128",
+          "name": "minimumSimilarity",
+          "type": 7
+        },
+        {
+          "id": "8:6315083039377639985",
+          "name": "groupPosition",
+          "type": 5
+        },
+        {
+          "id": "9:5018678390795541398",
+          "name": "assetPosition",
+          "type": 5
         }
       ],
       "relations": []
     },
     {
       "id": "5:7271485301643716738",
-      "lastPropertyId": "4:494520956399484025",
+      "lastPropertyId": "6:3206725171657257163",
       "name": "DuplicateHashEntity",
       "properties": [
         {
@@ -281,13 +301,23 @@
           "id": "4:494520956399484025",
           "name": "quality",
           "type": 5
+        },
+        {
+          "id": "5:6048027477562835470",
+          "name": "hashPipelineVersion",
+          "type": 9
+        },
+        {
+          "id": "6:3206725171657257163",
+          "name": "sourceModifiedMillis",
+          "type": 6
         }
       ],
       "relations": []
     },
     {
       "id": "6:5187907804019215292",
-      "lastPropertyId": "20:2892907516464571530",
+      "lastPropertyId": "21:31568186735318810",
       "name": "PhotoAssetEntity",
       "properties": [
         {
@@ -404,6 +434,11 @@
           "id": "20:2892907516464571530",
           "name": "analysisFailureMessage",
           "type": 9
+        },
+        {
+          "id": "21:31568186735318810",
+          "name": "creationTimeMillis",
+          "type": 6
         }
       ],
       "relations": []
@@ -494,9 +529,38 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "9:456827030769330246",
+      "lastPropertyId": "4:6258711612677480309",
+      "name": "DuplicateScanStateEntity",
+      "properties": [
+        {
+          "id": "1:5565020788002718835",
+          "name": "objectBoxId",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4004441123225121937",
+          "name": "stateRaw",
+          "type": 9
+        },
+        {
+          "id": "3:5504199912410205998",
+          "name": "completed",
+          "type": 5
+        },
+        {
+          "id": "4:6258711612677480309",
+          "name": "total",
+          "type": 5
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "8:6933213953463384150",
+  "lastEntityId": "9:456827030769330246",
   "lastIndexId": "20:2536056969495469719",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",

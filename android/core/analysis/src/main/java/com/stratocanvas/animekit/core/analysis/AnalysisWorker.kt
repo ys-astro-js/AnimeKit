@@ -1,6 +1,7 @@
 package com.stratocanvas.animekit.core.analysis
 
 import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
@@ -26,11 +28,28 @@ class AnalysisWorker(
     private val notifier: AnalysisForegroundNotifier,
     private val clock: Clock = Clock.systemUTC(),
 ) : CoroutineWorker(appContext, workerParameters) {
+    private val foregroundProgressUpdater = ForegroundProgressUpdater(
+        promote = { completed, total ->
+            setForeground(notifier.create(id, completed, total))
+        },
+        isStartNotAllowed = { error ->
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                error is ForegroundServiceStartNotAllowedException
+        },
+        onStartNotAllowed = { error ->
+            Log.w(
+                TAG,
+                "Foreground promotion was denied; continuing as a regular WorkManager job",
+                error,
+            )
+        },
+    )
+
     override suspend fun getForegroundInfo(): ForegroundInfo = notifier.create(id, 0, 0)
 
     override suspend fun doWork(): Result {
         val runId = inputData.getString(RUN_ID_KEY) ?: return Result.failure()
-        setForeground(notifier.create(id, 0, 0))
+        foregroundProgressUpdater.update(0, 0)
         return when (val outcome = processor.process(runId, ::reportProgress)) {
             is AnalysisProcessorOutcome.Completed -> Result.success()
             is AnalysisProcessorOutcome.PermanentFailure -> {
@@ -76,7 +95,7 @@ class AnalysisWorker(
     private suspend fun reportProgress(run: AnalysisRun) {
         val completed = run.succeededPhotos + run.failedPhotos
         setProgress(workDataOf(PROCESSED_KEY to completed, TOTAL_KEY to run.totalPhotos))
-        setForeground(notifier.create(id, completed, run.totalPhotos))
+        foregroundProgressUpdater.update(completed, run.totalPhotos)
     }
 
     companion object {
@@ -84,6 +103,26 @@ class AnalysisWorker(
         const val PROCESSED_KEY = "processed_photos"
         const val TOTAL_KEY = "total_photos"
         private const val MAX_ATTEMPTS = 5
+        private const val TAG = "AnalysisWorker"
+    }
+}
+
+internal class ForegroundProgressUpdater(
+    private val promote: suspend (completed: Int, total: Int) -> Unit,
+    private val isStartNotAllowed: (IllegalStateException) -> Boolean,
+    private val onStartNotAllowed: (IllegalStateException) -> Unit,
+) {
+    private var promotionAllowed = true
+
+    suspend fun update(completed: Int, total: Int) {
+        if (!promotionAllowed) return
+        try {
+            promote(completed, total)
+        } catch (error: IllegalStateException) {
+            if (!isStartNotAllowed(error)) throw error
+            promotionAllowed = false
+            onStartNotAllowed(error)
+        }
     }
 }
 

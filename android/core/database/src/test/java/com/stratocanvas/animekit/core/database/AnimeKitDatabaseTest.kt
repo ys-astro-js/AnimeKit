@@ -10,6 +10,8 @@ import com.stratocanvas.animekit.core.domain.CharacterMutationResult
 import com.stratocanvas.animekit.core.domain.CharacterNameConflictException
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
+import com.stratocanvas.animekit.core.domain.DuplicateHashRecord
+import com.stratocanvas.animekit.core.domain.DuplicateScanContract
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -18,6 +20,7 @@ import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
 import com.stratocanvas.animekit.core.domain.PhotoProcessingState
 import com.stratocanvas.animekit.core.domain.PhotoUnavailableDuringAnalysisException
+import com.stratocanvas.animekit.core.domain.PhotoViewerMode
 import com.stratocanvas.animekit.core.domain.PhotoViewerRemoveAction
 import com.stratocanvas.animekit.core.domain.PhotoViewerSourceKey
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
@@ -252,16 +255,73 @@ class ObjectBoxAnimeKitRepositoryTest {
     }
 
     @Test
-    fun processedPhotoWithoutDuplicateHashIsScheduledForRepair() = runBlocking {
+    fun processedPhotoWithoutDuplicateHashIsNotScheduledForAnalysisRepair() = runBlocking {
         val photo = photo(id = "media:external:1", mediaStoreId = 1)
         repository.upsertPhotos(listOf(photo))
-        repository.replacePhotoAnalysis(photo.id, PhotoProcessingState.Processed, emptyList())
+        val initial = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        assertEquals(photo.id, repository.claimNextPhoto(initial.id, 1_100)?.photo?.id)
+        repository.checkpointSuccess(initial.id, photo.id, emptyList())
+        repository.completeRun(initial.id, 1_200)
 
-        val run = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        val followUp = repository.beginOrResumeRun("run-2", "revision-1", 1_300)
 
-        assertEquals(AnalysisRunState.Queued, run.state)
-        assertEquals(1, run.totalPhotos)
-        assertEquals(photo.id, repository.claimNextPhoto(run.id, 1_100)?.photo?.id)
+        assertEquals(AnalysisRunState.Completed, followUp.state)
+        assertEquals(0, followUp.totalPhotos)
+        assertTrue(repository.validStoredHashes(listOf(photo.id)).isEmpty())
+    }
+
+    @Test
+    fun legacyDuplicateRowsWithoutVersionsAreIgnoredAndCanBeReplaced() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        repository.upsertPhotos(listOf(first, second))
+        store.boxFor(DuplicateHashEntity::class.java).put(
+            listOf(first, second).map { photo ->
+                DuplicateHashEntity(
+                    assetIdentifier = photo.id,
+                    pdqHash = ByteArray(32),
+                    quality = 100,
+                    hashPipelineVersion = null,
+                    sourceModifiedMillis = null,
+                )
+            },
+        )
+        store.boxFor(DuplicateGroupEntity::class.java).put(
+            listOf(first, second).mapIndexed { index, photo ->
+                DuplicateGroupEntity(
+                    membershipIdentifier = "legacy\n${photo.id}",
+                    groupIdentifier = "legacy",
+                    assetIdentifier = photo.id,
+                    isRecommendedKeeper = index == 0,
+                    groupingVersion = null,
+                    assetPosition = index,
+                )
+            },
+        )
+
+        store.close()
+        store = openStore(storeDirectory)
+        repository = ObjectBoxAnimeKitRepository(store)
+
+        assertTrue(repository.validStoredHashes(listOf(first.id, second.id)).isEmpty())
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+        assertEquals(0, repository.albumsOverview.first().duplicateGroupCount)
+
+        repository.saveDuplicateHashes(listOf(first, second).map(::duplicateHashRecord))
+        repository.replaceDuplicateGroups(
+            listOf(duplicateGroupReplacement(listOf(first, second))),
+        )
+
+        assertEquals(
+            setOf(first.id, second.id),
+            repository.validStoredHashes(listOf(first.id, second.id))
+                .map { hash -> hash.photo.id }
+                .toSet(),
+        )
+        assertEquals(
+            "${first.id}|${second.id}",
+            repository.duplicateGroups.first().single().id,
+        )
     }
 
     @Test
@@ -282,34 +342,302 @@ class ObjectBoxAnimeKitRepositoryTest {
 
         assertTrue(failure is PhotoUnavailableDuringAnalysisException)
         assertEquals(emptyList<DetectedHead>(), repository.headsForPhoto(photo.id))
-        assertEquals(emptyList<Any>(), repository.availableDuplicatePhotoHashes())
+        assertEquals(emptyList<Any>(), repository.validStoredHashes(listOf(photo.id)))
     }
 
     @Test
-    fun duplicateHashCheckpointAndGroupReplacementAreIdempotent() = runBlocking {
+    fun duplicateHashAndGroupReplacementAreIdempotent() = runBlocking {
         val first = photo(id = "media:external:1", mediaStoreId = 1)
         val second = photo(id = "media:external:2", mediaStoreId = 2)
         repository.upsertPhotos(listOf(first, second))
-        val run = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
-        listOf(first, second).forEachIndexed { index, photo ->
-            assertEquals(photo.id, repository.claimNextPhoto(run.id, 1_100L + index)?.photo?.id)
-            repository.checkpointSuccess(run.id, photo.id, emptyList())
+        val records = listOf(first, second).map { photo ->
+            DuplicateHashRecord(
+                photoId = photo.id,
+                fingerprint = DuplicateFingerprint(0L, 0L, 0L, 0L),
+                quality = 100,
+                hashPipelineVersion = DuplicateScanContract.HASH_PIPELINE_VERSION,
+                sourceModifiedMillis = photo.dateModifiedMillis,
+            )
         }
+        repository.saveDuplicateHashes(records)
         val replacement = DuplicateGroupReplacement(
             id = "group",
             photoIds = listOf(first.id, second.id),
             recommendedKeeperId = second.id,
+            minimumSimilarity = 1f,
+            groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
+            groupPosition = 0,
         )
 
         repository.replaceDuplicateGroups(listOf(replacement))
         repository.replaceDuplicateGroups(listOf(replacement))
 
-        assertEquals(setOf(first.id, second.id), repository.availableDuplicatePhotoHashes()
-            .map { it.photo.id }.toSet())
-        assertEquals(listOf(first.id, second.id), repository.duplicateGroups.first().single()
-            .photos.map { it.id }.sorted())
-        assertEquals(second.id, repository.duplicateGroups.first().single()
-            .recommendedKeeper?.id)
+        assertEquals(
+            setOf(first.id, second.id),
+            repository.validStoredHashes(listOf(first.id, second.id)).map { it.photo.id }.toSet(),
+        )
+        val group = repository.duplicateGroups.first().single()
+        assertEquals(listOf(first.id, second.id), group.orderedPhotos.map { it.id })
+        assertEquals(second.id, group.recommendedKeeper?.id)
+        assertEquals(1f, group.minimumSimilarity)
+        assertTrue(group.canDeleteOriginals)
+    }
+
+    @Test
+    fun replacingPhotoAnalysisInvalidatesTheEntireContainingDuplicateGroup() = runBlocking {
+        val photos = listOf(
+            photo(id = "media:external:1", mediaStoreId = 1),
+            photo(id = "media:external:2", mediaStoreId = 2),
+            photo(id = "media:external:3", mediaStoreId = 3),
+        )
+        repository.upsertPhotos(photos)
+        photos.forEachIndexed { index, asset ->
+            repository.replacePhotoAnalysis(
+                asset.id,
+                PhotoProcessingState.Processed,
+                listOf(head("head-$index", asset.id)),
+            )
+        }
+        repository.saveDuplicateHashes(photos.map(::duplicateHashRecord))
+        repository.replaceDuplicateGroups(listOf(duplicateGroupReplacement(photos)))
+
+        repository.replacePhotoAnalysis(
+            photos.first().id,
+            PhotoProcessingState.Processed,
+            listOf(head("replacement-head", photos.first().id)),
+        )
+
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+        assertEquals(0, repository.albumsOverview.first().duplicateGroupCount)
+    }
+
+    @Test
+    fun analysisCheckpointInvalidatesTheEntireContainingDuplicateGroup() = runBlocking {
+        val photos = listOf(
+            photo(id = "media:external:1", mediaStoreId = 1),
+            photo(id = "media:external:2", mediaStoreId = 2),
+            photo(id = "media:external:3", mediaStoreId = 3),
+        )
+        repository.upsertPhotos(photos)
+        repository.saveDuplicateHashes(photos.map(::duplicateHashRecord))
+        repository.replaceDuplicateGroups(listOf(duplicateGroupReplacement(photos)))
+        val run = repository.beginOrResumeRun("run-1", "revision-1", 1_000)
+        val claimed = requireNotNull(repository.claimNextPhoto(run.id, 1_100))
+
+        repository.checkpointSuccess(
+            run.id,
+            claimed.photo.id,
+            listOf(head("checkpoint-head", claimed.photo.id)),
+        )
+
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+    }
+
+    @Test
+    fun removingUnresolvedHeadInvalidatesTheEntireContainingDuplicateGroup() = runBlocking {
+        val photos = listOf(
+            photo(id = "media:external:1", mediaStoreId = 1),
+            photo(id = "media:external:2", mediaStoreId = 2),
+            photo(id = "media:external:3", mediaStoreId = 3),
+        )
+        repository.upsertPhotos(photos)
+        photos.forEachIndexed { index, asset ->
+            repository.replacePhotoAnalysis(
+                asset.id,
+                PhotoProcessingState.Processed,
+                listOf(head("head-$index", asset.id, unresolvedGroupId = "unresolved")),
+            )
+        }
+        repository.saveDuplicateHashes(photos.map(::duplicateHashRecord))
+        repository.replaceDuplicateGroups(listOf(duplicateGroupReplacement(photos)))
+
+        assertEquals(
+            CharacterMutationResult.Changed(setOf("head-0")),
+            repository.removeUnresolvedHeads(
+                mapOf("head-0" to CharacterHeadState(null, "unresolved")),
+            ),
+        )
+
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+    }
+
+    @Test
+    fun staleDuplicatePersistenceVersionIsNotExposed() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        repository.upsertPhotos(listOf(first, second))
+        store.boxFor(DuplicateGroupEntity::class.java).put(
+            listOf(
+                DuplicateGroupEntity(
+                    membershipIdentifier = "stale\n${first.id}",
+                    groupIdentifier = "stale",
+                    assetIdentifier = first.id,
+                    isRecommendedKeeper = true,
+                    groupingVersion = DuplicateScanContract.GROUPING_VERSION,
+                ),
+                DuplicateGroupEntity(
+                    membershipIdentifier = "stale\n${second.id}",
+                    groupIdentifier = "stale",
+                    assetIdentifier = second.id,
+                    groupingVersion = DuplicateScanContract.GROUPING_VERSION,
+                ),
+            ),
+        )
+
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+        assertEquals(0, repository.albumsOverview.first().duplicateGroupCount)
+    }
+
+    @Test
+    fun duplicateScanCandidatesIncludeEveryAvailablePhoto() = runBlocking {
+        val withHeads = photo(id = "media:external:1", mediaStoreId = 1)
+        val alsoWithHeads = photo(id = "media:external:2", mediaStoreId = 2)
+        val headless = photo(id = "media:external:3", mediaStoreId = 3)
+        repository.upsertPhotos(listOf(withHeads, alsoWithHeads, headless))
+        repository.replacePhotoAnalysis(
+            withHeads.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-a", withHeads.id), head("head-b", withHeads.id)),
+        )
+        repository.replacePhotoAnalysis(
+            alsoWithHeads.id,
+            PhotoProcessingState.Processed,
+            listOf(head("head-c", alsoWithHeads.id)),
+        )
+
+        assertEquals(
+            listOf(withHeads.id, alsoWithHeads.id, headless.id),
+            repository.duplicateScanCandidates().map { it.id },
+        )
+    }
+
+    @Test
+    fun staleHashPipelineOrModifiedTimeIsNotReused() = runBlocking {
+        val photo = photo(id = "media:external:1", mediaStoreId = 1)
+        repository.upsertPhotos(listOf(photo))
+        repository.saveDuplicateHashes(
+            listOf(
+                DuplicateHashRecord(
+                    photoId = photo.id,
+                    fingerprint = DuplicateFingerprint(1L, 0L, 0L, 0L),
+                    quality = 100,
+                    hashPipelineVersion = "old-pipeline",
+                    sourceModifiedMillis = photo.dateModifiedMillis,
+                ),
+            ),
+        )
+        assertTrue(repository.validStoredHashes(listOf(photo.id)).isEmpty())
+
+        repository.saveDuplicateHashes(
+            listOf(
+                DuplicateHashRecord(
+                    photoId = photo.id,
+                    fingerprint = DuplicateFingerprint(1L, 0L, 0L, 0L),
+                    quality = 100,
+                    hashPipelineVersion = DuplicateScanContract.HASH_PIPELINE_VERSION,
+                    sourceModifiedMillis = 999L,
+                ),
+            ),
+        )
+        assertTrue(repository.validStoredHashes(listOf(photo.id)).isEmpty())
+    }
+
+    @Test
+    fun overlappingDuplicateGroupsAreRejected() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        val third = photo(id = "media:external:3", mediaStoreId = 3)
+        repository.upsertPhotos(listOf(first, second, third))
+        repository.saveDuplicateHashes(
+            listOf(first, second, third).map { photo ->
+                DuplicateHashRecord(
+                    photoId = photo.id,
+                    fingerprint = DuplicateFingerprint(0L, 0L, 0L, 0L),
+                    quality = 100,
+                    hashPipelineVersion = DuplicateScanContract.HASH_PIPELINE_VERSION,
+                    sourceModifiedMillis = photo.dateModifiedMillis,
+                )
+            },
+        )
+        val failure = runCatching {
+            repository.replaceDuplicateGroups(
+                listOf(
+                    DuplicateGroupReplacement(
+                        id = "group-a",
+                        photoIds = listOf(first.id, second.id),
+                        recommendedKeeperId = first.id,
+                        minimumSimilarity = 1f,
+                        groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
+                        groupPosition = 0,
+                    ),
+                    DuplicateGroupReplacement(
+                        id = "group-b",
+                        photoIds = listOf(second.id, third.id),
+                        recommendedKeeperId = second.id,
+                        minimumSimilarity = 1f,
+                        groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
+                        groupPosition = 1,
+                    ),
+                ),
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(repository.duplicateGroups.first().isEmpty())
+    }
+
+    @Test
+    fun duplicateViewerRestoresByGroupIdThenOverlappingAnchors() = runBlocking {
+        val first = photo(id = "media:external:1", mediaStoreId = 1)
+        val second = photo(id = "media:external:2", mediaStoreId = 2)
+        val third = photo(id = "media:external:3", mediaStoreId = 3)
+        repository.upsertPhotos(listOf(first, second, third))
+        repository.saveDuplicateHashes(
+            listOf(first, second, third).map { photo ->
+                DuplicateHashRecord(
+                    photoId = photo.id,
+                    fingerprint = DuplicateFingerprint(0L, 0L, 0L, 0L),
+                    quality = 100,
+                    hashPipelineVersion = DuplicateScanContract.HASH_PIPELINE_VERSION,
+                    sourceModifiedMillis = photo.dateModifiedMillis,
+                )
+            },
+        )
+        repository.replaceDuplicateGroups(
+            listOf(
+                DuplicateGroupReplacement(
+                    id = "group-keep",
+                    photoIds = listOf(first.id, second.id),
+                    recommendedKeeperId = first.id,
+                    minimumSimilarity = 1f,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
+                    groupPosition = 0,
+                ),
+            ),
+        )
+
+        val byId = withTimeout(5_000) {
+            repository.observe(
+                PhotoViewerSourceKey.Duplicate("group-keep", listOf(first.id, second.id)),
+            ).first()
+        }
+        assertEquals(listOf(first.id, second.id), byId.items.map { it.id })
+        assertEquals(PhotoViewerMode.DuplicateComparison, byId.mode)
+        assertEquals("JPG", byId.items.first().subtitle)
+
+        val byAnchor = withTimeout(5_000) {
+            repository.observe(
+                PhotoViewerSourceKey.Duplicate("missing-group", listOf(first.id, second.id)),
+            ).first()
+        }
+        assertEquals(listOf(first.id, second.id), byAnchor.items.map { it.id })
+        assertEquals(PhotoViewerMode.DuplicateComparison, byAnchor.mode)
+
+        val missing = withTimeout(5_000) {
+            repository.observe(
+                PhotoViewerSourceKey.Duplicate("missing-group", listOf(first.id, third.id)),
+            ).first()
+        }
+        assertTrue(missing.items.isEmpty())
     }
 
     @Test
@@ -561,16 +889,19 @@ class ObjectBoxAnimeKitRepositoryTest {
                     membershipIdentifier = "group-1-photo-a",
                     groupIdentifier = "duplicate-1",
                     assetIdentifier = photoA.id,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
                 ),
                 DuplicateGroupEntity(
                     membershipIdentifier = "group-1-photo-b",
                     groupIdentifier = "duplicate-1",
                     assetIdentifier = photoB.id,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
                 ),
                 DuplicateGroupEntity(
                     membershipIdentifier = "group-2-photo-a",
                     groupIdentifier = "duplicate-2",
                     assetIdentifier = photoA.id,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
                 ),
             ),
         )
@@ -765,12 +1096,14 @@ class ObjectBoxAnimeKitRepositoryTest {
                     membershipIdentifier = "duplicate-photo-1",
                     groupIdentifier = "duplicate",
                     assetIdentifier = first.id,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
                 ),
                 DuplicateGroupEntity(
                     membershipIdentifier = "duplicate-photo-2",
                     groupIdentifier = "duplicate",
                     assetIdentifier = second.id,
                     isRecommendedKeeper = true,
+                    groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
                 ),
             ),
         )
@@ -781,7 +1114,7 @@ class ObjectBoxAnimeKitRepositoryTest {
         assertEquals("head-2", unresolved.single().id)
         assertEquals("head-2", unresolved.single().representative.id)
         assertEquals(listOf("head-1", "head-2"), unresolved.single().members.map { it.id })
-        assertEquals(listOf(second.id, first.id), duplicates.single().photos.map { it.id })
+        assertEquals(setOf(second.id, first.id), duplicates.single().photos.map { it.id }.toSet())
         assertEquals(second.id, duplicates.single().recommendedKeeper?.id)
 
         repository.updateAvailability(mapOf(first.id to PhotoAvailability.Missing))
@@ -791,7 +1124,7 @@ class ObjectBoxAnimeKitRepositoryTest {
         assertEquals(listOf(second.id), repository.unresolvedGroups.first().single().members.map {
             it.photo.id
         })
-        assertEquals(listOf(second.id), duplicateBox.all.map { it.assetIdentifier })
+        assertTrue(duplicateBox.all.isEmpty())
         assertEquals(0, repository.albumsOverview.first().duplicateGroupCount)
     }
 
@@ -1172,6 +1505,24 @@ class ObjectBoxAnimeKitRepositoryTest {
         displayOrder = 0,
     )
 
+    private fun duplicateHashRecord(photo: PhotoAsset) = DuplicateHashRecord(
+        photoId = photo.id,
+        fingerprint = DuplicateFingerprint(0L, 0L, 0L, 0L),
+        quality = 100,
+        hashPipelineVersion = DuplicateScanContract.HASH_PIPELINE_VERSION,
+        sourceModifiedMillis = photo.dateModifiedMillis,
+    )
+
+    private fun duplicateGroupReplacement(photos: List<PhotoAsset>) =
+        DuplicateGroupReplacement(
+            id = photos.map(PhotoAsset::id).joinToString("|"),
+            photoIds = photos.map(PhotoAsset::id),
+            recommendedKeeperId = photos.first().id,
+            minimumSimilarity = 1f,
+            groupingVersion = DuplicateScanContract.PERSISTENCE_VERSION,
+            groupPosition = 0,
+        )
+
     private companion object {
         const val FLOW_UPDATE_COUNT = 70
         const val FLOW_UPDATE_INTERVAL_MILLIS = 25L
@@ -1182,20 +1533,6 @@ class ObjectBoxAnimeKitRepositoryTest {
         )
     }
 }
-
-private suspend fun ObjectBoxAnimeKitRepository.checkpointSuccess(
-    runId: String,
-    photoId: String,
-    heads: List<DetectedHead>,
-) = checkpointSuccess(
-    runId = runId,
-    photoId = photoId,
-    heads = heads,
-    duplicateFingerprint = TEST_DUPLICATE_FINGERPRINT,
-    duplicateHashQuality = 100,
-)
-
-private val TEST_DUPLICATE_FINGERPRINT = DuplicateFingerprint(0L, 0L, 0L, 0L)
 
 private class RestartMediaSource(
     private val access: PhotoLibraryAccess,
