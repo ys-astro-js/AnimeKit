@@ -29,12 +29,9 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -49,6 +46,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformMotion
 import com.stratocanvas.animekit.core.designsystem.AnimeKitSharedTransitionProvider
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
@@ -275,7 +273,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 
 private const val PHOTO_ACCESS_REQUEST_PREFERENCES = "photo-access-requests"
 
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun AnimeKitNavigation(
     initialBackStack: List<AnimeKitRoute>,
@@ -301,7 +299,6 @@ internal fun AnimeKitNavigation(
     val backStack = rememberNavBackStack(*initialBackStack.toTypedArray())
     val bottomSheetSceneStrategy = remember { BottomSheetSceneStrategy<NavKey>() }
     val materialNavigationTransitions = rememberMaterialNavigationTransitions<NavKey>()
-    val photoViewerFadeSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val currentAlbumsUiState = rememberUpdatedState(albumsUiState)
     val currentDuplicatesUiState = rememberUpdatedState(duplicatesUiState)
     var organizationCompletionId by rememberSaveable { mutableLongStateOf(0L) }
@@ -344,7 +341,6 @@ internal fun AnimeKitNavigation(
                     onRequestOriginalDeletion = onRequestOriginalDeletion,
                     onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
                     onMessageShown = onMessageShown,
-                    photoViewerFadeSpec = photoViewerFadeSpec,
                 )
                 NavEntry(navEntry = entry) {
                     AnimeKitSharedTransitionProvider(
@@ -380,7 +376,6 @@ private fun animeKitEntry(
     onRequestOriginalDeletion: (MediaDeletionRequest) -> Unit,
     onPhotoAvailabilityChanged: (String, com.stratocanvas.animekit.core.domain.PhotoAvailability) -> Unit,
     onMessageShown: () -> Unit,
-    photoViewerFadeSpec: FiniteAnimationSpec<Float>,
 ): NavEntry<NavKey> = when (key) {
     AlbumsRoute -> NavEntry(key) {
         AlbumsScreen(
@@ -725,7 +720,7 @@ private fun animeKitEntry(
         )
     }
 
-    is PhotoViewerRoute -> photoViewerFadeEntry(key, photoViewerFadeSpec) {
+    is PhotoViewerRoute -> photoViewerFadeEntry(key) {
         val viewerViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<PhotoViewerViewModel>(factory = factories.photoViewer(key.source.toDomain()))
         }
@@ -824,19 +819,19 @@ private fun containerTransformEntry(
 
 private fun photoViewerFadeEntry(
     key: NavKey,
-    fadeSpec: FiniteAnimationSpec<Float>,
     content: @Composable () -> Unit,
 ): NavEntry<NavKey> = NavEntry(
     key = key,
     metadata = NavDisplay.transitionSpec {
         (
-            fadeIn(animationSpec = fadeSpec) togetherWith
+            fadeIn(animationSpec = AnimeKitContainerTransformMotion.effectsSpec()) togetherWith
                 ExitTransition.KeepUntilTransitionsFinished
             ).apply { targetContentZIndex = 1f } using null
     } + NavDisplay.popTransitionSpec {
         (
             EnterTransition.None togetherWith
-                (fadeOut(animationSpec = fadeSpec) + ExitTransition.KeepUntilTransitionsFinished)
+                (fadeOut(animationSpec = AnimeKitContainerTransformMotion.effectsSpec()) +
+                    ExitTransition.KeepUntilTransitionsFinished)
             ).apply { targetContentZIndex = 1f } using null
     },
 ) {

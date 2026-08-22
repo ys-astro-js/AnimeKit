@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -17,11 +18,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 enum class AnimeKitTopAppBarSize {
@@ -34,6 +39,7 @@ enum class AnimeKitNavigationAction {
     Back,
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnimeKitScreen(
     title: String,
@@ -55,21 +61,28 @@ fun AnimeKitScreen(
         )
     },
 ) {
+    val scrollBehavior = when (topAppBarSize) {
+        AnimeKitTopAppBarSize.Large -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+        AnimeKitTopAppBarSize.Inline -> null
+    }
     Scaffold(
-        modifier = modifier.testTag(testTag),
+        modifier = modifier
+            .appBarNestedScroll(scrollBehavior)
+            .testTag(testTag),
         topBar = {
             when (topAppBarSize) {
                 AnimeKitTopAppBarSize.Large -> LargeFlexibleTopAppBar(
-                    title = { Text(title) },
+                    title = { AppBarTitle(title) },
                     navigationIcon = {
                         navigationIcon?.invoke()
                             ?: NavigationIcon(navigationAction, onNavigateBack)
                     },
                     actions = actions,
+                    scrollBehavior = scrollBehavior,
                 )
 
                 AnimeKitTopAppBarSize.Inline -> TopAppBar(
-                    title = { Text(title) },
+                    title = { AppBarTitle(title) },
                     navigationIcon = {
                         navigationIcon?.invoke()
                             ?: NavigationIcon(navigationAction, onNavigateBack)
@@ -109,6 +122,20 @@ fun AnimeKitBottomSheetContent(
         }
         content()
     }
+}
+
+@Composable
+private fun AppBarTitle(title: String) {
+    Text(
+        text = title,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun Modifier.appBarNestedScroll(scrollBehavior: TopAppBarScrollBehavior?): Modifier {
+    if (scrollBehavior == null) return this
+    return nestedScroll(scrollBehavior.nestedScrollConnection)
 }
 
 @Composable

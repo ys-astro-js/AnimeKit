@@ -6,11 +6,12 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.ResizeMode.Companion.scaleToBounds
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -42,6 +43,24 @@ enum class AnimeKitContainerTransformState {
 enum class AnimeKitContainerTransformScale {
     FullScreen,
     PartialScreen,
+}
+
+object AnimeKitContainerTransformMotion {
+    private val scheme: MotionScheme = MotionScheme.standard()
+
+    fun <T> spatialSpec(
+        scale: AnimeKitContainerTransformScale = AnimeKitContainerTransformScale.FullScreen,
+    ): FiniteAnimationSpec<T> = when (scale) {
+        AnimeKitContainerTransformScale.FullScreen -> scheme.slowSpatialSpec()
+        AnimeKitContainerTransformScale.PartialScreen -> scheme.defaultSpatialSpec()
+    }
+
+    fun <T> effectsSpec(
+        scale: AnimeKitContainerTransformScale = AnimeKitContainerTransformScale.FullScreen,
+    ): FiniteAnimationSpec<T> = when (scale) {
+        AnimeKitContainerTransformScale.FullScreen -> scheme.slowEffectsSpec()
+        AnimeKitContainerTransformScale.PartialScreen -> scheme.defaultEffectsSpec()
+    }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -93,7 +112,7 @@ fun Modifier.animeKitSharedTransitionOverlay(
     zIndexInOverlay: Float = AnimeKitSharedTransitionChromeZIndex,
 ): Modifier {
     val context = LocalAnimeKitSharedTransitionContext.current ?: return this
-    val fadeSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    val fadeSpec = AnimeKitContainerTransformMotion.effectsSpec<Float>()
     val enterExit = context.animatedVisibilityScope.transition
     return with(context.sharedTransitionScope) {
         with(context.animatedVisibilityScope) {
@@ -121,19 +140,9 @@ fun Modifier.animeKitContainerTransform(
     collapsedCornerRadius: Dp = AnimeKitMediaGridDefaults.AlbumItemCornerRadius,
 ): Modifier {
     val context = LocalAnimeKitSharedTransitionContext.current ?: return this
-    val motionScheme = MaterialTheme.motionScheme
-    val spatialSpec = when (scale) {
-        AnimeKitContainerTransformScale.FullScreen -> motionScheme.slowSpatialSpec<Rect>()
-        AnimeKitContainerTransformScale.PartialScreen -> motionScheme.defaultSpatialSpec<Rect>()
-    }
-    val effectsSpec = when (scale) {
-        AnimeKitContainerTransformScale.FullScreen -> motionScheme.slowEffectsSpec<Float>()
-        AnimeKitContainerTransformScale.PartialScreen -> motionScheme.defaultEffectsSpec<Float>()
-    }
-    val cornerSpec = when (scale) {
-        AnimeKitContainerTransformScale.FullScreen -> motionScheme.slowSpatialSpec<Dp>()
-        AnimeKitContainerTransformScale.PartialScreen -> motionScheme.defaultSpatialSpec<Dp>()
-    }
+    val spatialSpec = AnimeKitContainerTransformMotion.spatialSpec<Rect>(scale)
+    val effectsSpec = AnimeKitContainerTransformMotion.effectsSpec<Float>(scale)
+    val cornerSpec = AnimeKitContainerTransformMotion.spatialSpec<Dp>(scale)
     val boundsTransform = remember(spatialSpec) {
         BoundsTransform { _, _ -> spatialSpec }
     }

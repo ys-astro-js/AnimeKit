@@ -42,9 +42,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
+import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
@@ -247,7 +249,12 @@ private fun DuplicateGroupSection(
                     onAvailabilityChanged = { availability ->
                         onPhotoAvailabilityChanged(photo.id, availability)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .photoViewerSharedBounds(
+                            itemId = photo.id,
+                            state = AnimeKitContainerTransformState.Collapsed,
+                        ),
                 )
                 PhotoResolutionOverlay(
                     width = photo.width,
