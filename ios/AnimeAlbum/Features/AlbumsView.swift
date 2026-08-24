@@ -22,8 +22,6 @@ struct AlbumsView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             albumsList
-                .navigationTitle("캐릭터")
-                .navigationBarTitleDisplayMode(.large)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {

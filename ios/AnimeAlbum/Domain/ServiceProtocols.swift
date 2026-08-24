@@ -10,6 +10,11 @@ struct PhotoThumbnailCacheRequest: Hashable, Sendable {
     }
 }
 
+struct PhotoThumbnailUpdate: @unchecked Sendable {
+    let image: UIImage
+    let isFinal: Bool
+}
+
 struct PDQImageSource: @unchecked Sendable {
     let assetIdentifier: String
     let image: UIImage
@@ -86,11 +91,35 @@ protocol PhotoThumbnailProviding: Sendable {
     func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
     func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async
     func thumbnail(for assetIdentifier: String, size: CGSize) async -> UIImage?
+    func thumbnailUpdates(
+        for assetIdentifier: String,
+        size: CGSize
+    ) -> AsyncStream<PhotoThumbnailUpdate>
 }
 
 extension PhotoThumbnailProviding {
     func startCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
     func stopCachingThumbnails(_ requests: [PhotoThumbnailCacheRequest]) async {}
+
+    func thumbnailUpdates(
+        for assetIdentifier: String,
+        size: CGSize
+    ) -> AsyncStream<PhotoThumbnailUpdate> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                if let image = await thumbnail(
+                    for: assetIdentifier,
+                    size: size
+                ) {
+                    continuation.yield(
+                        PhotoThumbnailUpdate(image: image, isFinal: true)
+                    )
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 }
 
 protocol PhotoLibraryService: PhotoThumbnailProviding {

@@ -61,7 +61,7 @@ struct CharacterHeroSlideshow: View {
                         )
                         .clipped()
                 } else if isLoading {
-                    ProgressView()
+                    LoadingSkeleton()
                 } else {
                     CharacterImagePlaceholder()
                 }
@@ -283,7 +283,7 @@ struct SquarePhotoTransitionButton: View {
                             .resizable()
                             .scaledToFill()
                     } else if isLoading {
-                        ProgressView()
+                        LoadingSkeleton()
                     } else {
                         Image(systemName: "photo")
                             .foregroundStyle(.secondary)
@@ -319,14 +319,17 @@ struct SquarePhotoTransitionButton: View {
                     if transitionImage == nil {
                         isLoading = true
                     }
-                    let loaded = await photos.thumbnail(
+                    for await update in photos.thumbnailUpdates(
                         for: request.assetIdentifier,
                         size: request.size
-                    )
-                    guard !Task.isCancelled else { return }
-                    if let loaded {
-                        transitionImage = loaded
+                    ) {
+                        guard !Task.isCancelled else { return }
+                        transitionImage = update.image
+                        if update.isFinal {
+                            isLoading = false
+                        }
                     }
+                    guard !Task.isCancelled else { return }
                     isLoading = false
                 }
             }

@@ -269,7 +269,7 @@ struct PhotoThumbnailView: View {
                         if let image {
                             Image(uiImage: image).resizable().scaledToFill()
                         } else if isLoading {
-                            ProgressView()
+                            LoadingSkeleton()
                         } else {
                             Image(systemName: "photo")
                                 .foregroundStyle(.secondary)
@@ -290,25 +290,23 @@ struct PhotoThumbnailView: View {
                         if image == nil {
                             isLoading = true
                         }
-                        let loaded = await photos.thumbnail(
+                        for await update in photos.thumbnailUpdates(
                             for: request.assetIdentifier,
                             size: request.size
-                        )
-                        applyLoadedThumbnail(loaded)
+                        ) {
+                            guard !Task.isCancelled else { return }
+                            image = update.image
+                            if update.isFinal {
+                                isLoading = false
+                            }
+                        }
+                        guard !Task.isCancelled else { return }
+                        isLoading = false
                     }
                 }
             }
         }
         .clipped()
-    }
-
-    @MainActor
-    private func applyLoadedThumbnail(_ loaded: UIImage?) {
-        guard !Task.isCancelled else { return }
-        if let loaded {
-            image = loaded
-        }
-        isLoading = false
     }
 }
 
@@ -332,6 +330,7 @@ struct CroppedHeadThumbnailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var image: UIImage?
     @State private var isLoading = true
+    @State private var loadedContentID: CroppedHeadThumbnailContentID?
     private static let croppedImageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 300
@@ -363,7 +362,7 @@ struct CroppedHeadThumbnailView: View {
                         .resizable()
                         .scaledToFill()
                 } else if isLoading {
-                    ProgressView()
+                    LoadingSkeleton()
                 } else {
                     Image(systemName: "photo")
                         .foregroundStyle(.secondary)
@@ -381,11 +380,12 @@ struct CroppedHeadThumbnailView: View {
                     isLoading = false
                     return
                 }
+                if loadedContentID != contentID {
+                    image = nil
+                    isLoading = true
+                    loadedContentID = contentID
+                }
                 await loadImage(request: request)
-            }
-            .onChange(of: contentID) { _, _ in
-                image = nil
-                isLoading = true
             }
         }
         .clipped()
@@ -395,44 +395,45 @@ struct CroppedHeadThumbnailView: View {
     @MainActor
     private func loadImage(request: PhotoThumbnailRequest) async {
         let cacheKey = request.cacheKey(for: head.id, crop: head.box)
+        let hasCachedImage: Bool
         if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
             image = cached
             onCroppedImageLoaded?(cached)
             isLoading = false
+            hasCachedImage = true
             guard onSourceImageLoaded != nil else { return }
-        } else if image == nil {
-            isLoading = true
+        } else {
+            hasCachedImage = false
+            if image == nil {
+                isLoading = true
+            }
         }
-        let source = await photos.thumbnail(
+
+        var finalSource: UIImage?
+        for await update in photos.thumbnailUpdates(
             for: request.assetIdentifier,
             size: request.sourceSize(for: head.box)
-        )
-        guard !Task.isCancelled else { return }
-        guard let source else {
-            if image == nil {
-                isLoading = false
+        ) {
+            guard !Task.isCancelled else { return }
+            onSourceImageLoaded?(update.image)
+            if update.isFinal {
+                finalSource = update.image
+                break
             }
+            guard !hasCachedImage,
+                  let preview = await croppedImage(from: update.image) else {
+                continue
+            }
+            image = preview
+            onCroppedImageLoaded?(preview)
+        }
+        guard !Task.isCancelled else { return }
+        guard let finalSource else {
+            isLoading = false
             return
         }
-        onSourceImageLoaded?(source)
-        if image != nil { return }
-        let box = head.box
-        let cropTask = Task.detached(priority: .userInitiated) { () -> UIImage? in
-            autoreleasepool {
-                do {
-                    return try ImageTensorFactory.croppedImage(
-                        image: source,
-                        normalizedBox: box
-                    )
-                } catch {
-                    Self.logger.error(
-                        "캐릭터 썸네일 크롭에 실패했습니다. error=\(error.localizedDescription, privacy: .public)"
-                    )
-                    return nil
-                }
-            }
-        }
-        let croppedImage = await cropTask.value
+        if hasCachedImage { return }
+        let croppedImage = await croppedImage(from: finalSource)
         guard !Task.isCancelled else { return }
         if let croppedImage {
             image = croppedImage
@@ -447,6 +448,25 @@ struct CroppedHeadThumbnailView: View {
             onCroppedImageLoaded?(croppedImage)
         }
         isLoading = false
+    }
+
+    private func croppedImage(from source: UIImage) async -> UIImage? {
+        let box = head.box
+        return await Task.detached(priority: .userInitiated) {
+            autoreleasepool {
+                do {
+                    return try ImageTensorFactory.croppedImage(
+                        image: source,
+                        normalizedBox: box
+                    )
+                } catch {
+                    Self.logger.error(
+                        "캐릭터 썸네일 크롭에 실패했습니다. error=\(error.localizedDescription, privacy: .public)"
+                    )
+                    return nil
+                }
+            }
+        }.value
     }
 }
 
@@ -496,7 +516,7 @@ struct DetectedHeadThumbnailView: View {
                         .position(x: boxRect.midX, y: boxRect.midY)
                         .shadow(color: .black.opacity(0.8), radius: 1)
                 } else if isLoading {
-                    ProgressView().tint(.white)
+                    LoadingSkeleton()
                 } else {
                     Image(systemName: "photo")
                         .foregroundStyle(.white.opacity(0.7))
@@ -517,14 +537,17 @@ struct DetectedHeadThumbnailView: View {
                 if image == nil {
                     isLoading = true
                 }
-                let loaded = await photos.thumbnail(
+                for await update in photos.thumbnailUpdates(
                     for: request.assetIdentifier,
                     size: request.size
-                )
-                guard !Task.isCancelled else { return }
-                if let loaded {
-                    image = loaded
+                ) {
+                    guard !Task.isCancelled else { return }
+                    image = update.image
+                    if update.isFinal {
+                        isLoading = false
+                    }
                 }
+                guard !Task.isCancelled else { return }
                 isLoading = false
             }
         }

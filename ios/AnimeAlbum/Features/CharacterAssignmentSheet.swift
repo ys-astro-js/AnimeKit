@@ -93,6 +93,7 @@ struct CharacterAssignmentSheet: View {
                 AddCharacterForm(
                     store: store,
                     headIDs: request.headIDs,
+                    showsCancellationAction: false,
                     onAdd: { label in
                         await registerCharacter(label: label)
                     },

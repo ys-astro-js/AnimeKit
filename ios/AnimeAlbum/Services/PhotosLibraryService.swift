@@ -308,12 +308,13 @@ extension PhotosLibraryService {
                     contentMode: .aspectFit,
                     options: options
                 ) { image, info in
+                    let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
                     let failed = info?[PHImageCancelledKey] as? Bool == true
                         || info?[PHImageErrorKey] != nil
                         || info?[PHImageResultIsInCloudKey] as? Bool == true
                     if failed {
                         requestState.complete(nil)
-                    } else {
+                    } else if !degraded {
                         requestState.complete(
                             image?.normalizedForPixelCoordinates()
                         )
@@ -323,6 +324,69 @@ extension PhotosLibraryService {
             }
         } onCancel: {
             requestState.cancel(manager: imageManager)
+        }
+    }
+
+    func thumbnailUpdates(
+        for assetIdentifier: String,
+        size: CGSize
+    ) -> AsyncStream<PhotoThumbnailUpdate> {
+        guard let asset = fetchAsset(identifier: assetIdentifier) else {
+            return AsyncStream { $0.finish() }
+        }
+        let targetSize = CGSize(
+            width: min(size.width, CGFloat(asset.pixelWidth)),
+            height: min(size.height, CGFloat(asset.pixelHeight))
+        )
+        guard targetSize.width > 0, targetSize.height > 0 else {
+            return AsyncStream { $0.finish() }
+        }
+        // PhotoKit may deliver a degraded preview before its final image in
+        // opportunistic mode. Surface both results and finish only on final.
+        let options = Self.thumbnailRequestOptions()
+        options.isNetworkAccessAllowed = true
+        let manager = imageManager
+
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) {
+            continuation in
+            let requestState = PhotoImageRequestState<Void>(
+                cancellationOutput: ()
+            )
+            continuation.onTermination = { _ in
+                requestState.cancel(manager: manager)
+            }
+            let shouldStart = requestState.attach {
+                continuation.finish()
+            }
+            guard shouldStart else { return }
+            let requestID = manager.requestImage(
+                for: asset,
+                targetSize: targetSize,
+                contentMode: .aspectFit,
+                options: options
+            ) { image, info in
+                let degraded = info?[PHImageResultIsDegradedKey] as? Bool
+                    ?? false
+                let failed = info?[PHImageCancelledKey] as? Bool == true
+                    || info?[PHImageErrorKey] != nil
+                    || info?[PHImageResultIsInCloudKey] as? Bool == true
+                if failed {
+                    requestState.complete(())
+                    return
+                }
+                if let image {
+                    continuation.yield(
+                        PhotoThumbnailUpdate(
+                            image: image.normalizedForPixelCoordinates(),
+                            isFinal: !degraded
+                        )
+                    )
+                }
+                if !degraded {
+                    requestState.complete(())
+                }
+            }
+            requestState.setRequestID(requestID, manager: manager)
         }
     }
 
@@ -633,9 +697,7 @@ extension PhotosLibraryService {
 
     private static func thumbnailRequestOptions() -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
-        // `thumbnail(for:size:)` exposes one result, so use PhotoKit's
-        // single-callback delivery mode instead of waiting for an upgrade.
-        options.deliveryMode = .fastFormat
+        options.deliveryMode = .opportunistic
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = false
         return options

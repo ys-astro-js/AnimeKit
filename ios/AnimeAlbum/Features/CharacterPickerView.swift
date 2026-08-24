@@ -11,6 +11,7 @@ struct AddCharacterSheet: View {
             AddCharacterForm(
                 store: store,
                 headIDs: headIDs,
+                showsCancellationAction: true,
                 onAdd: onAdd,
                 onSuccess: {
                     dismiss()
@@ -24,6 +25,7 @@ struct AddCharacterSheet: View {
 struct AddCharacterForm: View {
     let store: AppStore
     let headIDs: Set<UUID>
+    let showsCancellationAction: Bool
     let onAdd: (String) async -> Bool
     let onSuccess: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -55,17 +57,19 @@ struct AddCharacterForm: View {
         .navigationTitle("새로운 캐릭터")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                if #available(iOS 26.0, *) {
-                    Button(role: .cancel) {
-                        cancel()
+            if showsCancellationAction {
+                ToolbarItem(placement: .cancellationAction) {
+                    if #available(iOS 26.0, *) {
+                        Button(role: .cancel) {
+                            cancel()
+                        }
+                        .disabled(isSaving)
+                    } else {
+                        Button("취소", role: .cancel) {
+                            cancel()
+                        }
+                        .disabled(isSaving)
                     }
-                    .disabled(isSaving)
-                } else {
-                    Button("취소", role: .cancel) {
-                        cancel()
-                    }
-                    .disabled(isSaving)
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -79,6 +83,9 @@ struct AddCharacterForm: View {
                         .disabled(trimmedLabel.isEmpty || isSaving)
                 }
             }
+        }
+        .onAppear {
+            isNameFieldFocused = true
         }
         .task(id: headIDs) {
             representativeHead = nil
@@ -107,9 +114,7 @@ struct AddCharacterForm: View {
                     head: representativeHead
                 )
             } else if isLoadingRepresentativeHead {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
+                LoadingSkeleton(cornerRadius: 16)
             } else {
                 CharacterImagePlaceholder()
             }

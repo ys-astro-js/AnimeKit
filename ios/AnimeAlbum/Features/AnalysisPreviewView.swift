@@ -132,7 +132,7 @@ struct AnalysisPreviewView: View {
                         }
                     }
                 } else if isLoading {
-                    ProgressView().tint(.primary)
+                    LoadingSkeleton()
                 } else {
                     Label("미리보기를 불러올 수 없음", systemImage: "photo.badge.exclamationmark")
                         .font(.caption)
