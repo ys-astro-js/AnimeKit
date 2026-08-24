@@ -57,6 +57,11 @@ check(
 ) {
     "model-contract.json must define DETECTOR, FEATURE, and METRICS runtime models"
 }
+val archiveContract = rootContract["archive"].requiredObject("archive")
+val embeddingModelVersion = archiveContract.requiredString("embeddingModelVersion")
+check(embeddingModelVersion.isNotBlank()) {
+    "model-contract.json archive.embeddingModelVersion must not be blank"
+}
 
 val verifyMlModels by tasks.registering {
     inputs.files(modelContracts.map { modelRoot.file(it.fileName) })
@@ -103,6 +108,11 @@ android {
                 contract.warmupShape.joinToString(",").asBuildConfigString(),
             )
         }
+        buildConfigField(
+            "String",
+            "ML_EMBEDDING_MODEL_VERSION",
+            embeddingModelVersion.asBuildConfigString(),
+        )
         ndk {
             abiFilters += "arm64-v8a"
         }

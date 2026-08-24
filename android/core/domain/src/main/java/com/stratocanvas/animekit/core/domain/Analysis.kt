@@ -229,4 +229,5 @@ interface AnimeKitDataRepository :
     AlbumsRepository,
     CharacterOrganizationRepository,
     PhotoViewerRepository,
-    DuplicateScanRepository
+    DuplicateScanRepository,
+    CharacterDataRepository

@@ -13,6 +13,8 @@ object MlContract {
         "classification-1",
     ).joinToString(":")
 
+    val EMBEDDING_MODEL_VERSION: String = BuildConfig.ML_EMBEDDING_MODEL_VERSION
+
     const val DETECTOR_SIZE = 640
     const val FEATURE_SIZE = 384
     const val EMBEDDING_DIMENSIONS = 768

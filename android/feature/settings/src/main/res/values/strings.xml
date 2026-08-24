@@ -1,4 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">설정</string>
+    <string name="backup_and_restore">백업 및 복원</string>
+    <string name="import_character_data">캐릭터 데이터 불러오기</string>
+    <string name="export_character_data">캐릭터 데이터 내보내기</string>
+    <string name="reset_section">초기화</string>
+    <string name="reset_character_data">캐릭터 데이터 초기화</string>
+    <string name="import_mode_title">캐릭터 데이터를 어떻게 불러올까요?</string>
+    <string name="import_merge">병합</string>
+    <string name="import_replace">대치</string>
+    <string name="import_confirm">불러오기</string>
+    <string name="cancel">취소</string>
+    <string name="reset_character_data_title">캐릭터 데이터를 초기화할까요?</string>
+    <string name="reset_character_data_message">원본 사진은 삭제되지 않습니다.</string>
+    <string name="reset_confirm">초기화</string>
+    <string name="error_title">오류</string>
+    <string name="confirm">확인</string>
+    <string name="invalid_character_data_file">올바른 캐릭터 데이터 파일이 아닙니다.</string>
+    <string name="invalid_type_identifier">AnimeKit 캐릭터 데이터 파일이 아닙니다.</string>
+    <string name="unsupported_format_version">지원하지 않는 캐릭터 데이터 파일입니다.</string>
+    <string name="incompatible_embedding_model">현재 버전과 호환되지 않는 캐릭터 식별 정보입니다.</string>
+    <string name="empty_character_name">이름이 없는 캐릭터가 포함되어 있습니다.</string>
+    <string name="duplicate_character_name">중복된 캐릭터 이름이 포함되어 있습니다: %1$s</string>
+    <string name="invalid_embedding_dimension">%1$s의 캐릭터 식별 정보 크기가 올바르지 않습니다: %2$d</string>
+    <string name="invalid_embedding_value">%1$s의 캐릭터 식별 정보가 올바르지 않습니다.</string>
+    <string name="import_failed">캐릭터 데이터 불러오기 실패: %1$s</string>
+    <string name="export_failed">캐릭터 데이터 내보내기 실패: %1$s</string>
+    <string name="reset_failed">캐릭터 데이터 초기화 실패: %1$s</string>
+    <string name="import_review_refresh_failed">가져오기 완료, 검토 갱신 실패</string>
 </resources>

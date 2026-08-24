@@ -130,6 +130,11 @@
       "minimumQualityInclusive": 50
     }
   },
+  "archive": {
+    "typeIdentifier": "com.stratocanvas.animekit.character-data",
+    "formatVersion": 1,
+    "embeddingModelVersion": "eb2acdd29af1703388d3d0c04221add322bc9110/ccip-caformer-24-randaug-pruned"
+  },
   "crossBackendAcceptance": {
     "embeddingCosineSimilarityMinimum": 0.999,
     "detectionCountMustMatch": true,

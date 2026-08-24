@@ -2,6 +2,8 @@ package com.stratocanvas.animekit.core.media
 
 import android.util.Log
 import com.stratocanvas.animekit.core.domain.AnimeKitRepository
+import com.stratocanvas.animekit.core.domain.ExclusiveOperationLock
+import com.stratocanvas.animekit.core.domain.LibraryResetHost
 import com.stratocanvas.animekit.core.domain.MediaSourceRepository
 import com.stratocanvas.animekit.core.domain.MediaStoreQuery
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -58,7 +60,8 @@ class MediaLibraryCoordinator(
     private val onRefreshFailure: (Throwable) -> Unit = { error ->
         Log.e(TAG, "Media library refresh failed", error)
     },
-) {
+    private val exclusiveLock: ExclusiveOperationLock? = null,
+) : LibraryResetHost {
     private val started = AtomicBoolean(false)
     private val completedInitialSync = AtomicBoolean(false)
     private val operationMutex = Mutex()
@@ -110,7 +113,8 @@ class MediaLibraryCoordinator(
     }
 
     suspend fun refresh(notifyCompletion: Boolean = true) = withContext(ioDispatcher) {
-        operationMutex.withLock {
+        withExclusive {
+            operationMutex.withLock {
             mutableStatus.value = if (completedInitialSync.get()) {
                 MediaLibraryStatus.Refreshing
             } else {
@@ -174,13 +178,15 @@ class MediaLibraryCoordinator(
                 mutableStatus.value = MediaLibraryStatus.Failed(error)
                 throw error
             }
+            }
         }
         if (notifyCompletion) mutableSyncCompletions.emit(Unit)
     }
 
     suspend fun importPickerUris(contentUris: List<String>): PickerImportResult =
         withContext(ioDispatcher) {
-            val result = operationMutex.withLock {
+            val result = withExclusive {
+                operationMutex.withLock {
                 if (contentUris.isEmpty()) return@withLock PickerImportResult(0, emptyList())
                 val resolvedPhotos = mutableListOf<PhotoAsset>()
                 var importedCount = 0
@@ -211,6 +217,7 @@ class MediaLibraryCoordinator(
                 }
                 repository.upsertPhotos(resolvedPhotos)
                 PickerImportResult(importedCount, failures)
+                }
             }
             mutableSyncCompletions.emit(Unit)
             result
@@ -230,7 +237,23 @@ class MediaLibraryCoordinator(
         }
     }
 
-    private suspend fun establishBaseline(access: PhotoLibraryAccess): SyncCursor {
+    override suspend fun resetWithNewBaseline(reset: suspend (SyncCursor) -> Unit) =
+        withContext(ioDispatcher) {
+            operationMutex.withLock {
+                val cursor = currentBaselineCursor()
+                reset(cursor)
+                completedInitialSync.set(true)
+                mutableStatus.value = MediaLibraryStatus.Ready
+            }
+        }
+
+    private suspend fun <T> withExclusive(block: suspend () -> T): T {
+        val lock = exclusiveLock
+        return if (lock == null) block() else lock.withLock(block)
+    }
+
+    private suspend fun currentBaselineCursor(): SyncCursor {
+        val access = mediaSource.currentAccess()
         val baselineTimestamp = clock.millis().floorToSecond()
         val idsAtBaseline = if (access == PhotoLibraryAccess.Denied) {
             emptySet()
@@ -246,7 +269,11 @@ class MediaLibraryCoordinator(
                 .map(PhotoAsset::id)
                 .toSet()
         }
-        val cursor = SyncCursor(baselineTimestamp, idsAtBaseline)
+        return SyncCursor(baselineTimestamp, idsAtBaseline)
+    }
+
+    private suspend fun establishBaseline(access: PhotoLibraryAccess): SyncCursor {
+        val cursor = currentBaselineCursor()
         repository.initializeSyncCursor(cursor)
         return repository.snapshot().syncCursor ?: cursor
     }

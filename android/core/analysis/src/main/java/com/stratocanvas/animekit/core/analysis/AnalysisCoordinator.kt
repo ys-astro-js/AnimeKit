@@ -13,6 +13,7 @@ import com.stratocanvas.animekit.core.domain.AnalysisRepository
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.AnalysisStatus
+import com.stratocanvas.animekit.core.domain.ExclusiveOperationLock
 import com.stratocanvas.animekit.core.domain.ReanalysisRequestResult
 import com.stratocanvas.animekit.core.ml.MlContract
 import java.time.Clock
@@ -41,6 +42,7 @@ class WorkManagerAnalysisCoordinator(
     private val repository: AnalysisRepository,
     private val runId: () -> String = { UUID.randomUUID().toString() },
     private val clock: Clock = Clock.systemUTC(),
+    private val exclusiveLock: ExclusiveOperationLock? = null,
 ) : AnalysisCoordinator {
     private val operationMutex = Mutex()
 
@@ -49,28 +51,32 @@ class WorkManagerAnalysisCoordinator(
     }
 
     override suspend fun requestAnalysis() {
-        operationMutex.withLock {
-            val requestedRun = repository.requestAnalysisRun(
-                runId = runId(),
-                revision = MlContract.ANALYSIS_REVISION,
-                createdAtMillis = clock.millis(),
-            )
-            enqueueAnalysisThenDuplicateScan(requestedRun)
+        withExclusive {
+            operationMutex.withLock {
+                val requestedRun = repository.requestAnalysisRun(
+                    runId = runId(),
+                    revision = MlContract.ANALYSIS_REVISION,
+                    createdAtMillis = clock.millis(),
+                )
+                enqueueAnalysisThenDuplicateScan(requestedRun)
+            }
         }
     }
 
     override suspend fun requestReanalysis(photoId: String): ReanalysisRequestResult =
-        operationMutex.withLock {
-            val result = repository.requestReanalysisRun(
-                photoId = photoId,
-                runId = runId(),
-                revision = MlContract.ANALYSIS_REVISION,
-                createdAtMillis = clock.millis(),
-            )
-            if (result is ReanalysisRequestResult.Enqueued) {
-                enqueueAnalysisThenDuplicateScan(result.run)
+        withExclusive {
+            operationMutex.withLock {
+                val result = repository.requestReanalysisRun(
+                    photoId = photoId,
+                    runId = runId(),
+                    revision = MlContract.ANALYSIS_REVISION,
+                    createdAtMillis = clock.millis(),
+                )
+                if (result is ReanalysisRequestResult.Enqueued) {
+                    enqueueAnalysisThenDuplicateScan(result.run)
+                }
+                result
             }
-            result
         }
 
     private fun enqueueAnalysisThenDuplicateScan(run: AnalysisRun) {
@@ -98,10 +104,12 @@ class WorkManagerAnalysisCoordinator(
     }
 
     override suspend fun cancel() {
-        operationMutex.withLock {
-            val currentRun = repository.latestAnalysisRun.first() ?: return@withLock
-            workManager.cancelUniqueWork(ANALYSIS_CHAIN_NAME).await()
-            repository.cancelRun(currentRun.id, clock.millis())
+        withExclusive {
+            operationMutex.withLock {
+                val currentRun = repository.latestAnalysisRun.first() ?: return@withLock
+                workManager.cancelUniqueWork(ANALYSIS_CHAIN_NAME).await()
+                repository.cancelRun(currentRun.id, clock.millis())
+            }
         }
     }
 
@@ -114,6 +122,11 @@ class WorkManagerAnalysisCoordinator(
             ExistingPeriodicWorkPolicy.KEEP,
             request,
         )
+    }
+
+    private suspend fun <T> withExclusive(block: suspend () -> T): T {
+        val lock = exclusiveLock
+        return if (lock == null) block() else lock.withLock(block)
     }
 }
 

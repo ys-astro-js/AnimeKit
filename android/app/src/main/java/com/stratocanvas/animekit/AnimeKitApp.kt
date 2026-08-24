@@ -9,6 +9,8 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
@@ -49,6 +51,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformMotion
 import com.stratocanvas.animekit.core.designsystem.AnimeKitSharedTransitionProvider
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
+import com.stratocanvas.animekit.core.domain.CharacterDataArchiveContract
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.domain.AlbumHeadSummary
@@ -90,7 +93,10 @@ import com.stratocanvas.animekit.feature.review.ReviewUiState
 import com.stratocanvas.animekit.feature.review.ReviewViewModel
 import com.stratocanvas.animekit.feature.review.UnresolvedClusterScreen
 import com.stratocanvas.animekit.feature.review.UnresolvedScreen
+import com.stratocanvas.animekit.feature.settings.SettingsEffect
 import com.stratocanvas.animekit.feature.settings.SettingsScreen
+import com.stratocanvas.animekit.feature.settings.SettingsUiState
+import com.stratocanvas.animekit.feature.settings.SettingsViewModel
 import com.stratocanvas.animekit.feature.viewer.PhotoViewerEffect
 import com.stratocanvas.animekit.feature.viewer.PhotoViewerScreen
 import com.stratocanvas.animekit.feature.viewer.PhotoViewerUiState
@@ -603,7 +609,41 @@ private fun animeKitEntry(
     }
 
     SettingsRoute -> bottomSheetEntry(key) {
-        SettingsScreen()
+        val settingsViewModel = destinationViewModelFactories?.let { factories ->
+            viewModel<SettingsViewModel>(factory = factories.settings())
+        }
+        val state = settingsViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+            ?: SettingsUiState()
+        val importDocument = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+            settingsViewModel?.onImportDocumentSelected(uri?.toString())
+        }
+        val exportDocument = rememberLauncherForActivityResult(
+            CreateDocument(CharacterDataArchiveContract.MIME_TYPE),
+        ) { uri ->
+            settingsViewModel?.onExportDocumentSelected(uri?.toString())
+        }
+        LaunchedEffect(settingsViewModel) {
+            settingsViewModel?.effects?.collect { effect ->
+                when (effect) {
+                    SettingsEffect.OpenImportDocument ->
+                        importDocument.launch(CharacterDataArchiveContract.IMPORT_MIME_TYPES)
+                    is SettingsEffect.OpenExportDocument ->
+                        exportDocument.launch(effect.fileName)
+                }
+            }
+        }
+        SettingsScreen(
+            uiState = state,
+            onImport = { settingsViewModel?.onImportClicked() },
+            onExport = { settingsViewModel?.onExportClicked() },
+            onReset = { settingsViewModel?.onResetClicked() },
+            onSelectImportMode = { mode -> settingsViewModel?.onSelectImportMode(mode) },
+            onConfirmImportMode = { mode -> settingsViewModel?.onConfirmImportMode(mode) },
+            onDismissImportMode = { settingsViewModel?.onDismissImportMode() },
+            onConfirmReset = { settingsViewModel?.onConfirmReset() },
+            onDismissReset = { settingsViewModel?.onDismissReset() },
+            onDismissError = { settingsViewModel?.onDismissError() },
+        )
     }
 
     AnalysisStatusRoute -> bottomSheetEntry(key, stackId = ANALYSIS_STATUS_SHEET_STACK) {

@@ -14,8 +14,12 @@ import com.stratocanvas.animekit.core.domain.CharacterCandidate
 import com.stratocanvas.animekit.core.domain.CharacterHeadState
 import com.stratocanvas.animekit.core.domain.CharacterMutationResult
 import com.stratocanvas.animekit.core.domain.CharacterNameConflictException
+import com.stratocanvas.animekit.core.domain.CharacterDataArchiveException
+import com.stratocanvas.animekit.core.domain.CharacterDataImportMode
 import com.stratocanvas.animekit.core.domain.CharacterOrganizationRecord
 import com.stratocanvas.animekit.core.domain.DetectedHead
+import com.stratocanvas.animekit.core.domain.PortableCharacter
+import com.stratocanvas.animekit.core.domain.normalizedCharacterName
 import com.stratocanvas.animekit.core.domain.DuplicateFingerprint
 import com.stratocanvas.animekit.core.domain.DuplicateGroupReplacement
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
@@ -48,7 +52,6 @@ import io.objectbox.query.Query
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.Collator
-import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -772,6 +775,76 @@ internal class ObjectBoxAnimeKitRepository(
                 )
             }
         }
+
+    override suspend fun exportPortableCharacters(): List<PortableCharacter> = store.callInReadTx {
+        val collator = Collator.getInstance(Locale.getDefault())
+        characterBox.all
+            .sortedWith { left, right ->
+                collator.compare(left.label, right.label).takeUnless { result -> result == 0 }
+                    ?: left.id.compareTo(right.id)
+            }
+            .map { character ->
+                val embedding = character.mergedEmbedding
+                if (
+                    embedding == null ||
+                    embedding.size != EMBEDDING_DIMENSION ||
+                    embedding.any { value -> !value.isFinite() }
+                ) {
+                    throw CharacterDataArchiveException.InvalidExportEmbedding(character.label)
+                }
+                PortableCharacter(character.label, embedding.toList())
+            }
+    }
+
+    override suspend fun importPortableCharacters(
+        characters: List<PortableCharacter>,
+        mode: CharacterDataImportMode,
+        timestampMillis: Long,
+    ) {
+        store.runInTx {
+            unresolvedGroupBox.removeAll()
+            when (mode) {
+                CharacterDataImportMode.Merge -> {
+                    val existingKeys = characterBox.all.mapTo(mutableSetOf(), CharacterEntity::normalizedName)
+                    characters.forEach { character ->
+                        val key = character.name.normalizedCharacterName()
+                        if (key in existingKeys) return@forEach
+                        characterBox.put(importedCharacter(character, timestampMillis))
+                        existingKeys += key
+                    }
+                }
+                CharacterDataImportMode.Replace -> {
+                    val assigned = headBox.all.filter { head -> head.characterId != 0L }
+                    assigned.forEach { head ->
+                        head.characterId = 0
+                        head.unresolvedGroupUuid = null
+                    }
+                    if (assigned.isNotEmpty()) headBox.put(assigned)
+                    characterBox.removeAll()
+                    if (characters.isNotEmpty()) {
+                        characterBox.put(characters.map { character ->
+                            importedCharacter(character, timestampMillis)
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun resetInternalLibrary(cursor: SyncCursor) {
+        store.runInTx {
+            photoBox.removeAll()
+            headBox.removeAll()
+            characterBox.removeAll()
+            cursorBox.removeAll()
+            runBox.removeAll()
+            duplicateHashBox.removeAll()
+            duplicateGroupBox.removeAll()
+            duplicateScanStateBox.removeAll()
+            unresolvedGroupBox.removeAll()
+            cursorBox.put(cursor.toEntity())
+        }
+    }
 
     override suspend fun headsByIds(headIds: Set<String>): List<DetectedHead> {
         if (headIds.isEmpty()) return emptyList()
@@ -1892,10 +1965,22 @@ private fun CharacterEntity.applyAggregate(aggregate: CharacterAggregate) {
     representativeHeadUuid = aggregate.representativeHeadId
 }
 
-private fun String.normalizedCharacterName(): String = Normalizer
-    .normalize(this, Normalizer.Form.NFD)
-    .replace(COMBINING_MARKS, "")
-    .lowercase(Locale.ROOT)
+private fun importedCharacter(
+    character: PortableCharacter,
+    timestampMillis: Long,
+): CharacterEntity {
+    val embedding = character.mergedEmbedding.toFloatArray()
+    require(embedding.size == EMBEDDING_DIMENSION && embedding.all(Float::isFinite)) {
+        "Imported character embedding must be ${EMBEDDING_DIMENSION} finite values"
+    }
+    return CharacterEntity(
+        label = character.name,
+        normalizedName = character.name.normalizedCharacterName(),
+        mergedEmbedding = embedding,
+        createdAtMillis = timestampMillis,
+        updatedAtMillis = timestampMillis,
+    )
+}
 
 private fun PhotoAssetEntity.isAnalysisCandidate(revision: String): Boolean {
     if (availabilityRaw != PhotoAvailability.Available.name) return false
@@ -1990,7 +2075,6 @@ private fun PhotoAsset.resolutionLabel(): String {
     return "$width × $height"
 }
 
-private val COMBINING_MARKS = "\\p{M}+".toRegex()
 private const val PDQ_FINGERPRINT_WORDS = 4
 private const val PDQ_FINGERPRINT_BYTES = PDQ_FINGERPRINT_WORDS * Long.SIZE_BYTES
 private const val UNRESOLVED_VIEWER_TITLE = "검토 필요"
