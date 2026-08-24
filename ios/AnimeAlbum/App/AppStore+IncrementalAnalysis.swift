@@ -29,24 +29,21 @@ extension AppStore {
             var albumAdditions: [String: Set<String>] = [:]
             completed.reserveCapacity(result.heads.count)
             for (index, var head) in result.heads.enumerated() {
-                let approximate = try await repository.nearestCharacters(
-                    to: head.embedding,
-                    count: AppConstants.nearestCandidateCount
-                )
-                let exact = approximate.isEmpty
-                    ? []
-                    : try await inference.distances(
-                        query: head.embedding,
-                        candidates: approximate.map { $0.0.mergedEmbedding }
+                let queryEmbedding = head.embedding
+                let characterSnapshot = characters
+                let confidenceMatch = await Task.detached(
+                    priority: .userInitiated
+                ) {
+                    CharacterConfidenceVerifier.match(
+                        queryEmbedding: queryEmbedding,
+                        querySupport: 1,
+                        among: characterSnapshot,
+                        purpose: .head
                     )
-                let best = exact.indices.min(by: { exact[$0] < exact[$1] })
-                let nearestCharacter = best.map { approximate[$0].0 }
-                let nearestDistance = best.map { exact[$0] }
-                let isMatched = nearestDistance.map {
-                    $0 <= AppConstants.headToCharacterMergedThreshold
-                } ?? false
+                }.value
+                let nearestCharacter = confidenceMatch?.character
                 var matchedAlbumID: String?
-                if isMatched, var nearestCharacter {
+                if var nearestCharacter {
                     head.characterID = nearestCharacter.id
                     if nearestCharacter.albumIdentifier == nil {
                         nearestCharacter.albumIdentifier = try await photos
@@ -64,7 +61,7 @@ extension AppStore {
                 currentSyncClassifications.append(LiveHeadClassification(
                     id: head.id,
                     ordinal: index + 1,
-                    matchedLabel: isMatched ? nearestCharacter?.label : nil
+                    matchedLabel: nearestCharacter?.label
                 ))
                 if let albumID = matchedAlbumID {
                     albumAdditions[albumID, default: []].insert(asset.id)

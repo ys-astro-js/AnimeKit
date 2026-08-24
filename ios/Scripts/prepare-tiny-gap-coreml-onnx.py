@@ -14,7 +14,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 
 EXPECTED_SOURCE_SHA256 = (
-    "5c68c706fd63f354917a1505f73421a743a4e8a92cb4171b58e400de3af84954"
+    "9f4f4ccd548d579a8f6c119aa11d77f132c5b6796fc2333bfc7becf243036c1d"
 )
 
 

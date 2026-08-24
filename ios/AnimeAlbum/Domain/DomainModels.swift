@@ -8,18 +8,16 @@ enum AppConstants {
     static let detectorConfidence: Float = 0.365
     static let detectorIoU: Float = 0.7
     static let headPaddingRatio: CGFloat = 0.125
-    static let headToHeadThreshold: Float = 0.3150740862
-    static let headToCharacterMergedThreshold: Float = 0.2907310724
-    static let clusterMergedToCharacterMergedThreshold: Float = 0.2862105966
-    static let opticsMaxEpsilon: Float = 0.3210796118
-    static let opticsMinimumSamples = 4
+    static let opticsMaxEpsilon: Float = 0.199975
+    static let opticsMinimumSamples = 3
     static let opticsMinimumClusterSize = 2
-    static let opticsXi: Float = 0.01
-    static let nearestCandidateCount = 5
+    static let opticsXi: Float = 0.03
     static let detectorRevision = "06604feee81983792a57c21081e539c0ae229833"
-    static let embeddingRevision = "39c7bb32f83c11bbb13cb23058f8852a4dac88ed"
-    static let embeddingModel = "tiny-gap-single-arcface-stage3x1"
-    static let embeddingModelVersion = "\(embeddingRevision)/\(embeddingModel)"
+    static let embeddingModel = "phase2-rejection-heavy-stage3x1.0"
+    static let embeddingSourceSHA256 =
+        "9f4f4ccd548d579a8f6c119aa11d77f132c5b6796fc2333bfc7becf243036c1d"
+    static let embeddingModelVersion =
+        "\(embeddingModel)/\(embeddingSourceSHA256)"
     static let preprocessingVersion = "rgb-top-left-dinov3-256-head-1.25-v1"
     static let modelVersion = "\(detectorRevision):\(embeddingModelVersion):\(preprocessingVersion)"
 }

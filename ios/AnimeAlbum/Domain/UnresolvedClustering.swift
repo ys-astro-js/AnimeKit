@@ -31,7 +31,7 @@ enum UnresolvedClustering {
         [
             "v1",
             AppConstants.modelVersion,
-            String(AppConstants.clusterMergedToCharacterMergedThreshold),
+            CharacterConfidenceVerifier.policyVersion,
             clusteringConfiguration,
         ].joined(separator: ":")
     }
@@ -73,40 +73,20 @@ enum UnresolvedClustering {
 
     static func characterMatch(
         for clusterEmbedding: [Float],
+        querySupport: Int,
         among characters: [CharacterRecord]
     ) -> ClusterCharacterMatch? {
-        guard clusterEmbedding.count == AppConstants.embeddingDimensions,
-              VectorMath.l2Norm(clusterEmbedding) > .ulpOfOne else {
-            return nil
-        }
-
-        let nearest = characters.compactMap {
-            character -> (character: CharacterRecord, distance: Float)? in
-            let embedding = character.mergedEmbedding
-            guard embedding.count == clusterEmbedding.count,
-                  VectorMath.l2Norm(embedding) > .ulpOfOne else {
-                return nil
-            }
-            let distance = VectorMath.embeddingDistance(clusterEmbedding, embedding)
-            guard distance.isFinite else { return nil }
-            return (character, distance)
-        }.min {
-            if $0.distance != $1.distance {
-                return $0.distance < $1.distance
-            }
-            return $0.character.id < $1.character.id
-        }
-
-        guard let nearest,
-              nearest.distance
-                <= AppConstants.clusterMergedToCharacterMergedThreshold else {
+        guard let match = CharacterConfidenceVerifier.match(
+            queryEmbedding: clusterEmbedding,
+            querySupport: querySupport,
+            among: characters,
+            purpose: .cluster
+        ) else {
             return nil
         }
         return ClusterCharacterMatch(
-            characterID: nearest.character.id,
-            matchPercentage: VectorMath.matchPercentage(
-                for: nearest.distance
-            )
+            characterID: match.character.id,
+            matchPercentage: VectorMath.matchPercentage(for: match.distance)
         )
     }
 

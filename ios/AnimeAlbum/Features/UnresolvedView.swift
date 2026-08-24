@@ -208,7 +208,7 @@ struct UnresolvedClusterGrid<Content: View>: View {
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: rowSpacing) {
-                ForEach(clusters, id: \.id) { cluster in
+                ForEach(clusters, id: \.representativeHeadID) { cluster in
                     content(cluster)
                 }
             }

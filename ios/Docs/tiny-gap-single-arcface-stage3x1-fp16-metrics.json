@@ -1,11 +1,11 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "model": {
-    "name": "tiny-gap-single-arcface-stage3x1",
+    "name": "phase2-rejection-heavy-stage3x1.0",
     "precision": "fp16",
     "dynamic_batch": true,
-    "production_onnx_sha256": "d04f109267fcbdeea345c63fda95b50f1e2f96ee15c9c5943a52b610fe21ea4b",
-    "source_onnx_sha256": "5c68c706fd63f354917a1505f73421a743a4e8a92cb4171b58e400de3af84954"
+    "production_onnx_sha256": "1067c4e3620f2827df30d9ea65aad47f4d61a96c69d2a25bda5f40866b52fe8b",
+    "source_onnx_sha256": "9f4f4ccd548d579a8f6c119aa11d77f132c5b6796fc2333bfc7becf243036c1d"
   },
   "input": {
     "size": 256,
@@ -14,27 +14,33 @@
     "standard_deviation": [0.229, 0.224, 0.225]
   },
   "distance": "(1 - cosine_similarity) / 2 over L2-normalized embeddings",
-  "head_to_head": {
-    "threshold": 0.3150740862,
-    "f1": 0.8674329501915709,
-    "precision": 0.9363110008271298,
-    "recall": 0.807994289793005,
-    "true_positive": 2264,
-    "false_positive": 154,
-    "false_negative": 538,
-    "ordered_pair_count": 114244
+  "selection_contract": {
+    "identity_selection": "maximum centroid cosine only",
+    "confidence_top_k": 32,
+    "confidence_may_change_identity": false,
+    "acceptance_rule": "score > threshold"
   },
-  "head_to_character_merged": {
-    "threshold": 0.2907310724
+  "head_to_character": {
+    "policy": "top-1 NAC confidence verifier",
+    "threshold": 0.12215048439741145,
+    "coreml_score_margin": 0.007461656160849189,
+    "holdout_top1_retention": 0.7583007352626616,
+    "holdout_far": 0.027359580800405268
   },
-  "cluster_merged_to_character_merged": {
-    "threshold": 0.2862105966
+  "cluster_to_character": {
+    "policy": "top-1 NAC confidence verifier",
+    "threshold": 0.15651868972502717,
+    "coreml_score_margin": 0.00654524848458045,
+    "holdout_top1_retention": 0.8026501884843198,
+    "holdout_far": 0.014158424756205672
   },
   "optics": {
-    "max_eps": 0.3210796118,
-    "min_samples": 4,
+    "max_eps": 0.199975,
+    "min_samples": 3,
     "min_cluster_size": 2,
-    "xi": 0.01,
-    "adjusted_rand_index": 0.7481848123
-  }
+    "xi": 0.03,
+    "holdout_macro_pair_precision": 0.9744245059950483,
+    "holdout_macro_pair_recall": 0.4113095238095238
+  },
+  "policy_report_sha256": "1ee705bc0498b7c328a4ab1965bdfcdcfc0706756d965446f6e9a6e00f502b57"
 }

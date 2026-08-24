@@ -308,13 +308,12 @@ extension PhotosLibraryService {
                     contentMode: .aspectFit,
                     options: options
                 ) { image, info in
-                    let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
                     let failed = info?[PHImageCancelledKey] as? Bool == true
                         || info?[PHImageErrorKey] != nil
                         || info?[PHImageResultIsInCloudKey] as? Bool == true
                     if failed {
                         requestState.complete(nil)
-                    } else if !degraded {
+                    } else {
                         requestState.complete(
                             image?.normalizedForPixelCoordinates()
                         )
@@ -634,7 +633,9 @@ extension PhotosLibraryService {
 
     private static func thumbnailRequestOptions() -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
+        // `thumbnail(for:size:)` exposes one result, so use PhotoKit's
+        // single-callback delivery mode instead of waiting for an upgrade.
+        options.deliveryMode = .fastFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = false
         return options

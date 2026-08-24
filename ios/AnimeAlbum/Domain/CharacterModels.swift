@@ -76,6 +76,229 @@ struct CharacterRecord: Identifiable, Hashable, Sendable {
     }
 }
 
+enum CharacterMatchPurpose: Sendable {
+    case head
+    case cluster
+}
+
+struct CharacterConfidenceMatch: Sendable {
+    let character: CharacterRecord
+    let cosineSimilarity: Float
+    let verifierScore: Double
+
+    var distance: Float {
+        (1 - cosineSimilarity) / 2
+    }
+}
+
+enum CharacterConfidenceVerifier {
+    static let policyVersion =
+        "phase2-practical-top1-nac/1ee705bc0498b7c328a4ab1965bdfcdcfc0706756d965446f6e9a6e00f502b57"
+    static let confidenceCandidateCount = 32
+
+    private struct Policy {
+        let threshold: Double
+        let coefficients: [Double]
+        let means: [Double]
+        let scales: [Double]
+    }
+
+    private struct RankedCandidate {
+        let character: CharacterRecord
+        let similarity: Float
+    }
+
+    static func threshold(for purpose: CharacterMatchPurpose) -> Double {
+        policy(for: purpose).threshold
+    }
+
+    static func match(
+        queryEmbedding: [Float],
+        querySupport: Int,
+        among characters: [CharacterRecord],
+        purpose: CharacterMatchPurpose
+    ) -> CharacterConfidenceMatch? {
+        guard queryEmbedding.count == AppConstants.embeddingDimensions,
+              queryEmbedding.allSatisfy(\.isFinite),
+              VectorMath.l2Norm(queryEmbedding) > .ulpOfOne else {
+            return nil
+        }
+
+        let validCharacters = characters.filter {
+            $0.mergedEmbedding.count == queryEmbedding.count
+                && $0.mergedEmbedding.allSatisfy(\.isFinite)
+                && VectorMath.l2Norm($0.mergedEmbedding) > .ulpOfOne
+        }
+        let similarities = VectorMath.cosineSimilarities(
+            query: queryEmbedding,
+            candidates: validCharacters.map(\.mergedEmbedding)
+        )
+        let ranked = zip(validCharacters, similarities)
+            .map { character, similarity in
+                RankedCandidate(
+                    character: character,
+                    similarity: similarity
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.similarity != rhs.similarity {
+                    return lhs.similarity > rhs.similarity
+                }
+                return lhs.character.id < rhs.character.id
+            }
+        guard let topCandidate = ranked.first else { return nil }
+
+        let confidenceSimilarities = ranked.prefix(confidenceCandidateCount)
+            .map { Double($0.similarity) }
+        let score = confidenceScore(
+            similarities: confidenceSimilarities,
+            gallerySize: ranked.count,
+            gallerySupport: topCandidate.character.memberHeadIDs.count,
+            querySupport: querySupport,
+            purpose: purpose
+        )
+        guard score > threshold(for: purpose) else { return nil }
+
+        return CharacterConfidenceMatch(
+            character: topCandidate.character,
+            cosineSimilarity: topCandidate.similarity,
+            verifierScore: score
+        )
+    }
+
+    static func confidenceScore(
+        similarities: [Double],
+        gallerySize: Int,
+        gallerySupport: Int,
+        querySupport: Int,
+        purpose: CharacterMatchPurpose
+    ) -> Double {
+        precondition(!similarities.isEmpty)
+        precondition(similarities.count <= confidenceCandidateCount)
+
+        let top1 = similarities[0]
+        let hasCompetitor = similarities.count > 1
+        let top1MinusTop2: Double
+        let top1MinusOtherMean: Double
+        let nacLogOdds: Double
+        if hasCompetitor {
+            let others = similarities.dropFirst()
+            top1MinusTop2 = top1 - others[others.startIndex]
+            top1MinusOtherMean = top1
+                - others.reduce(0, +) / Double(others.count)
+            let maximumOther = others.max()!
+            let logSumExponential = maximumOther + log(
+                others.reduce(0) {
+                    $0 + exp($1 - maximumOther)
+                }
+            )
+            nacLogOdds = top1 - logSumExponential
+        } else {
+            top1MinusTop2 = 0
+            top1MinusOtherMean = 0
+            nacLogOdds = 0
+        }
+
+        let clampedGallerySize = min(max(gallerySize, 1), 4_340)
+        let clampedGallerySupport = min(max(gallerySupport, 1), 4)
+        let clampedQuerySupport = min(max(querySupport, 1), 8)
+        let features = [
+            top1,
+            top1MinusTop2,
+            top1MinusOtherMean,
+            nacLogOdds,
+            log1p(Double(clampedGallerySize)),
+            log2(Double(clampedGallerySupport)),
+            log2(Double(clampedQuerySupport)),
+            hasCompetitor ? 1.0 : 0.0,
+        ]
+        let policy = policy(for: purpose)
+        precondition(
+            policy.coefficients.count == features.count
+                && policy.means.count == features.count
+                && policy.scales.count == features.count
+        )
+        return features.indices.reduce(0) { score, index in
+            score + policy.coefficients[index]
+                * (features[index] - policy.means[index])
+                / policy.scales[index]
+        }
+    }
+
+    private static func policy(for purpose: CharacterMatchPurpose) -> Policy {
+        switch purpose {
+        case .head:
+            Policy(
+                threshold: 0.12215048439741145,
+                coefficients: [
+                    0.8100432690713832,
+                    0.3771308756625542,
+                    0.14108057902703042,
+                    0.03249948293091002,
+                    -0.04999420471047544,
+                    -0.12663316511579165,
+                    0,
+                    -0.4026249863991139,
+                ],
+                means: [
+                    0.48714070827221023,
+                    0.14354546729259512,
+                    0.2831754203548948,
+                    -2.2258971876708475,
+                    4.172845908418326,
+                    1.0000000000058158,
+                    0,
+                    0.8571428571652695,
+                ],
+                scales: [
+                    0.21763559005134392,
+                    0.16931295598043283,
+                    0.20648865236996672,
+                    1.2405125178587848,
+                    2.558462569558219,
+                    0.8164965809229826,
+                    0.000001,
+                    0.3499271061050613,
+                ]
+            )
+        case .cluster:
+            Policy(
+                threshold: 0.15651868972502717,
+                coefficients: [
+                    0.745143578989917,
+                    0.5034147394057235,
+                    0.026308556206706194,
+                    -0.0020287123105213797,
+                    -0.016838744458920786,
+                    -0.13176552947607376,
+                    -0.15400159115660908,
+                    -0.38636278661901974,
+                ],
+                means: [
+                    0.5457192061101624,
+                    0.1687022375527583,
+                    0.3219026856026218,
+                    -2.1876870918675277,
+                    4.172845908531112,
+                    1.000000000010788,
+                    1.5000000000055491,
+                    0.8571428571583685,
+                ],
+                scales: [
+                    0.24480568980379183,
+                    0.19565837631842564,
+                    0.23461822267573218,
+                    1.236236596177854,
+                    2.558462569558815,
+                    0.8164965809317815,
+                    1.1180339887335795,
+                    0.34992710611378125,
+                ]
+            )
+        }
+    }
+}
+
 enum CharacterDataImportMode: Sendable {
     case merge
     case replace

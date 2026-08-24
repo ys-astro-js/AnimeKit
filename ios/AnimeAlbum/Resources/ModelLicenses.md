@@ -3,7 +3,7 @@
 This proof of concept bundles model artifacts from:
 
 - `deepghs/anime_head_detection` `head_detect_v2.0_n_yv11/model.pt` at revision `06604feee81983792a57c21081e539c0ae229833` (repository: MIT; the exported Core ML metadata identifies Ultralytics/AGPL-3.0, so redistribution requires separate review)
-- the supplied `tiny-gap-single-arcface-stage3x1` artifact, derived from `timm/convnext_tiny.dinov3_lvd1689m` at revision `39c7bb32f83c11bbb13cb23058f8852a4dac88ed` (redistribution terms require separate review)
+- the supplied Phase 2 `rejection-heavy` epoch 3, stage-3 scale 1.0 artifact (source SHA-256 `9f4f4ccd548d579a8f6c119aa11d77f132c5b6796fc2333bfc7becf243036c1d`), derived from `timm/convnext_tiny.dinov3_lvd1689m` at revision `39c7bb32f83c11bbb13cb23058f8852a4dac88ed` (redistribution terms require separate review)
 - `deepghs/ccip_onnx` at revision `eb2acdd29af1703388d3d0c04221add322bc9110` for Android (OpenRAIL)
 
 Redistribution outside an internal technical proof must be reviewed against the complete license text in each upstream repository.

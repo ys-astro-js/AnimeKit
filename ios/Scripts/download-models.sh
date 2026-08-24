@@ -63,7 +63,7 @@ elif [ ! -f "$DEST/$TINY_GAP_OUTPUT" ]; then
   echo "Set TINY_GAP_MODEL_SOURCE to model_fp16.onnx and run this script again." >&2
   exit 1
 fi
-verify "d04f109267fcbdeea345c63fda95b50f1e2f96ee15c9c5943a52b610fe21ea4b" "$TINY_GAP_OUTPUT"
+verify "1067c4e3620f2827df30d9ea65aad47f4d61a96c69d2a25bda5f40866b52fe8b" "$TINY_GAP_OUTPUT"
 
 if [ -n "${COREML_PYTHON:-}" ]; then
   coreml_python="$COREML_PYTHON"

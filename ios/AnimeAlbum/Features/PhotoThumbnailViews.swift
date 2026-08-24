@@ -78,8 +78,9 @@ struct PhotoThumbnailRequest: Hashable, Sendable {
         )
     }
 
-    func cacheKey(for id: UUID) -> NSString {
-        "\(id.uuidString):\(pixelWidth)x\(pixelHeight)" as NSString
+    func cacheKey(for id: UUID, crop: NormalizedBox) -> NSString {
+        let cropKey = "\(crop.minX),\(crop.minY),\(crop.maxX),\(crop.maxY)"
+        return "\(id.uuidString):\(cropKey):\(pixelWidth)x\(pixelHeight)" as NSString
     }
 
     private static func roundedCacheDimension(_ value: CGFloat) -> CGFloat {
@@ -349,6 +350,12 @@ struct CroppedHeadThumbnailView: View {
                 viewSize: proxy.size,
                 displayScale: displayScale
             )
+            let contentID = CroppedHeadThumbnailContentID(
+                request: request,
+                headID: head.id,
+                assetIdentifier: head.assetIdentifier,
+                box: head.box
+            )
             ZStack {
                 Rectangle().fill(.quaternary)
                 if let image {
@@ -363,8 +370,8 @@ struct CroppedHeadThumbnailView: View {
                 }
             }
             .task(
-                id: PhotoImageLoadTaskID(
-                    request: request,
+                id: CroppedHeadImageLoadTaskID(
+                    contentID: contentID,
                     scenePhase: scenePhase
                 )
             ) {
@@ -376,7 +383,7 @@ struct CroppedHeadThumbnailView: View {
                 }
                 await loadImage(request: request)
             }
-            .onChange(of: request) { _, _ in
+            .onChange(of: contentID) { _, _ in
                 image = nil
                 isLoading = true
             }
@@ -387,7 +394,7 @@ struct CroppedHeadThumbnailView: View {
 
     @MainActor
     private func loadImage(request: PhotoThumbnailRequest) async {
-        let cacheKey = request.cacheKey(for: head.id)
+        let cacheKey = request.cacheKey(for: head.id, crop: head.box)
         if let cached = Self.croppedImageCache.object(forKey: cacheKey) {
             image = cached
             onCroppedImageLoaded?(cached)
@@ -529,5 +536,17 @@ struct DetectedHeadThumbnailView: View {
 
 struct PhotoImageLoadTaskID: Hashable {
     var request: PhotoThumbnailRequest?
+    var scenePhase: ScenePhase
+}
+
+private struct CroppedHeadThumbnailContentID: Hashable {
+    var request: PhotoThumbnailRequest?
+    var headID: UUID
+    var assetIdentifier: String
+    var box: NormalizedBox
+}
+
+private struct CroppedHeadImageLoadTaskID: Hashable {
+    var contentID: CroppedHeadThumbnailContentID
     var scenePhase: ScenePhase
 }

@@ -29,6 +29,7 @@ struct AddCharacterForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var representativeHead: HeadDetection?
+    @State private var isLoadingRepresentativeHead = true
     @State private var isSaving = false
     @FocusState private var isNameFieldFocused: Bool
 
@@ -57,12 +58,12 @@ struct AddCharacterForm: View {
             ToolbarItem(placement: .cancellationAction) {
                 if #available(iOS 26.0, *) {
                     Button(role: .cancel) {
-                        dismiss()
+                        cancel()
                     }
                     .disabled(isSaving)
                 } else {
                     Button("취소", role: .cancel) {
-                        dismiss()
+                        cancel()
                     }
                     .disabled(isSaving)
                 }
@@ -79,17 +80,20 @@ struct AddCharacterForm: View {
                 }
             }
         }
-        .onAppear {
-            isNameFieldFocused = true
-        }
         .task(id: headIDs) {
+            representativeHead = nil
+            isLoadingRepresentativeHead = true
             do {
-                representativeHead = try await store.representativeHead(
+                let loadedHead = try await store.representativeHead(
                     forCharacterRegistrationHeadIDs: headIDs
                 )
+                guard !Task.isCancelled else { return }
+                representativeHead = loadedHead
             } catch {
                 store.errorMessage = error.localizedDescription
             }
+            guard !Task.isCancelled else { return }
+            isLoadingRepresentativeHead = false
         }
         .interactiveDismissDisabled(isSaving)
     }
@@ -102,10 +106,12 @@ struct AddCharacterForm: View {
                     photos: store.photos,
                     head: representativeHead
                 )
-            } else {
+            } else if isLoadingRepresentativeHead {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.quaternary)
+            } else {
+                CharacterImagePlaceholder()
             }
         }
         .frame(width: 160, height: 160)
@@ -121,6 +127,7 @@ struct AddCharacterForm: View {
     private func addCharacter() {
         guard !trimmedLabel.isEmpty, !isSaving else { return }
         let label = trimmedLabel
+        isNameFieldFocused = false
         isSaving = true
         Task {
             if await onAdd(label) {
@@ -128,6 +135,14 @@ struct AddCharacterForm: View {
             } else {
                 isSaving = false
             }
+        }
+    }
+
+    private func cancel() {
+        isNameFieldFocused = false
+        Task { @MainActor in
+            await Task.yield()
+            dismiss()
         }
     }
 }

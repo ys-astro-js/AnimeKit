@@ -30,9 +30,29 @@ enum VectorMath {
         return result
     }
 
-    static func cosineDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
+    static func cosineSimilarity(_ lhs: [Float], _ rhs: [Float]) -> Float {
         precondition(lhs.count == rhs.count)
-        guard !lhs.isEmpty else { return 1 }
+        guard !lhs.isEmpty else { return 0 }
+        return cosineSimilarity(lhs, rhs, lhsNorm: l2Norm(lhs))
+    }
+
+    static func cosineSimilarities(
+        query: [Float],
+        candidates: [[Float]]
+    ) -> [Float] {
+        precondition(candidates.allSatisfy { $0.count == query.count })
+        let queryNorm = l2Norm(query)
+        return candidates.map {
+            cosineSimilarity(query, $0, lhsNorm: queryNorm)
+        }
+    }
+
+    private static func cosineSimilarity(
+        _ lhs: [Float],
+        _ rhs: [Float],
+        lhsNorm: Float
+    ) -> Float {
+        guard !lhs.isEmpty else { return 0 }
         var dot: Float = 0
         vDSP_dotpr(
             lhs,
@@ -42,15 +62,19 @@ enum VectorMath {
             &dot,
             vDSP_Length(lhs.count)
         )
-        let denominator = l2Norm(lhs) * l2Norm(rhs)
-        guard denominator > .ulpOfOne else { return 1 }
-        return 1 - dot / denominator
+        let denominator = lhsNorm * l2Norm(rhs)
+        guard denominator > .ulpOfOne else { return 0 }
+        return min(1, max(-1, dot / denominator))
+    }
+
+    static func cosineDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
+        1 - cosineSimilarity(lhs, rhs)
     }
 
     /// Tiny-GAP's metric contract maps cosine similarity to [0, 1]
     /// with `(1 - similarity) / 2`.
     static func embeddingDistance(_ lhs: [Float], _ rhs: [Float]) -> Float {
-        min(1, max(0, cosineDistance(lhs, rhs) / 2))
+        (1 - cosineSimilarity(lhs, rhs)) / 2
     }
 
     static func matchPercentage(for distance: Float) -> Int {

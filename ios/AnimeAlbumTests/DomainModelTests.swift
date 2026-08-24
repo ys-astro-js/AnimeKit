@@ -346,21 +346,69 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(AppConstants.detectorConfidence, 0.365)
         XCTAssertEqual(AppConstants.embeddingInputSize, 256)
         XCTAssertEqual(AppConstants.headPaddingRatio, 0.125)
-        XCTAssertEqual(AppConstants.headToHeadThreshold, 0.3150741, accuracy: 0.000001)
         XCTAssertEqual(
-            AppConstants.headToCharacterMergedThreshold,
-            0.2907311,
-            accuracy: 0.000001
+            CharacterConfidenceVerifier.threshold(for: .head),
+            0.12215048439741145
         )
         XCTAssertEqual(
-            AppConstants.clusterMergedToCharacterMergedThreshold,
-            0.2862106,
-            accuracy: 0.000001
+            CharacterConfidenceVerifier.threshold(for: .cluster),
+            0.15651868972502717
         )
-        XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.3210796, accuracy: 0.000001)
-        XCTAssertEqual(AppConstants.opticsMinimumSamples, 4)
+        XCTAssertEqual(AppConstants.opticsMaxEpsilon, 0.199975, accuracy: 0.000001)
+        XCTAssertEqual(AppConstants.opticsMinimumSamples, 3)
         XCTAssertEqual(AppConstants.opticsMinimumClusterSize, 2)
-        XCTAssertEqual(AppConstants.opticsXi, 0.01)
+        XCTAssertEqual(AppConstants.opticsXi, 0.03)
+        XCTAssertEqual(
+            AppConstants.embeddingSourceSHA256,
+            "9f4f4ccd548d579a8f6c119aa11d77f132c5b6796fc2333bfc7becf243036c1d"
+        )
+    }
+
+    func testCharacterConfidenceScoresMatchPinnedPhase2Policy() {
+        let similarities = [0.8, 0.7, 0.6, 0.5]
+
+        XCTAssertEqual(
+            CharacterConfidenceVerifier.confidenceScore(
+                similarities: similarities,
+                gallerySize: 4,
+                gallerySupport: 1,
+                querySupport: 1,
+                purpose: .head
+            ),
+            1.0861437127590192,
+            accuracy: 0.000000000001
+        )
+        XCTAssertEqual(
+            CharacterConfidenceVerifier.confidenceScore(
+                similarities: similarities,
+                gallerySize: 4,
+                gallerySupport: 1,
+                querySupport: 3,
+                purpose: .cluster
+            ),
+            0.5902543744572543,
+            accuracy: 0.000000000001
+        )
+    }
+
+    func testCharacterConfidenceScoreClampsSupportFeatures() {
+        let similarities = [0.8, 0.7]
+        let maximumCalibrated = CharacterConfidenceVerifier.confidenceScore(
+            similarities: similarities,
+            gallerySize: 4_340,
+            gallerySupport: 4,
+            querySupport: 8,
+            purpose: .cluster
+        )
+        let outOfRange = CharacterConfidenceVerifier.confidenceScore(
+            similarities: similarities,
+            gallerySize: 50_000,
+            gallerySupport: 100,
+            querySupport: 100,
+            purpose: .cluster
+        )
+
+        XCTAssertEqual(outOfRange, maximumCalibrated)
     }
 
     func testDuplicateCharacterRegistrationAssignsHeadsToExistingCharacter() async throws {
@@ -477,6 +525,7 @@ final class DomainModelTests: XCTestCase {
 
         let match = UnresolvedClustering.characterMatch(
             for: basisEmbedding(at: 0),
+            querySupport: 2,
             among: characters
         )
 
@@ -487,6 +536,7 @@ final class DomainModelTests: XCTestCase {
     func testUnresolvedClusterRejectsCharacterOutsideThreshold() {
         let match = UnresolvedClustering.characterMatch(
             for: basisEmbedding(at: 0),
+            querySupport: 1,
             among: [
                 makeCharacter(id: 1, label: "Far", embeddingIndex: 1)
             ]
@@ -495,25 +545,55 @@ final class DomainModelTests: XCTestCase {
         XCTAssertNil(match)
     }
 
-    func testUnresolvedClusterUsesClusterToCharacterMergedThreshold() {
-        let distance = (
-            AppConstants.clusterMergedToCharacterMergedThreshold
-                + AppConstants.headToCharacterMergedThreshold
-        ) / 2
+    func testUnresolvedClusterRejectsAmbiguousTop1WithNACVerifier() {
         let match = UnresolvedClustering.characterMatch(
             for: basisEmbedding(at: 0),
+            querySupport: 3,
             among: [
                 CharacterRecord(
                     id: 1,
-                    label: "Between thresholds",
+                    label: "Top 1",
                     representativeAssetIdentifier: "asset-1",
                     representativeHeadID: UUID(),
                     mergedEmbedding: embedding(
-                        atDistanceFromFirstBasis: distance
+                        atDistanceFromFirstBasis: 0.25
                     ),
                     albumIdentifier: nil,
                     memberHeadIDs: []
-                )
+                ),
+                CharacterRecord(
+                    id: 2,
+                    label: "Top 2",
+                    representativeAssetIdentifier: "asset-2",
+                    representativeHeadID: UUID(),
+                    mergedEmbedding: embedding(
+                        atDistanceFromFirstBasis: 0.3
+                    ),
+                    albumIdentifier: nil,
+                    memberHeadIDs: []
+                ),
+                CharacterRecord(
+                    id: 3,
+                    label: "Top 3",
+                    representativeAssetIdentifier: "asset-3",
+                    representativeHeadID: UUID(),
+                    mergedEmbedding: embedding(
+                        atDistanceFromFirstBasis: 0.35
+                    ),
+                    albumIdentifier: nil,
+                    memberHeadIDs: []
+                ),
+                CharacterRecord(
+                    id: 4,
+                    label: "Top 4",
+                    representativeAssetIdentifier: "asset-4",
+                    representativeHeadID: UUID(),
+                    mergedEmbedding: embedding(
+                        atDistanceFromFirstBasis: 0.4
+                    ),
+                    albumIdentifier: nil,
+                    memberHeadIDs: []
+                ),
             ]
         )
 

@@ -120,6 +120,7 @@ extension AppStore {
                 var cluster = cluster
                 cluster.characterMatch = UnresolvedClustering.characterMatch(
                     for: cluster.mergedEmbedding,
+                    querySupport: cluster.headIDs.count,
                     among: characterSnapshot
                 )
                 return cluster
