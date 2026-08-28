@@ -1,6 +1,7 @@
 package com.stratocanvas.animekit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTheme
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
 import com.stratocanvas.animekit.core.domain.DuplicateScanState
@@ -193,13 +195,58 @@ class DuplicateImagesScreenTest {
         ).assertIsDisplayed()
     }
 
-    private fun group(canDeleteOriginals: Boolean = true) = DuplicateGroupSummary(
-        id = "group-1",
-        orderedPhotos = listOf(photo("photo-1"), photo("photo-2")),
-        recommendedKeeper = photo("photo-1"),
-        minimumSimilarity = 1f,
-        canDeleteOriginals = canDeleteOriginals,
-    )
+    @Test
+    fun reversingPullToRefreshDoesNotCollapseAppBar() {
+        var refreshed = false
+        composeRule.setContent {
+            AnimeKitTheme {
+                DuplicateImagesScreen(
+                    uiState = DuplicateImagesUiState(
+                        groups = List(8) { index -> group(id = "group-$index") },
+                        scanState = DuplicateScanState.Ready,
+                    ),
+                    onNavigateBack = {},
+                    onRefresh = { refreshed = true },
+                    onOpenPhoto = { _, _ -> },
+                    onRequestMerge = {},
+                    onConfirmDeletion = {},
+                    onDismissConfirmation = {},
+                    onPhotoAvailabilityChanged = { _, _ -> },
+                )
+            }
+        }
+
+        val firstGroup = composeRule.onNodeWithTag("duplicate-group-group-0")
+        val initialTop = firstGroup.fetchSemanticsNode().boundsInRoot.top
+
+        composeRule.onNodeWithTag("duplicates").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 96f))
+            moveBy(Offset(0f, -48f))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        val finalTop = firstGroup.fetchSemanticsNode().boundsInRoot.top
+        assertEquals(initialTop, finalTop, 1f)
+        assertEquals(false, refreshed)
+    }
+
+    private fun group(
+        id: String = "group-1",
+        canDeleteOriginals: Boolean = true,
+    ): DuplicateGroupSummary {
+        val photoIdPrefix = if (id == "group-1") "photo" else "photo-$id"
+        val firstPhoto = photo("$photoIdPrefix-1")
+        val secondPhoto = photo("$photoIdPrefix-2")
+        return DuplicateGroupSummary(
+            id = id,
+            orderedPhotos = listOf(firstPhoto, secondPhoto),
+            recommendedKeeper = firstPhoto,
+            minimumSimilarity = 1f,
+            canDeleteOriginals = canDeleteOriginals,
+        )
+    }
 
     private fun photo(id: String) = PhotoAsset(
         id = id,

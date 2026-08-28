@@ -32,7 +32,9 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +79,7 @@ fun DuplicateImagesScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val layoutDirection = LocalLayoutDirection.current
+    val pullToRefreshState = rememberPullToRefreshState()
     val scanFailedMessage = stringResource(R.string.duplicates_unavailable)
     val staleGroupMessage = stringResource(R.string.duplicates_changed)
     val deletionFailedMessage = stringResource(R.string.duplicates_merge_failed)
@@ -97,13 +100,16 @@ fun DuplicateImagesScreen(
         AnimeKitScreen(
             title = stringResource(R.string.duplicates_title),
             testTag = "duplicates",
+            modifier = Modifier.pullToRefresh(
+                isRefreshing = uiState.isRefreshing,
+                state = pullToRefreshState,
+                onRefresh = onRefresh,
+            ),
             topAppBarSize = AnimeKitTopAppBarSize.Large,
             navigationAction = AnimeKitNavigationAction.Back,
             onNavigateBack = onNavigateBack,
         ) { padding ->
-            PullToRefreshBox(
-                isRefreshing = uiState.isRefreshing,
-                onRefresh = onRefresh,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
@@ -159,6 +165,11 @@ fun DuplicateImagesScreen(
                         }
                     }
                 }
+                PullToRefreshDefaults.Indicator(
+                    state = pullToRefreshState,
+                    isRefreshing = uiState.isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
             }
         }
         SnackbarHost(
