@@ -281,6 +281,23 @@ class AnimeKitNavigationTest {
     }
 
     @Test
+    fun characterDetailShowsNameOnceAndPhotoCountInAppBar() {
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, CharacterDetailRoute(9)),
+                    albumsUiState = characterAlbumState(),
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithText("아냐").assertCountEquals(1)
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(AlbumsR.string.character_item_count, 2),
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun unresolvedSelectionEnablesRemovalAfterSelection() {
         val selectedPhoto = photo("photo-1")
         val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))

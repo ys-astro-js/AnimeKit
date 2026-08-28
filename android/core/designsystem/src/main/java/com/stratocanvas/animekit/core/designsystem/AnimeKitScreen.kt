@@ -10,6 +10,7 @@ import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 
 enum class AnimeKitTopAppBarSize {
     Large,
+    Medium,
     Small,
     Inline,
 }
@@ -42,6 +44,7 @@ fun AnimeKitScreen(
     title: String,
     testTag: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     topAppBarSize: AnimeKitTopAppBarSize = AnimeKitTopAppBarSize.Inline,
     navigationAction: AnimeKitNavigationAction = AnimeKitNavigationAction.None,
     onNavigateBack: () -> Unit = {},
@@ -60,7 +63,9 @@ fun AnimeKitScreen(
     },
 ) {
     val scrollBehavior = when (topAppBarSize) {
-        AnimeKitTopAppBarSize.Large -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+        AnimeKitTopAppBarSize.Large,
+        AnimeKitTopAppBarSize.Medium,
+        -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         AnimeKitTopAppBarSize.Small,
         AnimeKitTopAppBarSize.Inline,
         -> null
@@ -73,6 +78,17 @@ fun AnimeKitScreen(
             when (topAppBarSize) {
                 AnimeKitTopAppBarSize.Large -> LargeFlexibleTopAppBar(
                     title = { AppBarTitle(title) },
+                    navigationIcon = {
+                        navigationIcon?.invoke()
+                            ?: NavigationIcon(navigationAction, onNavigateBack)
+                    },
+                    actions = actions,
+                    scrollBehavior = scrollBehavior,
+                )
+
+                AnimeKitTopAppBarSize.Medium -> MediumFlexibleTopAppBar(
+                    title = { AppBarTitle(title) },
+                    subtitle = subtitle?.let { { AppBarTitle(it) } },
                     navigationIcon = {
                         navigationIcon?.invoke()
                             ?: NavigationIcon(navigationAction, onNavigateBack)

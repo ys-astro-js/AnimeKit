@@ -3,7 +3,6 @@ package com.stratocanvas.animekit.feature.albums
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -24,7 +23,6 @@ import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +48,7 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformSta
 import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenu
 import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenuItem
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.lazyGridDragSelection
 import com.stratocanvas.animekit.core.designsystem.longPressSelectionAction
@@ -324,8 +323,10 @@ private fun CharacterDetailContent(
 
     AnimeKitScreen(
         title = character?.name.orEmpty(),
+        subtitle = stringResource(R.string.character_item_count, photos.size),
         testTag = "character-detail",
         modifier = modifier,
+        topAppBarSize = AnimeKitTopAppBarSize.Medium,
         navigationAction = if (isSelecting) {
             AnimeKitNavigationAction.None
         } else {
@@ -466,42 +467,35 @@ private fun CharacterDetailContent(
         ) {
             character?.representativePhoto?.let { representative ->
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PhotoThumbnail(
-                            photo = representative,
-                            onAvailabilityChanged = { availability ->
-                                onPhotoAvailabilityChanged(representative.id, availability)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1.5f)
-                                .then(
-                                    if (photos.none { it.id == representative.id }) {
-                                        Modifier.photoViewerSharedBounds(
-                                            itemId = representative.id,
-                                            state = AnimeKitContainerTransformState.Collapsed,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .then(
-                                    if (isSelecting) {
-                                        Modifier
-                                    } else {
-                                        Modifier.clickable { onOpenPhoto(representative.id) }
-                                    },
-                                )
-                                .testTag("character-hero"),
-                            contentScale = ContentScale.Crop,
-                            cropBounds = character.representativeHeadBounds,
-                        )
-                        Text(
-                            text = character.name,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                    }
+                    PhotoThumbnail(
+                        photo = representative,
+                        onAvailabilityChanged = { availability ->
+                            onPhotoAvailabilityChanged(representative.id, availability)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.5f)
+                            .then(
+                                if (photos.none { it.id == representative.id }) {
+                                    Modifier.photoViewerSharedBounds(
+                                        itemId = representative.id,
+                                        state = AnimeKitContainerTransformState.Collapsed,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (isSelecting) {
+                                    Modifier
+                                } else {
+                                    Modifier.clickable { onOpenPhoto(representative.id) }
+                                },
+                            )
+                            .testTag("character-hero"),
+                        contentScale = ContentScale.Crop,
+                        cropBounds = character.representativeHeadBounds,
+                    )
                 }
             }
             items(photos, key = PhotoAsset::id) { photo ->
