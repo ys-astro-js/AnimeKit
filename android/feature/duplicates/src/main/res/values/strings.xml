@@ -5,6 +5,7 @@
     <string name="photo_resolution">%1$d × %2$d</string>
     <string name="merge_duplicates">병합</string>
     <string name="merge_confirmation">최고 해상도 이미지만 유지하고 나머지 이미지는 삭제됩니다.</string>
+    <string name="cancel">취소</string>
     <string name="keep_this_photo">이 사진 유지</string>
     <string name="view_duplicate">중복 이미지 보기</string>
     <string name="duplicates_empty">중복 이미지가 없습니다</string>

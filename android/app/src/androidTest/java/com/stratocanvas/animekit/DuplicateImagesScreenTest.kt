@@ -18,6 +18,7 @@ import com.stratocanvas.animekit.core.domain.DuplicateScanState
 import com.stratocanvas.animekit.core.domain.PhotoAsset
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoOrigin
+import com.stratocanvas.animekit.feature.duplicates.DuplicateConfirmation
 import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesNotice
 import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesScreen
 import com.stratocanvas.animekit.feature.duplicates.DuplicateImagesUiState
@@ -67,20 +68,24 @@ class DuplicateImagesScreenTest {
     }
 
     @Test
-    fun confirmationTooltipConfirmsDeletion() {
+    fun confirmationDialogConfirmsDeletion() {
         var confirmed = false
-        var mergeRequested: String? = null
         composeRule.setContent {
             AnimeKitTheme {
                 DuplicateImagesScreen(
                     uiState = DuplicateImagesUiState(
                         groups = listOf(group()),
                         scanState = DuplicateScanState.Ready,
+                        confirmation = DuplicateConfirmation(
+                            groupId = "group-1",
+                            keeperId = "photo-1",
+                            expectedPhotoIds = setOf("photo-1", "photo-2"),
+                        ),
                     ),
                     onNavigateBack = {},
                     onRefresh = {},
                     onOpenPhoto = { _, _ -> },
-                    onRequestMerge = { groupId -> mergeRequested = groupId },
+                    onRequestMerge = {},
                     onConfirmDeletion = { confirmed = true },
                     onDismissConfirmation = {},
                     onPhotoAvailabilityChanged = { _, _ -> },
@@ -88,14 +93,12 @@ class DuplicateImagesScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("duplicate-merge-group-1").performClick()
         composeRule.onNodeWithText(
             composeRule.activity.getString(DuplicatesR.string.merge_confirmation),
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("duplicate-merge-confirm").assertIsDisplayed()
         composeRule.onNodeWithTag("duplicate-merge-confirm").performClick()
         composeRule.runOnIdle {
-            assertEquals("group-1", mergeRequested)
             assertEquals(true, confirmed)
         }
     }
