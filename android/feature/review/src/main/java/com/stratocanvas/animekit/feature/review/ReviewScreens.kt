@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +73,7 @@ import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.lazyGridDragSelection
 import com.stratocanvas.animekit.core.designsystem.longPressSelectionAction
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
+import com.stratocanvas.animekit.core.designsystem.plus
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
@@ -85,6 +87,13 @@ private enum class UnresolvedClusterToolbarMode {
     Default,
     Selection,
 }
+
+internal fun isSplitActionEnabled(
+    isSelecting: Boolean,
+    selectedHeadCount: Int,
+    totalHeadCount: Int,
+    isBusy: Boolean,
+): Boolean = isSelecting && selectedHeadCount > 0 && totalHeadCount > 1 && !isBusy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -212,7 +221,7 @@ fun UnresolvedScreen(
                 state = gridState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .consumeWindowInsets(padding)
                     .lazyGridDragSelection(
                         state = gridState,
                         itemKeys = groupKeys,
@@ -223,7 +232,7 @@ fun UnresolvedScreen(
                             selectedGroupIds = selection.toList()
                         },
                     ),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = padding + PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(
                     AnimeKitMediaGridDefaults.AlbumColumnSpacing,
                 ),
@@ -407,9 +416,12 @@ fun UnresolvedClusterScreen(
         },
         floatingActionButton = {
             if (group != null) {
-                val canSplit = isSelecting &&
-                    selectedHeadIds.size > 1 &&
-                    allHeadIds.size > 1
+                val canSplit = isSplitActionEnabled(
+                    isSelecting = isSelecting,
+                    selectedHeadCount = selectedHeadIds.size,
+                    totalHeadCount = allHeadIds.size,
+                    isBusy = uiState.isBusy,
+                )
                 Row(
                     modifier = Modifier.animateFloatingActionButton(
                         visible = canActOnTarget,
@@ -542,7 +554,7 @@ fun UnresolvedClusterScreen(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .consumeWindowInsets(padding)
                 .lazyGridDragSelection(
                     state = gridState,
                     itemKeys = headKeys,
@@ -553,7 +565,9 @@ fun UnresolvedClusterScreen(
                         selectedHeadIds = selection.toList()
                     },
                 ),
-            contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
+            contentPadding = padding + PaddingValues(
+                vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
+            ),
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {
