@@ -418,7 +418,9 @@ private fun ViewerFloatingToolbar(
     ) {
         IconButton(onClick = onChangeCharacter, enabled = !isBusy) {
             Icon(
-                painter = painterResource(DesignSystemR.drawable.material_symbol_folder_24),
+                painter = painterResource(
+                    DesignSystemR.drawable.material_symbol_drive_file_move_24,
+                ),
                 contentDescription = stringResource(R.string.change_character),
             )
         }
