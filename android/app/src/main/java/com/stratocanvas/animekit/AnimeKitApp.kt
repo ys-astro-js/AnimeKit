@@ -278,6 +278,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 private const val PHOTO_ACCESS_REQUEST_PREFERENCES = "photo-access-requests"
+private const val CHARACTER_ORGANIZATION_SHEET_STACK = "character-organization"
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -646,7 +647,7 @@ private fun animeKitEntry(
         )
     }
 
-    AnalysisStatusRoute -> bottomSheetEntry(key, stackId = ANALYSIS_STATUS_SHEET_STACK) {
+    AnalysisStatusRoute -> bottomSheetEntry(key) {
         AnalysisStatusScreen(
             run = albumsUiState.value.analysisRun,
             currentPhoto = albumsUiState.value.currentPhoto,
@@ -673,10 +674,7 @@ private fun animeKitEntry(
         )
     }
 
-    is AnalysisUnresolvedClusterRoute -> bottomSheetEntry(
-        key,
-        stackId = ANALYSIS_STATUS_SHEET_STACK,
-    ) {
+    is AnalysisUnresolvedClusterRoute -> NavEntry(key) {
         AnalysisUnresolvedClusterScreen(
             group = albumsUiState.value.analysisUnresolvedGroups
                 .firstOrNull { it.id == key.clusterId },
@@ -696,7 +694,10 @@ private fun animeKitEntry(
         )
     }
 
-    is CharacterAssignmentRoute -> bottomSheetEntry(key) {
+    is CharacterAssignmentRoute -> bottomSheetEntry(
+        key = key,
+        stackId = CHARACTER_ORGANIZATION_SHEET_STACK,
+    ) {
         val assignmentViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<AssignmentViewModel>(factory = factories.assignment(key.headIds.toSet()))
         }
@@ -732,14 +733,16 @@ private fun animeKitEntry(
                 )
             },
             onSortOrderChanged = { order -> assignmentViewModel?.setSortOrder(order) },
-            onDismiss = onBack,
             onCompleted = onOrganizationCompleted,
             onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
             onNoticeShown = { assignmentViewModel?.onNoticeShown() },
         )
     }
 
-    is NewCharacterRoute -> bottomSheetEntry(key) {
+    is NewCharacterRoute -> bottomSheetEntry(
+        key = key,
+        stackId = CHARACTER_ORGANIZATION_SHEET_STACK,
+    ) {
         val assignmentViewModel = destinationViewModelFactories?.let { factories ->
             viewModel<AssignmentViewModel>(factory = factories.assignment(key.headIds.toSet()))
         }
@@ -757,7 +760,6 @@ private fun animeKitEntry(
                     }
                 }
             },
-            onDismiss = onBack,
             onCompleted = onOrganizationCompleted,
             onNoticeShown = { assignmentViewModel?.onNoticeShown() },
         )
@@ -840,8 +842,6 @@ private fun bottomSheetEntry(
 ) {
     content()
 }
-
-private const val ANALYSIS_STATUS_SHEET_STACK = "analysis-status"
 
 private fun containerTransformEntry(
     key: NavKey,

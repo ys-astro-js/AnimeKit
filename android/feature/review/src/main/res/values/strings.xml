@@ -4,7 +4,6 @@
     <string name="character_assignment_title">캐릭터 선택</string>
     <string name="add_character">새로운 캐릭터</string>
     <string name="new_character_title">새로운 캐릭터</string>
-    <string name="select_photos">선택</string>
     <string name="select_all">전체 선택</string>
     <string name="clear_selection">전체 해제</string>
     <string name="close_selection">선택 종료</string>

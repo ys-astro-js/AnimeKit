@@ -13,14 +13,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,8 +46,12 @@ import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenu
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenuItem
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.lazyGridDragSelection
+import com.stratocanvas.animekit.core.designsystem.longPressSelectionAction
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
@@ -177,8 +181,8 @@ fun CharacterDetailScreen(
         isMenuExpanded = isMenuExpanded,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
-        onToggleSelecting = {
-            isSelecting = !isSelecting
+        onExitSelection = {
+            isSelecting = false
             selectedPhotoIds = emptyList()
         },
         onToggleAll = {
@@ -196,12 +200,9 @@ fun CharacterDetailScreen(
         onShowDelete = { isDeleteDialogVisible = true },
         onOpenAssignment = { onOpenAssignment(selectedHeadIds) },
         onShowRemove = { isRemoveDialogVisible = true },
-        onTogglePhoto = { photoId ->
-            selectedPhotoIds = if (photoId in selectedPhotoIds) {
-                selectedPhotoIds - photoId
-            } else {
-                selectedPhotoIds + photoId
-            }
+        onSelectionChange = { selection ->
+            isSelecting = true
+            selectedPhotoIds = selection.toList()
         },
         onOpenPhoto = onOpenPhoto,
         onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
@@ -303,18 +304,22 @@ private fun CharacterDetailContent(
     isMenuExpanded: Boolean,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onNavigateBack: () -> Unit,
-    onToggleSelecting: () -> Unit,
+    onExitSelection: () -> Unit,
     onToggleAll: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit,
     onShowRename: () -> Unit,
     onShowDelete: () -> Unit,
     onOpenAssignment: () -> Unit,
     onShowRemove: () -> Unit,
-    onTogglePhoto: (String) -> Unit,
+    onSelectionChange: (Set<String>) -> Unit,
     onOpenPhoto: (String) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier,
 ) {
+    val gridState = rememberLazyGridState()
+    val photoKeys = photos.map(PhotoAsset::id)
+    val hasSelection = isSelecting && selectedPhotoIds.isNotEmpty() && !isBusy
+
     AnimeKitScreen(
         title = character?.name.orEmpty(),
         testTag = "character-detail",
@@ -327,6 +332,18 @@ private fun CharacterDetailContent(
         onNavigateBack = onNavigateBack,
         navigationIcon = if (isSelecting) {
             {
+                IconButton(onClick = onExitSelection, enabled = !isBusy) {
+                    Icon(
+                        painter = painterResource(DesignSystemR.drawable.material_symbol_close_24),
+                        contentDescription = stringResource(R.string.close_selection),
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        actions = {
+            if (isSelecting) {
                 TextButton(onClick = onToggleAll, enabled = photos.isNotEmpty() && !isBusy) {
                     Text(
                         stringResource(
@@ -336,18 +353,6 @@ private fun CharacterDetailContent(
                                 R.string.select_all
                             },
                         ),
-                    )
-                }
-            }
-        } else {
-            null
-        },
-        actions = {
-            if (isSelecting) {
-                IconButton(onClick = onToggleSelecting, enabled = !isBusy) {
-                    Icon(
-                        painter = painterResource(DesignSystemR.drawable.material_symbol_close_24),
-                        contentDescription = stringResource(R.string.close_selection),
                     )
                 }
             } else {
@@ -363,11 +368,13 @@ private fun CharacterDetailContent(
                             contentDescription = stringResource(R.string.open_character_menu),
                         )
                     }
-                    DropdownMenu(
+                    AnimeKitDropdownMenu(
                         expanded = isMenuExpanded,
                         onDismissRequest = { onMenuExpandedChange(false) },
                     ) {
-                        DropdownMenuItem(
+                        AnimeKitDropdownMenuItem(
+                            index = 0,
+                            count = 2,
                             text = { Text(stringResource(R.string.rename_character)) },
                             onClick = {
                                 onMenuExpandedChange(false)
@@ -380,7 +387,9 @@ private fun CharacterDetailContent(
                                 )
                             },
                         )
-                        DropdownMenuItem(
+                        AnimeKitDropdownMenuItem(
+                            index = 1,
+                            count = 2,
                             text = { Text(stringResource(R.string.delete_character)) },
                             onClick = {
                                 onMenuExpandedChange(false)
@@ -395,52 +404,58 @@ private fun CharacterDetailContent(
                         )
                     }
                 }
-                TextButton(
-                    onClick = onToggleSelecting,
-                    enabled = photos.isNotEmpty() && !isBusy,
-                ) { Text(stringResource(R.string.select_photos)) }
             }
         },
         floatingActionButton = {
-            if (isSelecting) {
-                HorizontalFloatingToolbar(
-                    expanded = selectedPhotoIds.isNotEmpty(),
-                    modifier = Modifier.testTag("character-selection-toolbar"),
-                    trailingContent = {
-                        IconButton(
-                            onClick = onShowRemove,
-                            enabled = selectedPhotoIds.isNotEmpty() && !isBusy,
-                        ) {
-                            Icon(
-                                painterResource(
-                                    DesignSystemR.drawable.material_symbol_person_remove_24,
-                                ),
-                                contentDescription = stringResource(R.string.remove_from_album),
-                            )
-                        }
-                    },
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = Modifier
+                    .testTag("character-selection-toolbar")
+                    .animateFloatingActionButton(
+                        visible = hasSelection,
+                        alignment = Alignment.BottomCenter,
+                    ),
+            ) {
+                IconButton(
+                    onClick = { if (hasSelection) onOpenAssignment() },
+                    enabled = hasSelection,
                 ) {
-                    FilledIconButton(
-                        onClick = onOpenAssignment,
-                        enabled = selectedPhotoIds.isNotEmpty() && !isBusy,
-                    ) {
-                        Icon(
-                            painterResource(
-                                DesignSystemR.drawable.material_symbol_drive_file_move_24,
-                            ),
-                            contentDescription = stringResource(R.string.change_character),
-                        )
-                    }
+                    Icon(
+                        painterResource(
+                            DesignSystemR.drawable.material_symbol_drive_file_move_24,
+                        ),
+                        contentDescription = stringResource(R.string.change_character),
+                    )
+                }
+                IconButton(
+                    onClick = onShowRemove,
+                    enabled = hasSelection,
+                ) {
+                    Icon(
+                        painterResource(
+                            DesignSystemR.drawable.material_symbol_person_remove_24,
+                        ),
+                        contentDescription = stringResource(R.string.remove_from_album),
+                    )
                 }
             }
         },
+        floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
+            state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .lazyGridDragSelection(
+                    state = gridState,
+                    itemKeys = photoKeys,
+                    selectedKeys = selectedPhotoIds,
+                    enabled = photoKeys.isNotEmpty() && !isBusy,
+                    onSelectionChange = onSelectionChange,
+                ),
             contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
@@ -495,12 +510,29 @@ private fun CharacterDetailContent(
                             itemId = photo.id,
                             state = AnimeKitContainerTransformState.Collapsed,
                         )
+                        .longPressSelectionAction(enabled = !isBusy) {
+                            onSelectionChange(
+                                if (isSelected) {
+                                    selectedPhotoIds - photo.id
+                                } else {
+                                    selectedPhotoIds + photo.id
+                                },
+                            )
+                        }
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
                                     value = isSelected,
                                     role = Role.Checkbox,
-                                    onValueChange = { onTogglePhoto(photo.id) },
+                                    onValueChange = { selected ->
+                                        onSelectionChange(
+                                            if (selected) {
+                                                selectedPhotoIds + photo.id
+                                            } else {
+                                                selectedPhotoIds - photo.id
+                                            },
+                                        )
+                                    },
                                 )
                             } else {
                                 Modifier.clickable { onOpenPhoto(photo.id) }

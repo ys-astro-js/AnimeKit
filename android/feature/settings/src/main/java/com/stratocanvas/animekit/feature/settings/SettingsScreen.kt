@@ -3,12 +3,10 @@ package com.stratocanvas.animekit.feature.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -20,14 +18,11 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.stratocanvas.animekit.core.designsystem.AnimeKitBottomSheetContent
 import com.stratocanvas.animekit.core.domain.CharacterDataImportMode
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 
@@ -45,11 +40,17 @@ fun SettingsScreen(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimeKitBottomSheetContent(
-        title = stringResource(R.string.settings_title),
-        testTag = "settings",
-        modifier = modifier,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings")
+            .padding(horizontal = 24.dp, vertical = 12.dp),
     ) {
+        Text(
+            text = stringResource(R.string.settings_title),
+            modifier = Modifier.padding(bottom = 16.dp),
+            style = MaterialTheme.typography.headlineSmall,
+        )
         SettingsSection(title = stringResource(R.string.backup_and_restore)) {
             SettingsAction(
                 index = 0,
@@ -89,10 +90,15 @@ fun SettingsScreen(
             onDismissRequest = { if (!uiState.isBusy) onDismissImportMode() },
             title = { Text(stringResource(R.string.import_mode_title)) },
             text = {
-                Column(modifier = Modifier.selectableGroup()) {
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                ) {
                     ImportModeOption(
                         mode = CharacterDataImportMode.Merge,
                         selectedMode = currentDialog.selectedMode,
+                        index = 0,
+                        count = 2,
                         testTag = "settings-import-merge",
                         label = stringResource(R.string.import_merge),
                         enabled = !uiState.isBusy,
@@ -101,6 +107,8 @@ fun SettingsScreen(
                     ImportModeOption(
                         mode = CharacterDataImportMode.Replace,
                         selectedMode = currentDialog.selectedMode,
+                        index = 1,
+                        count = 2,
                         testTag = "settings-import-replace",
                         label = stringResource(R.string.import_replace),
                         enabled = !uiState.isBusy,
@@ -210,36 +218,31 @@ private fun SettingsAction(
 private fun ImportModeOption(
     mode: CharacterDataImportMode,
     selectedMode: CharacterDataImportMode,
+    index: Int,
+    count: Int,
     testTag: String,
     label: String,
     enabled: Boolean,
     onSelect: (CharacterDataImportMode) -> Unit,
 ) {
     val selected = mode == selectedMode
-    Row(
+    SegmentedListItem(
+        selected = selected,
+        onClick = { onSelect(mode) },
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
-            .selectable(
+            .testTag(testTag),
+        leadingContent = {
+            RadioButton(
                 selected = selected,
-                onClick = { onSelect(mode) },
+                onClick = null,
                 enabled = enabled,
-                role = Role.RadioButton,
             )
-            .testTag(testTag)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        },
     ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            enabled = enabled,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(start = 16.dp),
-        )
+        Text(label)
     }
 }
 

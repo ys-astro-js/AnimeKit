@@ -1,9 +1,10 @@
 package com.stratocanvas.animekit.feature.albums
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,11 +21,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,12 +44,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
-import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
 import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
+import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
+import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
@@ -53,7 +58,6 @@ import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.PhotoLibraryAccess
 import com.stratocanvas.animekit.core.media.MediaLibraryStatus
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
-import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +134,7 @@ fun AlbumsScreen(
                 }
             }
         },
+        floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
         Box(
@@ -165,10 +170,16 @@ private fun AlbumsGrid(
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val showSyncFailureRow = uiState.mediaStatus is MediaLibraryStatus.Failed &&
+        uiState.overview.characters.isNotEmpty()
+    val showActionList = uiState.overview.unresolvedGroupCount > 0 ||
+        uiState.overview.duplicateGroupCount > 0 ||
+        showSyncFailureRow
+
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         modifier = modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(
             AnimeKitMediaGridDefaults.AlbumColumnSpacing,
         ),
@@ -183,31 +194,16 @@ private fun AlbumsGrid(
             }
         }
 
-        if (uiState.overview.unresolvedGroupCount > 0) {
+        if (showActionList) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                ReviewRow(
-                    title = stringResource(R.string.review_required),
-                    count = uiState.overview.unresolvedGroupCount,
-                    testTag = "unresolved-review-row",
-                    onClick = onOpenUnresolved,
+                AlbumsActionList(
+                    unresolvedGroupCount = uiState.overview.unresolvedGroupCount,
+                    duplicateGroupCount = uiState.overview.duplicateGroupCount,
+                    showSyncFailure = showSyncFailureRow,
+                    onOpenUnresolved = onOpenUnresolved,
+                    onOpenDuplicates = onOpenDuplicates,
+                    onRetryMediaSync = onRetryMediaSync,
                 )
-            }
-        }
-        if (uiState.overview.duplicateGroupCount > 0) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                ReviewRow(
-                    title = stringResource(R.string.duplicates),
-                    count = uiState.overview.duplicateGroupCount,
-                    testTag = "duplicate-review-row",
-                    onClick = onOpenDuplicates,
-                )
-            }
-        }
-        if (uiState.mediaStatus is MediaLibraryStatus.Failed &&
-            uiState.overview.characters.isNotEmpty()
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                AlbumsSyncFailureRow(onRetry = onRetryMediaSync)
             }
         }
 
@@ -283,27 +279,82 @@ private fun PhotoPermissionRow(
 
 @Composable
 private fun ReviewRow(
+    index: Int,
+    itemCount: Int,
+    @DrawableRes leadingIconRes: Int,
     title: String,
-    count: Int,
+    trailingCount: Int,
     testTag: String,
     onClick: () -> Unit,
 ) {
-    Card(
+    SegmentedListItem(
         onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = itemCount),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, modifier = Modifier.weight(1f))
+        leadingContent = {
+            Icon(
+                painter = painterResource(leadingIconRes),
+                contentDescription = null,
+            )
+        },
+        trailingContent = {
             Text(
-                text = count.toString(),
+                text = trailingCount.toString(),
                 style = MaterialTheme.typography.labelLarge,
+            )
+        },
+    ) {
+        Text(title)
+    }
+}
+
+@Composable
+private fun AlbumsActionList(
+    unresolvedGroupCount: Int,
+    duplicateGroupCount: Int,
+    showSyncFailure: Boolean,
+    onOpenUnresolved: () -> Unit,
+    onOpenDuplicates: () -> Unit,
+    onRetryMediaSync: () -> Unit,
+) {
+    val hasUnresolvedGroups = unresolvedGroupCount > 0
+    val hasDuplicateGroups = duplicateGroupCount > 0
+    val itemCount = listOf(hasUnresolvedGroups, hasDuplicateGroups, showSyncFailure).count { it }
+    val duplicateIndex = if (hasUnresolvedGroups) 1 else 0
+    val syncFailureIndex = duplicateIndex + if (hasDuplicateGroups) 1 else 0
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        if (unresolvedGroupCount > 0) {
+            ReviewRow(
+                index = 0,
+                itemCount = itemCount,
+                leadingIconRes = DesignSystemR.drawable.material_symbol_person_alert_24,
+                title = stringResource(R.string.review_required),
+                trailingCount = unresolvedGroupCount,
+                testTag = "unresolved-review-row",
+                onClick = onOpenUnresolved,
+            )
+        }
+        if (duplicateGroupCount > 0) {
+            ReviewRow(
+                index = duplicateIndex,
+                itemCount = itemCount,
+                leadingIconRes = DesignSystemR.drawable.material_symbol_content_copy_24,
+                title = stringResource(R.string.duplicates),
+                trailingCount = duplicateGroupCount,
+                testTag = "duplicate-review-row",
+                onClick = onOpenDuplicates,
+            )
+        }
+        if (showSyncFailure) {
+            AlbumsSyncFailureRow(
+                index = syncFailureIndex,
+                count = itemCount,
+                onRetry = onRetryMediaSync,
             )
         }
     }
@@ -329,20 +380,18 @@ private fun AlbumsSyncFailure(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun AlbumsSyncFailureRow(onRetry: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        TextButton(
-            onClick = onRetry,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.photo_sync_failed),
-                modifier = Modifier.weight(1f),
-            )
-            Text(stringResource(R.string.retry))
-        }
+private fun AlbumsSyncFailureRow(
+    index: Int,
+    count: Int,
+    onRetry: () -> Unit,
+) {
+    SegmentedListItem(
+        onClick = onRetry,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        modifier = Modifier.fillMaxWidth(),
+        trailingContent = { Text(stringResource(R.string.retry)) },
+    ) {
+        Text(stringResource(R.string.photo_sync_failed))
     }
 }
 

@@ -9,5 +9,5 @@
     <string name="analysis_percentage">%1$d%%</string>
     <string name="unresolved_cluster_title">검토 필요</string>
     <string name="analysis_review_required">검토 필요</string>
-    <string name="select_photos">선택</string>
+    <string name="close_selection">선택 종료</string>
 </resources>

@@ -1,18 +1,15 @@
 package com.stratocanvas.animekit.core.designsystem
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,7 +24,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 
 enum class AnimeKitTopAppBarSize {
     Large,
@@ -53,6 +49,7 @@ fun AnimeKitScreen(
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    floatingActionButtonPosition: FabPosition = FabPosition.End,
     snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit = { padding ->
         Box(
@@ -98,35 +95,12 @@ fun AnimeKitScreen(
         },
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
+        floatingActionButtonPosition = floatingActionButtonPosition,
         snackbarHost = {
             if (snackbarHostState != null) SnackbarHost(snackbarHostState)
         },
         content = content,
     )
-}
-
-@Composable
-fun AnimeKitBottomSheetContent(
-    title: String,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit = {},
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-    ) {
-        if (title.isNotEmpty()) {
-            Text(
-                text = title,
-                modifier = Modifier.padding(bottom = 16.dp),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-        }
-        content()
-    }
 }
 
 @Composable

@@ -28,4 +28,6 @@ dependencies {
     api(libs.compose.ui)
     api(libs.compose.foundation.layout)
     api(libs.material3)
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit4)
 }

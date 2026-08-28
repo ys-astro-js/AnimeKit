@@ -8,8 +8,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -142,7 +144,7 @@ class AnimeKitNavigationTest {
     }
 
     @Test
-    fun characterAssignmentStaysOpenUntilMutationSucceeds() {
+    fun characterAssignmentButtonsStayVisibleWhilePartiallyExpanded() {
         var assignmentRequested = false
         composeRule.setContent {
             AnimeKitTheme {
@@ -175,15 +177,40 @@ class AnimeKitNavigationTest {
             }
         }
 
+        composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
+        composeRule.onNodeWithTag("character-assignment-actions").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.add_character,
+            ),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.sort_similarity,
+            ),
+        ).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.sort_alphabetical,
+            ),
+        ).assertIsDisplayed().performClick()
+        val assignmentBounds = composeRule.onNodeWithTag("character-assignment")
+            .getUnclippedBoundsInRoot()
+        val assignmentHeight = assignmentBounds.bottom - assignmentBounds.top
+        assertTrue(assignmentBounds.top >= assignmentHeight / 2)
+        val actionBounds = composeRule.onNodeWithTag("character-assignment-actions")
+            .getUnclippedBoundsInRoot()
+        val initiallyVisibleBottom = assignmentBounds.top + assignmentHeight / 2
+        assertTrue(actionBounds.bottom <= initiallyVisibleBottom)
+
         composeRule.onNodeWithTag("assign-character-9").performClick()
 
         composeRule.runOnIdle { assertTrue(assignmentRequested) }
         composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
-        composeRule.onNodeWithTag("character-assignment-toolbar").assertIsDisplayed()
     }
 
     @Test
-    fun characterSelectionEnablesChangeActionAfterSelection() {
+    fun characterSelectionOpensReassignmentSheetWithVisibleActions() {
         val selectedPhoto = photo("photo-1")
         val head = AlbumHeadSummary("head-1", selectedPhoto, HeadBounds(0f, 0f, 1f, 1f))
         val character = CharacterAlbumSummary(
@@ -209,17 +236,48 @@ class AnimeKitNavigationTest {
             }
         }
 
-        composeRule.onNodeWithText(
-            composeRule.activity.getString(AlbumsR.string.select_photos),
-        ).performClick()
-        composeRule.onNodeWithContentDescription(
-            composeRule.activity.getString(AlbumsR.string.change_character),
-        ).assertIsNotEnabled()
-        composeRule.onNodeWithTag("character-photo-photo-1").performClick()
+        composeRule.onNodeWithTag("character-photo-photo-1").performTouchInput { longClick() }
 
         composeRule.onNodeWithContentDescription(
             composeRule.activity.getString(AlbumsR.string.change_character),
-        ).assertIsEnabled()
+        ).assertIsEnabled().performClick()
+
+        composeRule.onNodeWithTag("character-assignment").assertIsDisplayed()
+        composeRule.onNodeWithTag("character-assignment-actions").assertIsDisplayed()
+        val addButton = composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.add_character,
+            ),
+        ).assertIsDisplayed()
+        val sortButton = composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.sort_similarity,
+            ),
+        ).assertIsDisplayed()
+        val unregisterButton = composeRule.onNodeWithContentDescription(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.unregister_character,
+            ),
+        ).assertIsDisplayed()
+        val assignmentBounds = composeRule.onNodeWithTag("character-assignment")
+            .getUnclippedBoundsInRoot()
+        val titleBounds = composeRule.onNodeWithText(
+            composeRule.activity.getString(
+                com.stratocanvas.animekit.feature.review.R.string.character_assignment_title,
+            ),
+        ).getUnclippedBoundsInRoot()
+        val sortBounds = sortButton.getUnclippedBoundsInRoot()
+        val unregisterBounds = unregisterButton.getUnclippedBoundsInRoot()
+        val addBounds = addButton.getUnclippedBoundsInRoot()
+        assertTrue(sortBounds.left < unregisterBounds.left)
+        assertTrue(unregisterBounds.left < addBounds.left)
+        assertEquals(
+            titleBounds.left - assignmentBounds.left,
+            assignmentBounds.right - addBounds.right,
+        )
+
+        addButton.performClick()
+        composeRule.onNodeWithTag("new-character").assertIsDisplayed()
     }
 
     @Test
@@ -240,17 +298,7 @@ class AnimeKitNavigationTest {
             }
         }
 
-        composeRule.onNodeWithText(
-            composeRule.activity.getString(
-                com.stratocanvas.animekit.feature.review.R.string.select_photos,
-            ),
-        ).performClick()
-        composeRule.onNodeWithContentDescription(
-            composeRule.activity.getString(
-                com.stratocanvas.animekit.feature.review.R.string.remove_from_review,
-            ),
-        ).assertIsNotEnabled()
-        composeRule.onNodeWithTag("unresolved-group-group-1").performClick()
+        composeRule.onNodeWithTag("unresolved-group-group-1").performTouchInput { longClick() }
 
         composeRule.onNodeWithContentDescription(
             composeRule.activity.getString(
@@ -570,13 +618,11 @@ class AnimeKitNavigationTest {
             }
         }
 
-        composeRule.onNodeWithText(
-            composeRule.activity.getString(AlbumsR.string.select_photos),
-        ).performClick()
-        composeRule.onNodeWithTag("character-photo-photo-1").performClick()
+        composeRule.onNodeWithTag("character-photo-photo-1").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("character-photo-photo-2").performClick()
 
         composeRule.onAllNodesWithTag("photo-viewer").assertCountEquals(0)
-        composeRule.onNodeWithTag("character-photo-photo-1").assertIsOn()
+        composeRule.onNodeWithTag("character-photo-photo-2").assertIsOn()
     }
 
     @Test

@@ -9,31 +9,31 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,9 +52,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import coil3.request.ImageRequest
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenu
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenuItem
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.designsystem.animeKitSharedTransitionActive
 import com.stratocanvas.animekit.core.designsystem.animeKitSharedTransitionOverlay
@@ -164,99 +165,108 @@ fun PhotoViewerScreen(
     }
 
     val sharedTransitionActive = animeKitSharedTransitionActive()
+    val chromeEnter = if (reduceMotion) EnterTransition.None else fadeIn()
+    val chromeExit = if (reduceMotion) ExitTransition.None else fadeOut()
+    val bottomToolbarVisible = chromeVisible && currentItem != null
 
-    Box(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .testTag("photo-viewer"),
-    ) {
-        when {
-            uiState.isLoading -> {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-            items.isEmpty() -> Unit
-            else -> {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    key = { page -> items[page].id },
-                ) { page ->
-                    val item = items[page]
-                    PhotoViewerPage(
-                        item = item,
-                        containerTransformItemId = initialItemId.takeIf { itemId ->
-                            itemId == item.id
-                        },
-                        showAnnotations = chromeVisible && !sharedTransitionActive,
-                        showCharacterNames = (snapshot?.registeredCharacterCount ?: 0) >= 2,
-                        onToggleChrome = { chromeVisible = !chromeVisible },
-                        onDecodeFailed = onDecodeFailed,
-                        onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
-                    )
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            Box(
+                modifier = Modifier
+                    .animeKitSharedTransitionOverlay()
+                    .animateFloatingActionButton(
+                        visible = bottomToolbarVisible,
+                        alignment = Alignment.BottomCenter,
+                        scaleAnimationSpec = if (reduceMotion) snap() else null,
+                        alphaAnimationSpec = if (reduceMotion) snap() else null,
+                    ),
+            ) {
+                currentItem?.let { item ->
+                    if (isDuplicateComparison) {
+                        DuplicateComparisonToolbar(
+                            enabled = item.canKeepAsDuplicateKeeper && !uiState.isBusy,
+                            onKeepCurrent = { isKeepDialogVisible = true },
+                        )
+                    } else {
+                        ViewerFloatingToolbar(
+                            isBusy = uiState.isBusy,
+                            onChangeCharacter = { onChangeCharacter(item.id) },
+                            onRemoveOrDelete = { isRemoveDialogVisible = true },
+                        )
+                    }
                 }
             }
-        }
+        },
+        floatingActionButtonPosition = FabPosition.Center,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding),
+            ) {
+                when {
+                    uiState.isLoading -> {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    }
+                    items.isEmpty() -> Unit
+                    else -> {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            key = { page -> items[page].id },
+                        ) { page ->
+                            val item = items[page]
+                            PhotoViewerPage(
+                                item = item,
+                                containerTransformItemId = initialItemId.takeIf { itemId ->
+                                    itemId == item.id
+                                },
+                                showAnnotations = chromeVisible && !sharedTransitionActive,
+                                showCharacterNames = (snapshot?.registeredCharacterCount ?: 0) >= 2,
+                                onToggleChrome = { chromeVisible = !chromeVisible },
+                                onDecodeFailed = onDecodeFailed,
+                                onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+                            )
+                        }
+                    }
+                }
+            }
 
-        val chromeEnter = if (reduceMotion) EnterTransition.None else fadeIn()
-        val chromeExit = if (reduceMotion) ExitTransition.None else fadeOut()
-        AnimatedVisibility(
-            visible = chromeVisible,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .animeKitSharedTransitionOverlay(),
-            enter = chromeEnter,
-            exit = chromeExit,
-        ) {
-            ViewerTopBar(
-                title = currentItem?.title ?: snapshot?.title.orEmpty(),
-                subtitle = currentItem?.subtitle.orEmpty(),
-                position = if (items.isEmpty()) {
-                    ""
-                } else {
-                    stringResource(R.string.viewer_position, currentIndex + 1, items.size)
-                },
-                canReanalyze = currentItem != null &&
-                    !isDuplicateComparison &&
-                    snapshot?.analysisIsActive != true &&
-                    !uiState.isBusy,
-                showOverflow = !isDuplicateComparison,
-                overflowExpanded = overflowExpanded,
-                onOverflowExpandedChange = { overflowExpanded = it },
-                onNavigateBack = onNavigateBack,
-                onReanalyze = { currentItemId.let(onReanalyze) },
-            )
-        }
-        AnimatedVisibility(
-            visible = chromeVisible && currentItem != null,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = -FloatingToolbarDefaults.ScreenOffset)
-                .zIndex(1f)
-                .animeKitSharedTransitionOverlay(),
-            enter = chromeEnter,
-            exit = chromeExit,
-        ) {
-            currentItem?.let { item ->
-                if (isDuplicateComparison) {
-                    DuplicateComparisonToolbar(
-                        enabled = item.canKeepAsDuplicateKeeper && !uiState.isBusy,
-                        onKeepCurrent = { isKeepDialogVisible = true },
-                    )
-                } else {
-                    ViewerFloatingToolbar(
-                        isBusy = uiState.isBusy,
-                        onChangeCharacter = { onChangeCharacter(item.id) },
-                        onRemoveOrDelete = { isRemoveDialogVisible = true },
-                    )
-                }
+            AnimatedVisibility(
+                visible = chromeVisible,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .animeKitSharedTransitionOverlay(),
+                enter = chromeEnter,
+                exit = chromeExit,
+            ) {
+                ViewerTopBar(
+                    title = currentItem?.title ?: snapshot?.title.orEmpty(),
+                    subtitle = currentItem?.subtitle.orEmpty(),
+                    position = if (items.isEmpty()) {
+                        ""
+                    } else {
+                        stringResource(R.string.viewer_position, currentIndex + 1, items.size)
+                    },
+                    canReanalyze = currentItem != null &&
+                        !isDuplicateComparison &&
+                        snapshot?.analysisIsActive != true &&
+                        !uiState.isBusy,
+                    showOverflow = !isDuplicateComparison,
+                    overflowExpanded = overflowExpanded,
+                    onOverflowExpandedChange = { overflowExpanded = it },
+                    onNavigateBack = onNavigateBack,
+                    onReanalyze = { currentItemId.let(onReanalyze) },
+                )
             }
         }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 
     if (isRemoveDialogVisible && currentItem != null && currentItem.removeAction != null) {
@@ -348,11 +358,13 @@ private fun ViewerTopBar(
                             contentDescription = stringResource(R.string.open_overflow),
                         )
                     }
-                    DropdownMenu(
+                    AnimeKitDropdownMenu(
                         expanded = overflowExpanded,
                         onDismissRequest = { onOverflowExpandedChange(false) },
                     ) {
-                        DropdownMenuItem(
+                        AnimeKitDropdownMenuItem(
+                            index = 0,
+                            count = 1,
                             text = { Text(stringResource(R.string.reanalyze)) },
                             onClick = {
                                 onOverflowExpandedChange(false)
@@ -361,7 +373,7 @@ private fun ViewerTopBar(
                             leadingIcon = {
                                 Icon(
                                     painter = painterResource(
-                                        DesignSystemR.drawable.material_symbol_autorenew_24,
+                                        DesignSystemR.drawable.material_symbol_refresh_24,
                                     ),
                                     contentDescription = null,
                                 )

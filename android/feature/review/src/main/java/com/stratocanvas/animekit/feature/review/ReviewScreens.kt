@@ -1,42 +1,48 @@
 package com.stratocanvas.animekit.feature.review
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -54,18 +61,30 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenu
+import com.stratocanvas.animekit.core.designsystem.AnimeKitDropdownMenuItem
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaGridDefaults
 import com.stratocanvas.animekit.core.designsystem.AnimeKitMediaMetadataOverlay
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.lazyGridDragSelection
+import com.stratocanvas.animekit.core.designsystem.longPressSelectionAction
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterSortOrder
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.domain.UnresolvedGroupSummary
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
+
+private val FloatingToolbarFabGap = 8.dp
+
+private enum class UnresolvedClusterToolbarMode {
+    AcceptSuggestion,
+    Default,
+    Selection,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,10 +102,21 @@ fun UnresolvedScreen(
     var selectedGroupIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var isDeleteDialogVisible by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val availableGroupIds = uiState.groups.mapTo(mutableSetOf(), UnresolvedGroupSummary::id)
+    val groupKeys = uiState.groups.map(UnresolvedGroupSummary::id)
+    val availableGroupIds = groupKeys.toSet()
     val staleMessage = stringResource(R.string.review_changed_elsewhere)
     val refreshFailureMessage = stringResource(R.string.review_refresh_failed)
     val failureMessage = stringResource(R.string.review_mutation_failed)
+    val gridState = rememberLazyGridState()
+    val hasSelection = isSelecting && selectedGroupIds.isNotEmpty() && !uiState.isBusy
+    val updateGroupSelection: (String, Boolean) -> Unit = { groupId, selected ->
+        isSelecting = true
+        selectedGroupIds = if (selected) {
+            selectedGroupIds + groupId
+        } else {
+            selectedGroupIds - groupId
+        }
+    }
 
     LaunchedEffect(availableGroupIds) {
         selectedGroupIds = selectedGroupIds.filter(availableGroupIds::contains)
@@ -116,10 +146,14 @@ fun UnresolvedScreen(
         testTag = "unresolved",
         modifier = modifier,
         topAppBarSize = AnimeKitTopAppBarSize.Large,
-        navigationAction = AnimeKitNavigationAction.Back,
+        navigationAction = if (isSelecting) {
+            AnimeKitNavigationAction.None
+        } else {
+            AnimeKitNavigationAction.Back
+        },
         onNavigateBack = onNavigateBack,
-        actions = {
-            if (isSelecting) {
+        navigationIcon = if (isSelecting) {
+            {
                 IconButton(
                     onClick = {
                         isSelecting = false
@@ -132,61 +166,42 @@ fun UnresolvedScreen(
                         contentDescription = stringResource(R.string.close_selection),
                     )
                 }
-            } else {
-                TextButton(
-                    onClick = { isSelecting = true },
-                    enabled = uiState.groups.isNotEmpty() && !uiState.isBusy,
-                ) { Text(stringResource(R.string.select_photos)) }
             }
+        } else {
+            null
         },
         floatingActionButton = {
-            if (isSelecting) {
-                val canMerge = selectedGroupIds.size > 1
-                HorizontalFloatingToolbar(
-                    expanded = canMerge,
-                    modifier = Modifier.testTag("unresolved-selection-toolbar"),
-                    trailingContent = {
-                        IconButton(
-                            onClick = { isDeleteDialogVisible = true },
-                            enabled = selectedGroupIds.isNotEmpty() && !uiState.isBusy,
-                        ) {
-                            Icon(
-                                painterResource(DesignSystemR.drawable.material_symbol_delete_24),
-                                contentDescription = stringResource(R.string.remove_from_review),
-                            )
-                        }
-                    },
+            val canMerge = selectedGroupIds.size > 1
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = Modifier
+                    .testTag("unresolved-selection-toolbar")
+                    .animateFloatingActionButton(
+                        visible = hasSelection,
+                        alignment = Alignment.BottomCenter,
+                    ),
+            ) {
+                IconButton(
+                    onClick = { onMerge(selectedGroupIds.toSet()) },
+                    enabled = canMerge && !uiState.isBusy,
                 ) {
-                    FilledIconButton(
-                        onClick = {
-                            if (canMerge) {
-                                onMerge(selectedGroupIds.toSet())
-                            } else {
-                                isDeleteDialogVisible = true
-                            }
-                        },
-                        enabled = selectedGroupIds.isNotEmpty() && !uiState.isBusy,
-                    ) {
-                        Icon(
-                            painterResource(
-                                if (canMerge) {
-                                    DesignSystemR.drawable.material_symbol_merge_24
-                                } else {
-                                    DesignSystemR.drawable.material_symbol_delete_24
-                                },
-                            ),
-                            contentDescription = stringResource(
-                                if (canMerge) {
-                                    R.string.merge_groups
-                                } else {
-                                    R.string.remove_from_review
-                                },
-                            ),
-                        )
-                    }
+                    Icon(
+                        painterResource(DesignSystemR.drawable.material_symbol_merge_24),
+                        contentDescription = stringResource(R.string.merge_groups),
+                    )
+                }
+                IconButton(
+                    onClick = { isDeleteDialogVisible = true },
+                    enabled = hasSelection,
+                ) {
+                    Icon(
+                        painterResource(DesignSystemR.drawable.material_symbol_delete_24),
+                        contentDescription = stringResource(R.string.remove_from_review),
+                    )
                 }
             }
         },
+        floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
         if (uiState.groups.isEmpty()) {
@@ -194,7 +209,20 @@ fun UnresolvedScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize().padding(padding),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .lazyGridDragSelection(
+                        state = gridState,
+                        itemKeys = groupKeys,
+                        selectedKeys = selectedGroupIds.toSet(),
+                        enabled = !uiState.isBusy,
+                        onSelectionChange = { selection ->
+                            isSelecting = true
+                            selectedGroupIds = selection.toList()
+                        },
+                    ),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(
                     AnimeKitMediaGridDefaults.AlbumColumnSpacing,
@@ -208,13 +236,10 @@ fun UnresolvedScreen(
                         group = group,
                         isSelecting = isSelecting,
                         isSelected = group.id in selectedGroupIds,
+                        selectionEnabled = !uiState.isBusy,
                         onOpen = { onOpenGroup(group) },
-                        onToggle = {
-                            selectedGroupIds = if (group.id in selectedGroupIds) {
-                                selectedGroupIds - group.id
-                            } else {
-                                selectedGroupIds + group.id
-                            }
+                        onSelectionChange = { selected ->
+                            updateGroupSelection(group.id, selected)
                         },
                         onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
                     )
@@ -271,11 +296,30 @@ fun UnresolvedClusterScreen(
     var isDeleteDialogVisible by rememberSaveable { mutableStateOf(false) }
     var hasRequestedDismissal by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val allHeadIds = group?.members.orEmpty().mapTo(mutableSetOf()) { it.id }
+    val headKeys = group?.members.orEmpty().map { it.id }
+    val allHeadIds = headKeys.toSet()
     val targetHeadIds = if (isSelecting) selectedHeadIds.toSet() else allHeadIds
+    val canActOnTarget = targetHeadIds.isNotEmpty() && !uiState.isBusy
+    val recommendedCharacterName = group?.recommendedCharacterName
+        ?.takeIf { group.recommendedCharacterId != null }
+    val acceptsSuggestion = !isSelecting && recommendedCharacterName != null
+    val toolbarMode = when {
+        acceptsSuggestion -> UnresolvedClusterToolbarMode.AcceptSuggestion
+        isSelecting -> UnresolvedClusterToolbarMode.Selection
+        else -> UnresolvedClusterToolbarMode.Default
+    }
     val staleMessage = stringResource(R.string.review_changed_elsewhere)
     val refreshFailureMessage = stringResource(R.string.review_refresh_failed)
     val failureMessage = stringResource(R.string.review_mutation_failed)
+    val gridState = rememberLazyGridState()
+    val updateHeadSelection: (String, Boolean) -> Unit = { headId, selected ->
+        isSelecting = true
+        selectedHeadIds = if (selected) {
+            selectedHeadIds + headId
+        } else {
+            selectedHeadIds - headId
+        }
+    }
 
     LaunchedEffect(allHeadIds) {
         selectedHeadIds = selectedHeadIds.filter(allHeadIds::contains)
@@ -321,6 +365,24 @@ fun UnresolvedClusterScreen(
         onNavigateBack = onNavigateBack,
         navigationIcon = if (isSelecting) {
             {
+                IconButton(
+                    onClick = {
+                        isSelecting = false
+                        selectedHeadIds = emptyList()
+                    },
+                    enabled = !uiState.isBusy,
+                ) {
+                    Icon(
+                        painterResource(DesignSystemR.drawable.material_symbol_close_24),
+                        contentDescription = stringResource(R.string.close_selection),
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        actions = {
+            if (isSelecting) {
                 TextButton(
                     onClick = {
                         selectedHeadIds = if (selectedHeadIds.size == allHeadIds.size) {
@@ -342,114 +404,155 @@ fun UnresolvedClusterScreen(
                     )
                 }
             }
-        } else {
-            null
-        },
-        actions = {
-            if (isSelecting) {
-                IconButton(
-                    onClick = {
-                        isSelecting = false
-                        selectedHeadIds = emptyList()
-                    },
-                    enabled = !uiState.isBusy,
-                ) {
-                    Icon(
-                        painterResource(DesignSystemR.drawable.material_symbol_close_24),
-                        contentDescription = stringResource(R.string.close_selection),
-                    )
-                }
-            } else {
-                if (group?.recommendedCharacterId != null) {
-                    FilledIconButton(
-                        onClick = onAcceptSuggestion,
-                        enabled = !uiState.isBusy,
-                        modifier = Modifier.testTag("accept-suggestion-top-app-bar"),
-                    ) {
-                        Icon(
-                            painterResource(
-                                DesignSystemR.drawable.material_symbol_person_check_24,
-                            ),
-                            contentDescription = stringResource(R.string.accept_suggestion),
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = { isSelecting = true },
-                    enabled = allHeadIds.isNotEmpty() && !uiState.isBusy,
-                ) { Text(stringResource(R.string.select_photos)) }
-            }
         },
         floatingActionButton = {
             if (group != null) {
-                val canActOnTarget = targetHeadIds.isNotEmpty() && !uiState.isBusy
-                val addCharacterIsPrimary = isSelecting || group.recommendedCharacterId == null
-                HorizontalFloatingToolbar(
-                    expanded = isSelecting,
-                    modifier = Modifier.testTag("unresolved-cluster-toolbar"),
-                    trailingContent = {
-                        IconButton(
-                            onClick = { onSplit(selectedHeadIds.toSet()) },
-                            enabled = canActOnTarget && allHeadIds.size > 1,
-                        ) {
-                            Icon(
-                                painterResource(
-                                    DesignSystemR.drawable.material_symbol_call_split_24,
-                                ),
-                                contentDescription = stringResource(R.string.split_group),
-                            )
-                        }
-                        IconButton(
-                            onClick = { isDeleteDialogVisible = true },
-                            enabled = canActOnTarget,
-                        ) {
-                            Icon(
-                                painterResource(DesignSystemR.drawable.material_symbol_delete_24),
-                                contentDescription = stringResource(R.string.remove_from_review),
-                            )
-                        }
-                    },
+                val canSplit = isSelecting &&
+                    selectedHeadIds.size > 1 &&
+                    allHeadIds.size > 1
+                Row(
+                    modifier = Modifier.animateFloatingActionButton(
+                        visible = canActOnTarget,
+                        alignment = Alignment.BottomCenter,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(FloatingToolbarFabGap),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (addCharacterIsPrimary) {
-                        FilledIconButton(
-                            onClick = { onOpenNewCharacter(targetHeadIds) },
-                            enabled = canActOnTarget,
-                        ) {
-                            Icon(
-                                painterResource(DesignSystemR.drawable.material_symbol_person_add_24),
-                                contentDescription = stringResource(R.string.add_character),
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = { onOpenNewCharacter(targetHeadIds) },
-                            enabled = canActOnTarget,
-                        ) {
-                            Icon(
-                                painterResource(DesignSystemR.drawable.material_symbol_person_add_24),
-                                contentDescription = stringResource(R.string.add_character),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { onOpenAssignment(targetHeadIds) },
-                        enabled = canActOnTarget && hasCharacters,
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        modifier = Modifier.testTag("unresolved-cluster-toolbar"),
                     ) {
-                        Icon(
-                            painterResource(
-                                DesignSystemR.drawable.material_symbol_drive_file_move_24,
-                            ),
-                            contentDescription = stringResource(R.string.move_character),
-                        )
+                        AnimatedContent(
+                            targetState = toolbarMode,
+                            label = "unresolved cluster toolbar actions",
+                        ) { mode ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (mode == UnresolvedClusterToolbarMode.AcceptSuggestion) {
+                                    IconButton(
+                                        onClick = { onOpenNewCharacter(targetHeadIds) },
+                                        enabled = canActOnTarget,
+                                    ) {
+                                        Icon(
+                                            painterResource(
+                                                DesignSystemR.drawable.material_symbol_person_add_24,
+                                            ),
+                                            contentDescription = stringResource(
+                                                R.string.add_character,
+                                            ),
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onOpenAssignment(targetHeadIds) },
+                                    enabled = canActOnTarget && hasCharacters,
+                                ) {
+                                    Icon(
+                                        painterResource(
+                                            DesignSystemR.drawable.material_symbol_drive_file_move_24,
+                                        ),
+                                        contentDescription = stringResource(
+                                            R.string.move_character,
+                                        ),
+                                    )
+                                }
+                                if (mode == UnresolvedClusterToolbarMode.Selection) {
+                                    IconButton(
+                                        onClick = { onSplit(selectedHeadIds.toSet()) },
+                                        enabled = canSplit,
+                                    ) {
+                                        Icon(
+                                            painterResource(
+                                                DesignSystemR.drawable.material_symbol_call_split_24,
+                                            ),
+                                            contentDescription = stringResource(R.string.split_group),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { isDeleteDialogVisible = true },
+                                        enabled = canActOnTarget,
+                                    ) {
+                                        Icon(
+                                            painterResource(
+                                                DesignSystemR.drawable.material_symbol_delete_24,
+                                            ),
+                                            contentDescription = stringResource(
+                                                R.string.remove_from_review,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            if (canActOnTarget) {
+                                if (toolbarMode ==
+                                    UnresolvedClusterToolbarMode.AcceptSuggestion
+                                ) {
+                                    onAcceptSuggestion()
+                                } else {
+                                    onOpenNewCharacter(targetHeadIds)
+                                }
+                            }
+                        },
+                        expanded = toolbarMode ==
+                            UnresolvedClusterToolbarMode.AcceptSuggestion,
+                        modifier = Modifier.testTag("accept-suggestion-fab"),
+                        icon = {
+                            AnimatedContent(
+                                targetState = toolbarMode ==
+                                    UnresolvedClusterToolbarMode.AcceptSuggestion,
+                                label = "unresolved cluster fab icon",
+                            ) { acceptsSuggestionAction ->
+                                Icon(
+                                    painterResource(
+                                        if (acceptsSuggestionAction) {
+                                            DesignSystemR.drawable.material_symbol_person_check_24
+                                        } else {
+                                            DesignSystemR.drawable.material_symbol_person_add_24
+                                        },
+                                    ),
+                                    contentDescription = stringResource(
+                                        if (acceptsSuggestionAction) {
+                                            R.string.accept_suggestion
+                                        } else {
+                                            R.string.add_character
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        text = {
+                            Text(
+                                text = recommendedCharacterName.orEmpty(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
                 }
             }
         },
+        floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxSize().padding(padding),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .lazyGridDragSelection(
+                    state = gridState,
+                    itemKeys = headKeys,
+                    selectedKeys = selectedHeadIds.toSet(),
+                    enabled = allHeadIds.isNotEmpty() && !uiState.isBusy,
+                    onSelectionChange = { selection ->
+                        isSelecting = true
+                        selectedHeadIds = selection.toList()
+                    },
+                ),
             contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
@@ -464,17 +567,16 @@ fun UnresolvedClusterScreen(
                             itemId = head.id,
                             state = AnimeKitContainerTransformState.Collapsed,
                         )
+                        .longPressSelectionAction(enabled = !uiState.isBusy) {
+                            updateHeadSelection(head.id, !isSelected)
+                        }
                         .then(
                             if (isSelecting) {
                                 Modifier.toggleable(
                                     value = isSelected,
                                     role = Role.Checkbox,
-                                    onValueChange = {
-                                        selectedHeadIds = if (isSelected) {
-                                            selectedHeadIds - head.id
-                                        } else {
-                                            selectedHeadIds + head.id
-                                        }
+                                    onValueChange = { selected ->
+                                        updateHeadSelection(head.id, selected)
                                     },
                                 )
                             } else {
@@ -534,7 +636,6 @@ fun CharacterAssignmentScreen(
     onAssign: (Long?) -> Unit,
     onAddCharacter: () -> Unit,
     onSortOrderChanged: (CharacterSortOrder) -> Unit,
-    onDismiss: () -> Unit,
     onCompleted: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
     onNoticeShown: () -> Unit,
@@ -561,70 +662,60 @@ fun CharacterAssignmentScreen(
         onNoticeShown()
     }
 
-    Scaffold(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = 560.dp)
+            .fillMaxHeight()
             .testTag("character-assignment"),
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.character_assignment_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onDismiss, enabled = !uiState.isBusy) {
-                        Icon(
-                            painterResource(DesignSystemR.drawable.material_symbol_close_24),
-                            contentDescription = stringResource(R.string.close_selection),
-                        )
-                    }
-                },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SnackbarHost(snackbarHostState)
+        val sortLabel = stringResource(
+            if (uiState.sortOrder == CharacterSortOrder.Similarity) {
+                R.string.sort_similarity
+            } else {
+                R.string.sort_alphabetical
+            },
+        )
+        val addCharacterLabel = stringResource(R.string.add_character)
+        val unregisterLabel = stringResource(R.string.unregister_character)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.character_assignment_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall,
             )
-        },
-        floatingActionButton = {
-            HorizontalFloatingToolbar(
-                expanded = true,
-                modifier = Modifier.testTag("character-assignment-toolbar"),
-                leadingContent = {
-                    if (canUnregister) {
-                        IconButton(
-                            onClick = { onAssign(null) },
-                            enabled = uiState.canUnregister &&
-                                !uiState.isBusy &&
-                                !uiState.isLoading,
-                        ) {
-                            Icon(
-                                painterResource(
-                                    DesignSystemR.drawable.material_symbol_person_remove_24,
-                                ),
-                                contentDescription = stringResource(R.string.unregister_character),
-                            )
-                        }
-                    }
-                },
-                trailingContent = {
+            if (!uiState.isBusy && !uiState.isLoading) {
+                Row(
+                    modifier = Modifier.testTag("character-assignment-actions"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box {
                         IconButton(
                             onClick = { isSortMenuExpanded = true },
-                            enabled = !uiState.isBusy && !uiState.isLoading,
+                            modifier = Modifier.testTag("character-assignment-sort"),
                         ) {
                             Icon(
                                 painterResource(
                                     DesignSystemR.drawable.material_symbol_sort_24,
                                 ),
-                                contentDescription = stringResource(
-                                    if (uiState.sortOrder == CharacterSortOrder.Similarity) {
-                                        R.string.sort_similarity
-                                    } else {
-                                        R.string.sort_alphabetical
-                                    },
-                                ),
+                                contentDescription = sortLabel,
                             )
                         }
-                        DropdownMenu(
+                        AnimeKitDropdownMenu(
                             expanded = isSortMenuExpanded,
                             onDismissRequest = { isSortMenuExpanded = false },
                         ) {
-                            CharacterSortOrder.entries.forEach { order ->
-                                DropdownMenuItem(
+                            val sortOrders = CharacterSortOrder.entries
+                            sortOrders.forEachIndexed { index, order ->
+                                AnimeKitDropdownMenuItem(
+                                    index = index,
+                                    count = sortOrders.size,
                                     text = {
                                         Text(
                                             stringResource(
@@ -644,72 +735,106 @@ fun CharacterAssignmentScreen(
                             }
                         }
                     }
-                },
-            ) {
-                FilledIconButton(
-                    onClick = onAddCharacter,
-                    enabled = !uiState.isBusy && !uiState.isLoading,
-                ) {
-                    Icon(
-                        painterResource(DesignSystemR.drawable.material_symbol_person_add_24),
-                        contentDescription = stringResource(R.string.add_character),
-                    )
-                }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Box(Modifier.fillMaxWidth().padding(padding)) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(uiState.candidates, key = { it.character.id }) { candidate ->
-                    val character = candidate.character
-                    Card(
-                        onClick = { onAssign(character.id) },
-                        enabled = !uiState.isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("assign-character-${character.id}"),
-                    ) {
-                        ListItem(
-                            supportingContent = candidate.matchPercentage?.let { match ->
-                                { Text(stringResource(R.string.match_percentage, match)) }
-                            },
-                            leadingContent = {
-                                Box(Modifier.size(52.dp)) {
-                                    character.representativePhoto?.let { photo ->
-                                        PhotoThumbnail(
-                                            photo = photo,
-                                            onAvailabilityChanged = { availability ->
-                                                onPhotoAvailabilityChanged(photo.id, availability)
-                                            },
-                                            modifier = Modifier.fillMaxSize(),
-                                            cropBounds = character.representativeHeadBounds,
-                                        )
-                                    }
-                                }
-                            },
-                            trailingContent = {
-                                if (uiState.selectedCharacterId == character.id) {
-                                    Icon(
-                                        painterResource(
-                                            DesignSystemR.drawable.material_symbol_done_24,
-                                        ),
-                                        contentDescription = null,
-                                    )
-                                }
-                            },
+                    if (canUnregister) {
+                        IconButton(
+                            onClick = { onAssign(null) },
+                            enabled = uiState.canUnregister,
+                            modifier = Modifier.testTag("character-assignment-unregister"),
                         ) {
-                            Text(character.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(
+                                painterResource(
+                                    DesignSystemR.drawable.material_symbol_person_alert_24,
+                                ),
+                                contentDescription = unregisterLabel,
+                            )
                         }
+                    }
+                    FilledIconButton(
+                        onClick = onAddCharacter,
+                        modifier = Modifier.testTag("character-assignment-add"),
+                    ) {
+                        Icon(
+                            painterResource(
+                                DesignSystemR.drawable.material_symbol_person_add_24,
+                            ),
+                            contentDescription = addCharacterLabel,
+                        )
                     }
                 }
             }
+        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                top = 12.dp,
+                end = 24.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
             if (uiState.isLoading) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center).padding(16.dp))
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.padding(16.dp))
+                    }
+                }
+            }
+            itemsIndexed(
+                items = uiState.candidates,
+                key = { _, candidate -> candidate.character.id },
+            ) { index, candidate ->
+                val character = candidate.character
+                SegmentedListItem(
+                    selected = uiState.selectedCharacterId == character.id,
+                    onClick = { onAssign(character.id) },
+                    shapes = ListItemDefaults.segmentedShapes(
+                        index = index,
+                        count = uiState.candidates.size,
+                    ),
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("assign-character-${character.id}"),
+                    supportingContent = candidate.matchPercentage?.let { match ->
+                        { Text(stringResource(R.string.match_percentage, match)) }
+                    },
+                    leadingContent = {
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(MaterialTheme.shapes.small),
+                        ) {
+                            character.representativePhoto?.let { photo ->
+                                PhotoThumbnail(
+                                    photo = photo,
+                                    onAvailabilityChanged = { availability ->
+                                        onPhotoAvailabilityChanged(photo.id, availability)
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                    cropBounds = character.representativeHeadBounds,
+                                )
+                            }
+                        }
+                    },
+                    trailingContent = {
+                        if (uiState.selectedCharacterId == character.id) {
+                            Icon(
+                                painterResource(
+                                    DesignSystemR.drawable.material_symbol_done_24,
+                                ),
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                ) {
+                    Text(character.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -720,7 +845,6 @@ fun CharacterAssignmentScreen(
 fun NewCharacterScreen(
     uiState: AssignmentUiState,
     onCreate: (String) -> Unit,
-    onDismiss: () -> Unit,
     onCompleted: () -> Unit,
     onNoticeShown: () -> Unit,
     modifier: Modifier = Modifier,
@@ -746,52 +870,33 @@ fun NewCharacterScreen(
         onNoticeShown()
     }
 
-    Scaffold(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = 240.dp)
-            .testTag("new-character"),
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.new_character_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onDismiss, enabled = !uiState.isBusy) {
-                        Icon(
-                            painterResource(DesignSystemR.drawable.material_symbol_close_24),
-                            contentDescription = stringResource(R.string.cancel),
-                        )
-                    }
-                },
-                actions = {
-                    FilledIconButton(
-                        onClick = { onCreate(label.trim()) },
-                        enabled = label.isNotBlank() && !uiState.isBusy && !uiState.isLoading,
-                    ) {
-                        Icon(
-                            painterResource(DesignSystemR.drawable.material_symbol_done_24),
-                            contentDescription = stringResource(R.string.create_character),
-                        )
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+            .testTag("new-character")
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.new_character_title),
+            modifier = Modifier.padding(bottom = 16.dp),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        OutlinedTextField(
+            value = label,
+            onValueChange = { label = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.character_name)) },
+            enabled = !uiState.isBusy,
+            singleLine = true,
+        )
+        Button(
+            onClick = { onCreate(label.trim()) },
+            modifier = Modifier.align(Alignment.End).padding(top = 16.dp),
+            enabled = label.isNotBlank() && !uiState.isBusy && !uiState.isLoading,
         ) {
-            OutlinedTextField(
-                value = label,
-                onValueChange = { label = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.character_name)) },
-                enabled = !uiState.isBusy,
-                singleLine = true,
-            )
+            Text(stringResource(R.string.create_character))
         }
+        SnackbarHost(snackbarHostState)
     }
 }
 
@@ -800,8 +905,9 @@ private fun UnresolvedGroupCard(
     group: UnresolvedGroupSummary,
     isSelecting: Boolean,
     isSelected: Boolean,
+    selectionEnabled: Boolean,
     onOpen: () -> Unit,
-    onToggle: () -> Unit,
+    onSelectionChange: (Boolean) -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
 ) {
     val modifier = Modifier
@@ -809,13 +915,17 @@ private fun UnresolvedGroupCard(
             key = "unresolved-cluster-${group.id}",
             state = AnimeKitContainerTransformState.Collapsed,
         )
+        .longPressSelectionAction(enabled = selectionEnabled) {
+            onSelectionChange(!isSelected)
+        }
         .testTag("unresolved-group-${group.id}")
     if (isSelecting) {
         Card(
             modifier = modifier.toggleable(
                 value = isSelected,
+                enabled = selectionEnabled,
                 role = Role.Checkbox,
-                onValueChange = { onToggle() },
+                onValueChange = onSelectionChange,
             ),
             shape = AnimeKitMediaGridDefaults.AlbumItemShape,
         ) {

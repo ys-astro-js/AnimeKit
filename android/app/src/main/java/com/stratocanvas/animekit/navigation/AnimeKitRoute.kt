@@ -43,7 +43,7 @@ data object SettingsRoute : ModalRoute
 data object AnalysisStatusRoute : ModalRoute
 
 @Serializable
-data class AnalysisUnresolvedClusterRoute(val clusterId: String) : ModalRoute
+data class AnalysisUnresolvedClusterRoute(val clusterId: String) : MainRoute
 
 @Serializable
 data class CharacterAssignmentRoute(

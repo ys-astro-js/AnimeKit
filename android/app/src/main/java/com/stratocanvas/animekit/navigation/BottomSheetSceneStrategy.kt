@@ -107,7 +107,7 @@ internal class BottomSheetSceneStrategy<T : Any> : SceneStrategy<T> {
         val previousEntries = entries.dropLast(sheetEntries.size)
 
         return BottomSheetScene(
-            key = sheetEntries.first().contentKey as T,
+            key = lastEntry.contentKey as T,
             previousEntries = previousEntries,
             overlaidEntries = previousEntries.takeLast(1),
             entries = sheetEntries,
