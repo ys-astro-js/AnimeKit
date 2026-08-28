@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -53,6 +54,7 @@ import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
 import com.stratocanvas.animekit.core.designsystem.lazyGridDragSelection
 import com.stratocanvas.animekit.core.designsystem.longPressSelectionAction
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
+import com.stratocanvas.animekit.core.designsystem.plus
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.CharacterAlbumSummary
 import com.stratocanvas.animekit.core.domain.PhotoAsset
@@ -448,7 +450,7 @@ private fun CharacterDetailContent(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .consumeWindowInsets(padding)
                 .lazyGridDragSelection(
                     state = gridState,
                     itemKeys = photoKeys,
@@ -456,7 +458,9 @@ private fun CharacterDetailContent(
                     enabled = photoKeys.isNotEmpty() && !isBusy,
                     onSelectionChange = onSelectionChange,
                 ),
-            contentPadding = PaddingValues(vertical = AnimeKitMediaGridDefaults.PhotoSpacing),
+            contentPadding = padding + PaddingValues(
+                vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
+            ),
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {

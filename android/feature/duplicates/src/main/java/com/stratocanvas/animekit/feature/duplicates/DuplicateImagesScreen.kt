@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +56,7 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitNavigationAction
 import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.photoViewerSharedBounds
+import com.stratocanvas.animekit.core.designsystem.plus
 import com.stratocanvas.animekit.core.domain.DuplicateGroupSummary
 import com.stratocanvas.animekit.core.domain.PhotoAvailability
 import com.stratocanvas.animekit.core.media.PhotoThumbnail
@@ -71,6 +76,7 @@ fun DuplicateImagesScreen(
     onNoticeShown: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val layoutDirection = LocalLayoutDirection.current
     val scanFailedMessage = stringResource(R.string.duplicates_unavailable)
     val staleGroupMessage = stringResource(R.string.duplicates_changed)
     val deletionFailedMessage = stringResource(R.string.duplicates_merge_failed)
@@ -100,7 +106,12 @@ fun DuplicateImagesScreen(
                 onRefresh = onRefresh,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .consumeWindowInsets(padding)
+                    .padding(
+                        start = padding.calculateStartPadding(layoutDirection),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(layoutDirection),
+                    ),
             ) {
                 when {
                     uiState.isInitialLoading -> {
@@ -126,7 +137,9 @@ fun DuplicateImagesScreen(
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 16.dp),
+                            contentPadding = PaddingValues(vertical = 16.dp) + PaddingValues(
+                                bottom = padding.calculateBottomPadding(),
+                            ),
                             verticalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
                             items(uiState.groups, key = DuplicateGroupSummary::id) { group ->

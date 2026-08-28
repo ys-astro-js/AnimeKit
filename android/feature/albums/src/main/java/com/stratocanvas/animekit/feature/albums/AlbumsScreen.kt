@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ import com.stratocanvas.animekit.core.designsystem.AnimeKitScreen
 import com.stratocanvas.animekit.core.designsystem.AnimeKitTopAppBarSize
 import com.stratocanvas.animekit.core.designsystem.AnimeKitContainerTransformState
 import com.stratocanvas.animekit.core.designsystem.animeKitContainerTransform
+import com.stratocanvas.animekit.core.designsystem.plus
 import com.stratocanvas.animekit.core.designsystem.R as DesignSystemR
 import com.stratocanvas.animekit.core.domain.AnalysisRun
 import com.stratocanvas.animekit.core.domain.AnalysisRunState
@@ -138,9 +140,7 @@ fun AlbumsScreen(
         snackbarHostState = snackbarHostState,
     ) { padding ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             AlbumsGrid(
                 uiState = uiState,
@@ -150,6 +150,7 @@ fun AlbumsScreen(
                 onOpenCharacter = onOpenCharacter,
                 onRetryMediaSync = onRetryMediaSync,
                 onPhotoAvailabilityChanged = onPhotoAvailabilityChanged,
+                scaffoldPadding = padding,
                 modifier = Modifier
                     .widthIn(max = 1200.dp)
                     .fillMaxSize()
@@ -168,6 +169,7 @@ private fun AlbumsGrid(
     onOpenCharacter: (Long) -> Unit,
     onRetryMediaSync: () -> Unit,
     onPhotoAvailabilityChanged: (String, PhotoAvailability) -> Unit,
+    scaffoldPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val showSyncFailureRow = uiState.mediaStatus is MediaLibraryStatus.Failed &&
@@ -178,8 +180,8 @@ private fun AlbumsGrid(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
-        modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
+        modifier = modifier.consumeWindowInsets(scaffoldPadding),
+        contentPadding = scaffoldPadding + PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(
             AnimeKitMediaGridDefaults.AlbumColumnSpacing,
         ),
