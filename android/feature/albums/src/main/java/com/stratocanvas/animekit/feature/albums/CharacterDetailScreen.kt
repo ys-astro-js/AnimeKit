@@ -448,6 +448,9 @@ private fun CharacterDetailContent(
         floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
+        val gridContentPadding = padding + PaddingValues(
+            vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = gridState,
@@ -458,12 +461,11 @@ private fun CharacterDetailContent(
                     state = gridState,
                     itemKeys = photoKeys,
                     selectedKeys = selectedPhotoIds,
+                    contentPadding = gridContentPadding,
                     enabled = photoKeys.isNotEmpty() && !isBusy,
                     onSelectionChange = onSelectionChange,
                 ),
-            contentPadding = padding + PaddingValues(
-                vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
-            ),
+            contentPadding = gridContentPadding,
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {

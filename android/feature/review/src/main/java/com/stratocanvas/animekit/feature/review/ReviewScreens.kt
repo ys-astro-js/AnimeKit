@@ -216,6 +216,7 @@ fun UnresolvedScreen(
         if (uiState.groups.isEmpty()) {
             ReviewEmptyState(uiState.emptyState, Modifier.fillMaxSize().padding(padding))
         } else {
+            val gridContentPadding = padding + PaddingValues(16.dp)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
@@ -226,13 +227,14 @@ fun UnresolvedScreen(
                         state = gridState,
                         itemKeys = groupKeys,
                         selectedKeys = selectedGroupIds.toSet(),
+                        contentPadding = gridContentPadding,
                         enabled = !uiState.isBusy,
                         onSelectionChange = { selection ->
                             isSelecting = true
                             selectedGroupIds = selection.toList()
                         },
                     ),
-                contentPadding = padding + PaddingValues(16.dp),
+                contentPadding = gridContentPadding,
                 horizontalArrangement = Arrangement.spacedBy(
                     AnimeKitMediaGridDefaults.AlbumColumnSpacing,
                 ),
@@ -549,6 +551,9 @@ fun UnresolvedClusterScreen(
         floatingActionButtonPosition = FabPosition.Center,
         snackbarHostState = snackbarHostState,
     ) { padding ->
+        val gridContentPadding = padding + PaddingValues(
+            vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = gridState,
@@ -559,15 +564,14 @@ fun UnresolvedClusterScreen(
                     state = gridState,
                     itemKeys = headKeys,
                     selectedKeys = selectedHeadIds.toSet(),
+                    contentPadding = gridContentPadding,
                     enabled = allHeadIds.isNotEmpty() && !uiState.isBusy,
                     onSelectionChange = { selection ->
                         isSelecting = true
                         selectedHeadIds = selection.toList()
                     },
                 ),
-            contentPadding = padding + PaddingValues(
-                vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
-            ),
+            contentPadding = gridContentPadding,
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {

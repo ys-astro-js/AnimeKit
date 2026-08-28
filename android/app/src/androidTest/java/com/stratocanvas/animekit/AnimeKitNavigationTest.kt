@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -322,6 +323,87 @@ class AnimeKitNavigationTest {
                 com.stratocanvas.animekit.feature.review.R.string.remove_from_review,
             ),
         ).assertIsEnabled()
+    }
+
+    @Test
+    fun unresolvedLongPressSelectsThePressedItemInsteadOfTheFollowingRow() {
+        val groups = List(3) { index ->
+            val itemNumber = index + 1
+            val asset = photo("photo-$itemNumber")
+            val head = AlbumHeadSummary(
+                id = "head-$itemNumber",
+                photo = asset,
+                bounds = HeadBounds(0f, 0f, 1f, 1f),
+            )
+            UnresolvedGroupSummary(
+                id = "group-$itemNumber",
+                representative = head,
+                members = listOf(head),
+            )
+        }
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, UnresolvedRoute),
+                    albumsUiState = AlbumsUiState(unresolvedGroups = groups),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("unresolved-group-group-1").performTouchInput { longClick() }
+
+        composeRule.onNodeWithTag("unresolved-group-group-1").assertIsOn()
+        composeRule.onNodeWithTag("unresolved-group-group-3").assertIsOff()
+    }
+
+    @Test
+    fun unresolvedLongPressDragContinuesSelectingAfterSelectionModeRecomposes() {
+        val groups = List(3) { index ->
+            val itemNumber = index + 1
+            val asset = photo("drag-photo-$itemNumber")
+            val head = AlbumHeadSummary(
+                id = "drag-head-$itemNumber",
+                photo = asset,
+                bounds = HeadBounds(0f, 0f, 1f, 1f),
+            )
+            UnresolvedGroupSummary(
+                id = "drag-group-$itemNumber",
+                representative = head,
+                members = listOf(head),
+            )
+        }
+        composeRule.setContent {
+            AnimeKitTheme {
+                AnimeKitNavigation(
+                    initialBackStack = listOf(AlbumsRoute, UnresolvedRoute),
+                    albumsUiState = AlbumsUiState(unresolvedGroups = groups),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("unresolved-group-drag-group-1").performTouchInput {
+            down(center)
+            moveTo(
+                position = center,
+                delayMillis = viewConfiguration.longPressTimeoutMillis + 100,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("unresolved-group-drag-group-1").assertIsOn()
+
+        val startBounds = composeRule.onNodeWithTag("unresolved-group-drag-group-1")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val targetBounds = composeRule.onNodeWithTag("unresolved-group-drag-group-3")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        composeRule.onNodeWithTag("unresolved-group-drag-group-1").performTouchInput {
+            moveTo(targetBounds.center - startBounds.topLeft)
+            up()
+        }
+
+        composeRule.onNodeWithTag("unresolved-group-drag-group-1").assertIsOn()
+        composeRule.onNodeWithTag("unresolved-group-drag-group-3").assertIsOn()
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.stratocanvas.animekit.core.designsystem
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -12,7 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -74,14 +77,22 @@ fun Modifier.lazyGridDragSelection(
     state: LazyGridState,
     itemKeys: List<String>,
     selectedKeys: Set<String>,
+    contentPadding: PaddingValues = PaddingValues(),
     enabled: Boolean = true,
     onSelectionChange: (Set<String>) -> Unit,
 ): Modifier {
     val currentSelectedKeys by rememberUpdatedState(selectedKeys)
     val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
     val hapticFeedback = LocalHapticFeedback.current
+    val layoutDirection = LocalLayoutDirection.current
+    val contentOffset = with(LocalDensity.current) {
+        Offset(
+            x = contentPadding.calculateLeftPadding(layoutDirection).toPx(),
+            y = contentPadding.calculateTopPadding().toPx(),
+        )
+    }
 
-    return pointerInput(state, itemKeys, enabled) {
+    return pointerInput(state, itemKeys, contentOffset, enabled) {
         if (!enabled) return@pointerInput
         val itemIndices = itemKeys.withIndex().associate { (index, key) -> key to index }
         val edgeHeight = AutoScrollEdgeHeight.toPx()
@@ -93,7 +104,7 @@ fun Modifier.lazyGridDragSelection(
 
         fun updateSelection(position: Offset): Boolean {
             val currentIndex = state.layoutInfo.visibleItemsInfo
-                .itemIndexAt(position, itemIndices)
+                .itemIndexAt(position - contentOffset, itemIndices)
                 ?: return false
             val update = LazyGridDragSelectionState.update(
                 existing = dragSelectionState,

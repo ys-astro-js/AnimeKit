@@ -324,6 +324,9 @@ fun AnalysisUnresolvedClusterScreen(
             null
         },
     ) { padding ->
+        val gridContentPadding = padding + PaddingValues(
+            vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = gridState,
@@ -334,15 +337,14 @@ fun AnalysisUnresolvedClusterScreen(
                     state = gridState,
                     itemKeys = headKeys,
                     selectedKeys = selectedHeadIds.toSet(),
+                    contentPadding = gridContentPadding,
                     enabled = allHeadIds.isNotEmpty(),
                     onSelectionChange = { selection ->
                         isSelecting = true
                         selectedHeadIds = selection.toList()
                     },
                 ),
-            contentPadding = padding + PaddingValues(
-                vertical = AnimeKitMediaGridDefaults.PhotoSpacing,
-            ),
+            contentPadding = gridContentPadding,
             horizontalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
             verticalArrangement = Arrangement.spacedBy(AnimeKitMediaGridDefaults.PhotoSpacing),
         ) {
